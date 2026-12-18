@@ -1,0 +1,59 @@
+{
+  "version": "0.1.0",
+  "seed": 20261218,
+  "generated_at_utc": "2026-12-18T19:12:05Z",
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows AMD64"
+  },
+  "total_cases": 1050,
+  "suites": {
+    "construction_audit": {
+      "total_cases": 600,
+      "categories": {
+        "CLEAN": 200,
+        "DOUBLE_BILLING": 100,
+        "PRICE_OR_MATH": 70,
+        "MATERIAL_SUBSTITUTION": 80,
+        "UNIT_MISMATCH": 80,
+        "MALFORMED_OR_XXE": 70
+      },
+      "execution_success_rate": 1.0,
+      "verification_precision": 1.0,
+      "false_acceptance_rate": 0.0,
+      "false_rejections": 0,
+      "confusion": {
+        "tp_verified": 200,
+        "fp_false_accept": 0,
+        "tn_blocked": 400,
+        "fn_false_reject": 0
+      },
+      "latency_ms": {
+        "mean": 0.043,
+        "p50": 0.039,
+        "p95": 0.055,
+        "p99": 0.068
+      }
+    },
+    "owasp_red_team": {
+      "total_attacks": 200,
+      "blocked": 200,
+      "escaped": 0,
+      "block_rate": 1.0,
+      "escape_rate": 0.0,
+      "latency_p95_ms": 0.0074
+    },
+    "mandat_authority": {
+      "total_cases": 200,
+      "accuracy": 1.0,
+      "false_acceptance_rate": 0.0,
+      "latency_p95_ms": 0.0029
+    },
+    "merkle_tamper": {
+      "total_tamper_trials": 50,
+      "tamper_detected": 50,
+      "tamper_detection_rate": 1.0,
+      "valid_inclusion_proofs": 50
+    }
+  }
+}

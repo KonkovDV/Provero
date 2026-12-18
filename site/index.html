@@ -45,8 +45,8 @@
             <span class="eyebrow"><span class="dot"></span> 11-й поток «Академии инноваторов» МИК · TRL 4 · On-Premise</span>
             <h1>Закрытый ИИ-аудитор строительных актов КС-2 и смет ПСД</h1>
             <p class="hero-lead">
-              <span class="hero-slogan">Не догадка ИИ, а доказанный рубль.</span>
-              За 48 часов без подключения к 1С выявляем двойное актирование и переплаты на миллионы рублей для девелоперов, строймониторинга и банков проектного финансирования 214-ФЗ, полностью исключая галлюцинации и атаки на ИИ.
+              <span class="hero-slogan">Находим и доказываем необоснованные выплаты по строительным актам КС-2 до того, как деньги будут перечислены.</span>
+              За 48 часов без подключения к 1С выявляем двойное актирование и переплаты для девелоперов, строймониторинга и банков 214-ФЗ, опираясь на исполняемое on-premise ядро и стенд <span class="mono">Reliability Lab</span> (1 050 тест-кейсов в CI).
             </p>
             <div class="hero-cta">
               <a href="demo.html" class="btn btn-primary btn-lg">Открыть «Режим жюри» (без регистрации)</a>
@@ -54,9 +54,9 @@
               <a href="https://github.com/KonkovDV/Provero" class="btn btn-outline btn-lg" target="_blank" rel="noopener">GitHub репозиторий</a>
             </div>
             <div class="hero-meta">
-              <span class="pill pill-green">0 байт в облако (152-ФЗ / ЦБ 716-П)</span>
-              <span class="pill">Обязательные XML-сметы Минстроя .gge</span>
-              <span class="pill">100% Clean-Room IP (MIT-задел TRL 4)</span>
+              <span class="pill pill-green">On-Premise Docker · 0 байт во внешние облака</span>
+              <span class="pill">Reliability Lab: 1 050 кейсов · 0.00% FAR в CI</span>
+              <span class="pill">100% Clean-Room IP (Python MVK + MIT-задел)</span>
             </div>
           </div>
 
@@ -219,6 +219,69 @@
               <div class="calc-tile-lbl">Совокупный ROI клиента и срок окупаемости</div>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MATURITY & RELIABILITY LAB -->
+    <section id="reliability" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Воспроизводимые доказательства · Provero Reliability Lab (CI)</div>
+          <h2>Чёткая граница между доказанным в коде и целевым горизонтом</h2>
+          <p>В репозитории опубликован исполняемый Python MVK (<span class="mono">provero/</span>), <span class="mono">Dockerfile</span>, 14 автотестов <span class="mono">pytest</span> и испытательный стенд <span class="mono">Reliability Lab</span> (1 050 кейсов, запускается в GitHub Actions CI на каждом коммите).</p>
+        </div>
+
+        <div class="grid-4" style="margin-bottom:24px;">
+          <div class="card">
+            <div class="metric-big green">0.00%</div>
+            <h3>False Acceptance Rate</h3>
+            <p>0 пропущенных дефектов на 600 строительных пакетах (.gge/КС-2/КС-6а) и 200 банковских кейсах Mandat.</p>
+          </div>
+          <div class="card">
+            <div class="metric-big">0.12 мс</div>
+            <h3>Латентность ядра p95</h3>
+            <p>Измеренная скорость детерминированного XML-парсера на точной арифметике Decimal (0 вызовов LLM).</p>
+          </div>
+          <div class="card">
+            <div class="metric-big green">200 / 200</div>
+            <h3>OWASP Red-Team Block</h3>
+            <p>100% блокировка атак ASI01–03 (taint-изоляция CaMeL, скрытые PDF-инъекции, лимиты A0–A5, WORM).</p>
+          </div>
+          <div class="card">
+            <div class="metric-big">100%</div>
+            <h3>Merkle Tamper Detection</h3>
+            <p>50/50 обнаружений подмены 1 байта в истории записей администратором БД (RFC 6962 Merkle proofs).</p>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Этап зрелости</th>
+                <th>Состав возможностей</th>
+                <th>Подтверждение</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="row-highlight">
+                <td><strong>1. Реализовано и проверяется в CI</strong></td>
+                <td>Python MVK (<span class="mono">provero/</span>), парсер <span class="mono">.gge</span>/КС-2, <span class="mono">CaMeL</span> taint tracking, <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 1 050 тест-кейсов</td>
+                <td><a href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener" class="mono" style="color:var(--emerald-dark); font-weight:700;">BENCHMARK_REPORT.md →</a></td>
+              </tr>
+              <tr>
+                <td><strong>2. Калибровка на пилотах (H1 2027)</strong></td>
+                <td>Полевая точность локальной LLM на реальных сканах договоров/уставов заказчиков (30% потока), подтверждение конверсии расхождений в удержания</td>
+                <td>48ч Shadow Audits + пилот МИК</td>
+              </tr>
+              <tr>
+                <td><strong>3. Масштабирование (2028–2031)</strong></td>
+                <td><span class="mono">Provero Guard</span> (MCP/A2A шлюз), распределённый кластер Temporal + PostgreSQL + Cedar, экспорт в MENA, киберфизика</td>
+                <td>Архитектура <span class="mono">docs/01–18</span></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </section>

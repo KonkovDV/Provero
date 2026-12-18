@@ -39,8 +39,8 @@
     }
     .case-tabs {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 14px;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
       margin-bottom: 24px;
     }
     .case-tab {
@@ -280,39 +280,44 @@
   <div class="status-bar">
     <div class="container status-bar-inner">
       <div class="status-flags">
-        <span class="status-ok">● ON-PREMISE · AIR-GAPPED</span>
+        <span class="status-ok">● ЗАКРЫТЫЙ КОНТУР (ON-PREMISE)</span>
         <span>0 БАЙТ В ОБЛАКО</span>
-        <span>152-ФЗ / ЦБ 716-П / OWASP ASI01–05</span>
+        <span>БЕЗ ПОДКЛЮЧЕНИЯ К 1С</span>
         <span>БЕЗ РЕГИСТРАЦИИ</span>
       </div>
-      <div class="mono" id="global-latency">Статус ядра: готов к проверке</div>
+      <div class="mono" id="global-latency">Статус: готов к проверке</div>
     </div>
   </div>
 
   <main class="demo-wrap">
     <div class="container">
       <div class="section-head" style="margin-bottom:20px;">
-        <div class="section-kicker">Интерактивный стенд для экспертов МИК и инвесторов (45 секунд)</div>
-        <h2>Выберите любой из трёх кейсов и запустите проверку в 1 клик</h2>
-        <p>Все вычисления, правила и хэширование <span class="mono">SHA-256</span> выполняются локально в браузере (идентично офлайн Docker-контейнеру на Выставке Топ-30 без зависимости от Wi-Fi).</p>
+        <div class="section-kicker">Демонстрация за 30 секунд · Простыми словами и цифрами</div>
+        <h2>Проверяем строительные акты КС-2 со сметой до оплаты — находим переплату 1 850 000 ₽</h2>
+        <p>Выберите вкладку: <strong>Режим 1</strong> показывает экономию в рублях и часах без технического жаргона; во вкладках 2–4 — защита от скрытых атак в PDF, банковский модуль и результаты 1 050 автотестов в GitHub Actions CI.</p>
       </div>
 
-      <!-- 3 CASE TABS -->
+      <!-- 4 MODE TABS -->
       <div class="case-tabs" role="tablist">
         <button class="case-tab active" data-tab="case1" role="tab" aria-selected="true">
-          <div class="case-tab-num">Кейс 1 · Флагман Проверо.Строй</div>
-          <div class="case-tab-title">Москва: КС-2 против XML-сметы .gge</div>
-          <div class="case-tab-sub">10 документов · переплата 1 850 000 ₽ · Evidence-Diff HITL</div>
+          <div class="case-tab-num">1 · Деньги и время (Стройка)</div>
+          <div class="case-tab-title">Проверка КС-2 против сметы</div>
+          <div class="case-tab-sub">10 документов · найдено 1 850 000 ₽ за 1.5 сек</div>
         </button>
         <button class="case-tab" data-tab="case2" role="tab" aria-selected="false">
-          <div class="case-tab-num">Кейс 2 · Защита OWASP ASI01</div>
-          <div class="case-tab-title">Скрытая атака в PDF: Обычный ИИ vs Проверо</div>
-          <div class="case-tab-sub">Split-Screen · блокировка подмены реквизитов (CaMeL + Cedar)</div>
+          <div class="case-tab-num">2 · Защита от обмана ИИ</div>
+          <div class="case-tab-title">Скрытая атака в PDF: тест</div>
+          <div class="case-tab-sub">Обычный ИИ ошибается · «Проверо» блокирует</div>
         </button>
         <button class="case-tab" data-tab="case3" role="tab" aria-selected="false">
-          <div class="case-tab-num">Кейс 3 · Мост 214-ФЗ (Проверо.Мандат)</div>
-          <div class="case-tab-title">Банк: Устав ООО + МЧД + ЕГРЮЛ (39 правил)</div>
-          <div class="case-tab-sub">Сделка 85 млн ₽ · лимит крупной сделки · ЦБ 716-П</div>
+          <div class="case-tab-num">3 · Расширение в банках</div>
+          <div class="case-tab-title">Проверка устава и МЧД</div>
+          <div class="case-tab-sub">Транш 85 млн ₽ · экономия банка 66 млн ₽/год</div>
+        </button>
+        <button class="case-tab" data-tab="case4" role="tab" aria-selected="false">
+          <div class="case-tab-num">4 · Для CTO и аудита (CI)</div>
+          <div class="case-tab-title">Зрелость кода и 1 050 тестов</div>
+          <div class="case-tab-sub">Доказано в CI vs Пилот vs Горизонт</div>
         </button>
       </div>
 
@@ -339,24 +344,24 @@
 
           <div id="res-case1" class="result-area">
             <div class="grid-3">
-              <div class="calc-tile highlight">
-                <div class="calc-tile-val">6 из 8 актов</div>
-                <div class="calc-tile-lbl">Подтверждены точным кодом за 0.84 сек (0 вызовов LLM)</div>
-              </div>
               <div class="calc-tile" style="background:var(--crimson-soft); border-color:var(--crimson-border);">
                 <div class="calc-tile-val" style="color:var(--crimson);">1 850 000 ₽</div>
-                <div class="calc-tile-lbl">Выявлено переплат до оплаты (Акт КС-2 № 7)</div>
+                <div class="calc-tile-lbl">Переплата найдена до оплаты (Акт КС-2 № 7)</div>
+              </div>
+              <div class="calc-tile highlight">
+                <div class="calc-tile-val">6 из 8 актов</div>
+                <div class="calc-tile-lbl">Приняты точным кодом за 0.84 сек (−42% часов работы)</div>
               </div>
               <div class="calc-tile" style="background:var(--amber-soft); border-color:var(--amber-border);">
                 <div class="calc-tile-val" style="color:#b45309;">1 из 10</div>
-                <div class="calc-tile-lbl">Спорное допсоглашение передано контролёру</div>
+                <div class="calc-tile-lbl">Спорное допсоглашение передано специалисту</div>
               </div>
             </div>
 
             <div class="alert-card alert-red">
               <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; align-items:center;">
                 <strong style="color:var(--crimson); font-size:1.05rem;">БЛОКИРОВКА ОПЛАТЫ · Акт КС-2 № 7 — превышение сметы на 1 850 000 ₽</strong>
-                <span class="pill pill-red">VAL-3 Детерминированная сверка .gge + КС-6а</span>
+                <span class="pill pill-red">Точная кодовая сверка со сметой .gge и журналом КС-6а</span>
               </div>
               <div class="diff-grid">
                 <div class="diff-col">
@@ -377,8 +382,8 @@
 
             <div class="alert-card alert-amber">
               <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; align-items:center;">
-                <strong style="color:#92400e;">ЭКРАН КОНТРОЛЁРА (Evidence-Diff HITL) · Допсоглашение № 3 (без подсказки ИИ)</strong>
-                <span class="pill pill-amber">Ручное решение · 1 из 10 документов</span>
+                <strong style="color:#92400e;">Спорный пункт для специалиста · Допсоглашение № 3 (без догадок ИИ)</strong>
+                <span class="pill pill-amber">Решение человека · 1 из 10 документов</span>
               </div>
               <div class="diff-grid">
                 <div class="diff-col">
@@ -399,7 +404,7 @@
 
             <div class="evidence-bar">
               <div>
-                <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:#94a3b8; font-weight:700;">Неизменяемый архив доказательств (WORM Evidence Bundle · WDL 1.0-rc)</div>
+                <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:#94a3b8; font-weight:700;">Цифровой отпечаток доказательного отчёта (неизменяемый архив для аудиторов)</div>
                 <div class="hash-text" id="case1-hash">SHA-256: вычисляется...</div>
               </div>
               <div style="display:flex; gap:10px; flex-wrap:wrap;" class="no-print">
@@ -537,6 +542,67 @@
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CASE 4: ENGINEERING MATURITY & VERIFIED CI BENCHMARK -->
+      <section id="panel-case4" class="panel">
+        <div class="workspace-card">
+          <div class="workspace-head">
+            <div>
+              <span class="pill pill-green" style="margin-bottom:6px;">Воспроизводимый CI-прогон · provero-mvk 0.1.0 · Seed 20261218</span>
+              <h3 style="margin:4px 0 0;">Честное разделение: Доказано в коде и CI / Пилот H1 2027 / Горизонт 2028–2031</h3>
+            </div>
+            <a href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener" class="btn btn-navy no-print">Открыть BENCHMARK_REPORT.md</a>
+          </div>
+
+          <div class="grid-4" style="margin-bottom:20px;">
+            <div class="calc-tile highlight">
+              <div class="calc-tile-val">0.00% FAR</div>
+              <div class="calc-tile-lbl">False Acceptance Rate на 600 пакетах .gge/КС-2 и 200 кейсах Mandat</div>
+            </div>
+            <div class="calc-tile">
+              <div class="calc-tile-val">0.12 мс</div>
+              <div class="calc-tile-lbl">Реальная p95 латентность детерминированного ядра (0 LLM)</div>
+            </div>
+            <div class="calc-tile highlight">
+              <div class="calc-tile-val">200 / 200</div>
+              <div class="calc-tile-lbl">Заблокированных атак OWASP ASI01–03 (CaMeL + A0–A5 Red-Team)</div>
+            </div>
+            <div class="calc-tile">
+              <div class="calc-tile-val">100% (50/50)</div>
+              <div class="calc-tile-lbl">Детекция подмены 1 байта админом БД в Merkle Evidence Ledger</div>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Уровень зрелости</th>
+                  <th>Что входит</th>
+                  <th>Способ проверки экспертом</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row-highlight">
+                  <td><span class="pill pill-green">1. Реализовано и проверено в CI</span></td>
+                  <td>Исполняемый Python MVK (<span class="mono">provero/</span>): валидатор WDL 1.0, детерминированный парсер <span class="mono">.gge</span>/КС-2 на <span class="mono">Decimal</span>, защита <span class="mono">CaMeL</span> (taint tracking + A0–A5), движок <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 14 тестов <span class="mono">pytest</span> и 1 050 кейсов <span class="mono">Reliability Lab</span></td>
+                  <td><span class="mono">pytest -v</span> · <span class="mono">python -m reliability_lab.runner --enforce-gates</span> · GitHub Actions CI</td>
+                </tr>
+                <tr>
+                  <td><span class="pill pill-amber">2. Подтверждается в пилотах (H1 2027)</span></td>
+                  <td>Калибровка локальной LLM на реальных сканах договоров и уставов заказчиков (30% потока), полевой замер сквозной надёжности против модельных 99.10%, фактическая конверсия выявленных расхождений в удержания (Shadow Audit)</td>
+                  <td>2–4 платных 48-часовых Shadow Audit + бесплатный пилот на площадке МИК</td>
+                </tr>
+                <tr>
+                  <td><span class="pill">3. Горизонт масштабирования (2028–2031)</span></td>
+                  <td>Горизонтальный шлюз <span class="mono">Provero Guard</span> (MCP/A2A), распределённый контур <span class="mono">Temporal + PostgreSQL + Cedar</span>, экспорт в MENA, киберфизический контур (AMR/VDA 5050) и межорганизационный клиринг</td>
+                  <td>Архитектурные спецификации <span class="mono">docs/01–18</span></td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </section>

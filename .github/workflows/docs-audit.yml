@@ -1,4 +1,4 @@
-name: Documentation & Site Integrity Audit
+name: CI: MVK Tests, Reliability Lab & Docs Audit
 
 on:
   push:
@@ -12,16 +12,53 @@ permissions:
   contents: read
 
 jobs:
-  audit:
+  mvk-and-reliability-lab:
+    name: MVK Tests & Reliability Lab (1,050 cases)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run brand, link, and site integrity checks
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run unit & integration test suite (pytest)
+        run: pytest -v
+
+      - name: Run Provero Reliability Lab (1,050 cases + strict CI gates)
+        run: python -m reliability_lab.runner --enforce-gates --out-dir /tmp/provero-bench
+
+      - name: CLI smoke test on Moscow .gge / KS-2 fixtures
+        run: |
+          set +e
+          python -m provero.cli audit \
+            --gge examples/moscow_zhk_estimate.gge.xml \
+            --ks2 examples/ks2_07_overpayment.xml \
+            --ks6a examples/ks6a_prior.json \
+            --out /tmp/cli_evidence.json
+          EXIT_CODE=$?
+          set -e
+          test "$EXIT_CODE" -eq 2
+          python -c "import json; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; print('CLI smoke test verified:', d['audit']['total_overpayment_rub'], 'RUB')"
+
+  docs-and-site-audit:
+    name: Docs, Brand & GitHub Pages Integrity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run brand, link, and repo asset checks
         run: |
           python3 - << 'EOF'
-          import os, re, sys
+          import re, sys
           from pathlib import Path
 
           root = Path(".")
@@ -31,12 +68,13 @@ jobs:
           old_brand = re.compile(r"NeuroStaffing|NeuroStaff|НейроСтаффинг|urn:ns:")
           br_tag = re.compile(r"<br\s*/?>", re.IGNORECASE)
           link_re = re.compile(r"\[[^\]]*\]\(([^)#\s]+\.md)(?:#[^)]*)?\)")
+          fence = chr(96) * 3
 
           for md in md_files:
               text = md.read_text(encoding="utf-8")
               in_code = False
               for idx, line in enumerate(text.splitlines(), start=1):
-                  if line.strip().startswith("```"):
+                  if line.strip().startswith(fence):
                       in_code = not in_code
                       continue
                   if in_code:
@@ -53,7 +91,19 @@ jobs:
                       if not target.exists():
                           errors.append(f"Broken relative link in {md}:{idx} -> {rel}")
 
-          required_site = [
+          required = [
+              "provero/__init__.py",
+              "provero/kernel.py",
+              "provero/gge_parser.py",
+              "provero/camel_guard.py",
+              "provero/mandat_engine.py",
+              "provero/evidence_ledger.py",
+              "reliability_lab/runner.py",
+              "reliability_lab/reports/BENCHMARK_REPORT.md",
+              "reliability_lab/reports/latest_benchmark.json",
+              "tests/test_provero_mvk.py",
+              "Dockerfile",
+              "pyproject.toml",
               "site/.nojekyll",
               "site/index.html",
               "site/demo.html",
@@ -64,13 +114,13 @@ jobs:
               "SECURITY.md",
               "CITATION.cff",
           ]
-          for req in required_site:
+          for req in required:
               if not (root / req).exists():
-                  errors.append(f"Missing required file: {req}")
+                  errors.append(f"Missing required asset: {req}")
 
           if errors:
               print("\n".join(errors))
               sys.exit(1)
 
-          print(f"Audit passed cleanly: {len(md_files)} markdown files and {len(required_site)} core repo/site assets verified.")
+          print(f"Docs & assets audit passed: {len(md_files)} markdown files and {len(required)} core assets verified.")
           EOF

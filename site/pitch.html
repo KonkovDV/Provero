@@ -390,7 +390,7 @@
               Закрытый ИИ-аудитор строительных актов КС-2 и смет ПСД
             </p>
             <p style="font-size:19px; color:#34d399; font-weight:700; margin:0 0 24px;">
-              Не догадка ИИ, а доказанный рубль — за 48 часов без подключения к 1С выявляем переплаты на миллионы рублей для девелоперов, строймониторинга и банков 214-ФЗ.
+              Находим и доказываем необоснованные выплаты по строительным актам КС-2 до того, как деньги будут перечислены — за 48 часов без подключения к 1С.
             </p>
           </div>
 
@@ -444,7 +444,7 @@
           </div>
           <div class="box">
             <h3>Граница обычных ИИ-ботов (MIT / Gartner / ИБ)</h3>
-            <p><strong>95%</strong> пилотов GenAI без эффекта на P&amp;L (MIT), <strong>&gt;40%</strong> агентных проектов закроют к концу 2027 (Gartner), а 152-ФЗ и ЦБ 716-П запрещают публичные облака.</p>
+            <p><strong>95%</strong> пилотов GenAI без эффекта на P&amp;L (MIT), <strong>&gt;40%</strong> агентных проектов закроют к концу 2027 (Gartner); банковская тайна, 152-ФЗ и политики ИБ (716-П) исключают публичные LLM-облака.</p>
           </div>
         </div>
       </div>
@@ -480,8 +480,8 @@
           </div>
         </div>
         <div class="box" style="display:flex; justify-content:space-between; align-items:center; padding:14px 24px;">
-          <strong style="font-size:17px;">Сквозная надёжность 15-шаговой проверки на локальных моделях:</strong>
-          <span style="font-size:20px; font-weight:800; color:var(--emerald-dark);">46.3% (обычный агент) → 99.1% («Проверо») · −65% вычислительных затрат</span>
+          <strong style="font-size:16.5px;">Доказано в CI (Reliability Lab, 1 050 кейсов): 0.00% FAR · p95 0.12 мс · 200/200 OWASP Block</strong>
+          <span style="font-size:17px; font-weight:800; color:var(--emerald-dark);">Расчётная модель 15 шагов: 46.3% → 99.1% · калибровка в пилотах H1 2027</span>
         </div>
       </div>
       <div class="slide-foot">
@@ -562,7 +562,7 @@
 
         <div class="row-2">
           <div class="box">
-            <span class="tag tag-navy">ШАГ 1 · ФЛАГМАН (0 ПДн, БЫСТРЫЙ КЭШ)</span>
+            <span class="tag tag-navy">ШАГ 1 · ФЛАГМАН (ОБЕЗЛИЧЕННЫЕ .gge И КС-2)</span>
             <h3 style="margin-top:10px;">Проверо.Строй — 7.8 млн ₽ ARR</h3>
             <ul class="clean">
               <li><strong>Покупатели:</strong> собственники, CFO, СЭБ/КРУ девелоперов, компании строймониторинга и <strong>банки проектного финансирования 214-ФЗ</strong>.</li>
@@ -838,16 +838,16 @@
 
           <div style="display:flex; flex-direction:column; gap:12px;">
             <div class="box box-green" style="padding:14px 18px;">
-              <strong>AeroBIM (MIT)</strong> — строительный верификатор (ISO-19650, IFC/IDS) с React-интерфейсом доказательных расхождений.
+              <strong>provero/ MVK + Reliability Lab (CI)</strong> — исполняемое Python-ядро, <span class="mono">Dockerfile</span>, 14 автотестов и <strong>1 050 кейсов в GitHub Actions</strong> (<span class="mono">0.00% FAR</span>, <span class="mono">p95 0.12 мс</span>, Merkle tamper detection 100%).
             </div>
             <div class="box box-green" style="padding:14px 18px;">
-              <strong>Vesta v4.8.4 (MIT)</strong> — event-sourced серверное ядро (PostgreSQL + Outbox) и шлюз одобрения вызовов агентов.
+              <strong>AeroBIM + Vesta v4.8.4 (MIT)</strong> — строительный верификатор (ISO-19650, React UI) и event-sourced серверное ядро (PostgreSQL + Outbox + шлюз агента).
             </div>
             <div class="box box-green" style="padding:14px 18px;">
-              <strong>Mandat (MIT)</strong> — действующий банковский движок проверки полномочий (<strong>39 правил</strong>, OpenAPI 3.1, видео-демо 2.5 мин).
+              <strong>Mandat (MIT)</strong> — действующий банковский движок полномочий (<strong>39 правил</strong>, OpenAPI 3.1, видео-демо 2.5 мин).
             </div>
             <div class="box" style="padding:14px 18px;">
-              <strong>fsp-talent (MIT)</strong> — проверенный паттерн 1-кликового «Режима жюри» без регистрации (живой стенд: <span class="mono">konkovdv.github.io/Provero/demo.html</span>).
+              <strong>4-режимный «Режим жюри»</strong> — Бизнес, ИБ, Банк и CI-бенчмарк без регистрации (<span class="mono">konkovdv.github.io/Provero/demo.html</span>).
             </div>
           </div>
         </div>

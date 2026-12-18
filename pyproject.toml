@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "provero-mvk"
+version = "0.1.0"
+description = "Provero Minimal Viable Kernel: deterministic construction audit (.gge/KS-2), CaMeL taint isolation, Mandat authority engine, and Merkle Evidence Ledger."
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Proprietary - Evaluation License"}
+authors = [
+  {name = "Dmitry Konkov", email = "KonkovDV@users.noreply.github.com"}
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+provero = "provero.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["provero*", "reliability_lab*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"
