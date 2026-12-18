@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Проверо (Provero) — Закрытый ИИ-аудитор строительных актов КС-2 и смет ПСД</title>
+  <meta name="description" content="Проверо — отечественный on-premise ИИ-аудитор строительных актов КС-2/КС-3 и смет ПСД (.gge). За 48 часов без подключения к 1С выявляет переплаты на миллионы рублей и блокирует атаки на ИИ.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F172A'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='%2310B981' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z" stroke="#10B981" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M8.5 12.2L11 14.7L15.8 9.8" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span>Проверо <span class="brand-sub">PROVERO</span></span>
+      </a>
+
+      <nav class="nav-links" aria-label="Разделы">
+        <a href="#problem">Москва и ЦБ РФ</a>
+        <a href="#product">Как работает</a>
+        <a href="#roi">Калькулятор ROI</a>
+        <a href="#trl4">Задел TRL 4</a>
+        <a href="#docs">Документы МИК</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="pitch.html" class="btn btn-outline">Презентация (12 слайдов)</a>
+        <a href="demo.html" class="btn btn-primary">Режим жюри · 1 клик</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div>
+            <span class="eyebrow"><span class="dot"></span> 11-й поток «Академии инноваторов» МИК · TRL 4 · On-Premise</span>
+            <h1>Закрытый ИИ-аудитор строительных актов КС-2 и смет ПСД</h1>
+            <p class="hero-lead">
+              <span class="hero-slogan">Не догадка ИИ, а доказанный рубль.</span>
+              За 48 часов без подключения к 1С выявляем двойное актирование и переплаты на миллионы рублей для девелоперов, строймониторинга и банков проектного финансирования 214-ФЗ, полностью исключая галлюцинации и атаки на ИИ.
+            </p>
+            <div class="hero-cta">
+              <a href="demo.html" class="btn btn-primary btn-lg">Открыть «Режим жюри» (без регистрации)</a>
+              <a href="pitch.html" class="btn btn-navy btn-lg">12-слайдовый питч-дек / Экспорт PDF</a>
+              <a href="https://github.com/KonkovDV/Provero" class="btn btn-outline btn-lg" target="_blank" rel="noopener">GitHub репозиторий</a>
+            </div>
+            <div class="hero-meta">
+              <span class="pill pill-green">0 байт в облако (152-ФЗ / ЦБ 716-П)</span>
+              <span class="pill">Обязательные XML-сметы Минстроя .gge</span>
+              <span class="pill">100% Clean-Room IP (MIT-задел TRL 4)</span>
+            </div>
+          </div>
+
+          <aside class="hero-card" aria-label="Результат типового прогона на 10 документах">
+            <div class="hero-card-title">Живой кейс · Проверо MVK v0.1 (10 документов)</div>
+            <div class="case-preview-row">
+              <span>6 типовых актов КС-2 vs XML .gge</span>
+              <strong style="color:#34d399;">VERIFIED · 1.2 сек</strong>
+            </div>
+            <div class="case-preview-row">
+              <span>Вызовы LLM на структурированной смете</span>
+              <strong style="color:#34d399;">0 (точный код)</strong>
+            </div>
+            <div class="case-alert">
+              <div class="case-alert-num">1 850 000 ₽ переплаты</div>
+              <div class="case-alert-sub">Акт КС-2 № 7: двойное актирование 420 м³ бетона В25 + подмена марки материала (ссылка на строку .gge #142)</div>
+            </div>
+            <div class="case-shield">
+              <strong>Защита OWASP ASI01 (CaMeL + Cedar):</strong> скрытая промпт-инъекция подмены реквизитов в PDF заблокирована — модель лишена прав на действия.
+            </div>
+          </aside>
+        </div>
+
+        <div class="kpi-band">
+          <div class="kpi-card">
+            <div class="kpi-value green">70% код</div>
+            <div class="kpi-label">XML-сметы .gge и реестры без галлюцинаций (<1.5 сек)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value">48 часов</div>
+            <div class="kpi-label">Офлайн Shadow Audit архива без доступа к 1С и АБС</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value green">ROI 4×–8×</div>
+            <div class="kpi-label">Экономия ФОТ 9.1 млн ₽ > подписки 7.8 млн ₽ + 20–50 млн ₽ кэша</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value">7.8 → 25.8 млн ₽</div>
+            <div class="kpi-label">Утроение ARR с одного банка 214-ФЗ модулем Проверо.Мандат</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PROBLEM & MOSCOW -->
+    <section id="problem" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Макротриггер конца 2026 года и эффекты для Москвы</div>
+          <h2>Почему контроль КС-2 и смет ПСД стал приоритетом № 1 для застройщиков, Москвы и банков 214-ФЗ</h2>
+          <p>Данные Банка России (9М 2026) и Стройкомплекса Москвы фиксируют историческое давление на себестоимость и залоговое обеспечение строек.</p>
+        </div>
+
+        <div class="grid-4">
+          <div class="card">
+            <div class="metric-big red">3–12%</div>
+            <h3>Утечка бюджета объекта</h3>
+            <p>Двойное актирование объёмов в КС-2, подмена материалов и расхождения с допсоглашениями при ручной проверке до 6 000 ₽ за пакет.</p>
+          </div>
+          <div class="card">
+            <div class="metric-big">11.6 трлн ₽</div>
+            <h3>Портфель 214-ФЗ (ЦБ РФ)</h3>
+            <p>Новые выдачи за 9М 2026 — 4.7 трлн ₽, а покрытие долга эскроу упало до <strong>65% (−4.4 п.п.)</strong>: каждый лишний рубль бьёт по залогу банка.</p>
+          </div>
+          <div class="card">
+            <div class="metric-big green">&gt;1.4 трлн ₽</div>
+            <h3>Бюджет реновации Москвы</h3>
+            <p>Заложено на 2026–2028 гг.; ввод недвижимости в столице за 1П 2026 вырос на ~30% (&gt;6.6 млн м²). Экономия 1–3% — миллиарды рублей.</p>
+          </div>
+          <div class="card">
+            <div class="metric-big">24–60 млрд ₽</div>
+            <h3>Суверенный SAM РФ/СНГ</h3>
+            <p>Ушедшие аналоги (Trimble/Document Crunch, Trunk Tools $40M) не работают в РФ и не поддерживают КС-2, XML .gge и ЦБ 716-П.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS -->
+    <section id="product" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Трёхшаговая механика надёжности (99.1% против 46.3%)</div>
+          <h2>Точный код проверяет цифры, изолированный ИИ читает сканы — человек разбирает только 5–10% расхождений</h2>
+          <p>Контейнер разворачивается полностью в закрытом контуре заказчика (Docker, 0 байт во внешние сети) и работает поверх 1С, «Гранд-Сметы» и любых локальных LLM.</p>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="step-num green">1</div>
+            <h3>Детерминированный код (70% потока)</h3>
+            <p>Обязательные с 11.01.2025 XML-сметы Минстроя и Главгосэкспертизы (<span class="mono">.gge</span> ВОР/ЛСР 421/пр), таблицы «Гранд-Сметы», XML МЧД и ЕГРЮЛ проверяются точным кодом за &lt;1.5 сек — 0 галлюцинаций и −65% затрат на вычисления.</p>
+          </div>
+          <div class="card">
+            <div class="step-num">2</div>
+            <h3>Изолированный ИИ для сканов (30%)</h3>
+            <p>Локальная on-prem модель читает сканы договоров, допсоглашений и 40-страничных уставов. Права вызова инструментов и одобрения платежей физически отключены — промпт-инъекция внутри PDF не срабатывает конструктивно.</p>
+          </div>
+          <div class="card">
+            <div class="step-num">3</div>
+            <h3>Карточка расхождений и архив SHA-256</h3>
+            <p>Программа кодом сверяет выводы ИИ с первоисточником, закрывает 90–95% чистых актов автоматически и выдаёт контролёру 5–10% спорных случаев в виде точной пары «цитата ↔ строка сметы ↔ рубли» с неизменяемым архивом.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE ROI CALCULATOR -->
+    <section id="roi" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Проверяемая юнит-экономика и мост Land-and-Expand</div>
+          <h2>Интерактивный расчёт окупаемости «Проверо» для заказчика и банка 214-ФЗ</h2>
+          <p>Измените объём пакетов КС-2 и бюджет стройки — пересчёт трудозатрат, сохранённого кэша, выручки «Проверо» и срока окупаемости выполняется мгновенно.</p>
+        </div>
+
+        <div class="calc-box">
+          <div>
+            <div class="slider-group">
+              <div class="slider-label">
+                <span>Сложных пакетов КС-2 / контрактов в месяц</span>
+                <span id="val-packets">300 пакетов</span>
+              </div>
+              <input id="in-packets" type="range" min="50" max="1000" step="50" value="300">
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-label">
+                <span>Годовой бюджет контролируемых строек</span>
+                <span id="val-budget">2.0 млрд ₽</span>
+              </div>
+              <input id="in-budget" type="range" min="0.5" max="15" step="0.5" value="2.0">
+            </div>
+
+            <label class="toggle-row">
+              <input id="in-bank" type="checkbox">
+              <span>Добавить модуль «Проверо.Мандат» (банк 214-ФЗ: 5 000 проверок уставов/МЧД в мес.)</span>
+            </label>
+
+            <p style="margin-top:14px; font-size:0.84rem; color:var(--muted);">
+              База расчёта: ручная проверка пакета 6 000 ₽ vs 3 470 ₽ с «Проверо» (−42%); консервативный порог предотвращённых переплат — 1.5% бюджета объекта (отраслевой диапазон 3–12%).
+            </p>
+          </div>
+
+          <div class="calc-results">
+            <div class="calc-tile">
+              <div class="calc-tile-val" id="out-labor">9.1 млн ₽</div>
+              <div class="calc-tile-lbl">Прямая экономия ФОТ контроля / год</div>
+            </div>
+            <div class="calc-tile highlight">
+              <div class="calc-tile-val" id="out-leak">30.0 млн ₽</div>
+              <div class="calc-tile-lbl">Сохранённый бюджет от переплат / год</div>
+            </div>
+            <div class="calc-tile">
+              <div class="calc-tile-val" id="out-arr">7.8 млн ₽</div>
+              <div class="calc-tile-lbl">Выручка «Проверо» (ARR, маржа 77–82%)</div>
+            </div>
+            <div class="calc-tile highlight">
+              <div class="calc-tile-val" id="out-roi">5.0× · &lt;1 мес</div>
+              <div class="calc-tile-lbl">Совокупный ROI клиента и срок окупаемости</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TRL 4 FOUNDATION -->
+    <section id="trl4" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Подтверждённый инженерный задел TRL 4 (100% Clean-Room IP)</div>
+          <h2>Открытые MIT-модули основателя Дмитрия Конькова (<span class="mono">github.com/KonkovDV</span>)</h2>
+          <p>28 публичных репозиториев с CI, CodeQL и OpenSSF Scorecard — коммерческое ядро «Проверо» опирается на действующий проверенный код без копилефт-зависимостей.</p>
+        </div>
+
+        <div class="grid-4">
+          <a class="card doc-link-card" href="https://github.com/KonkovDV/AeroBIM" target="_blank" rel="noopener">
+            <div>
+              <span class="pill pill-green" style="margin-bottom:10px;">MIT · Стройка</span>
+              <h3>AeroBIM</h3>
+              <p>Кросс-форматный строительный верификатор (ISO-19650, IFC/IDS) с React-интерфейсом доказательных расхождений.</p>
+            </div>
+            <span class="mono" style="color:var(--emerald-dark); font-weight:600;">github.com/KonkovDV/AeroBIM →</span>
+          </a>
+
+          <a class="card doc-link-card" href="https://github.com/KonkovDV/Vesta" target="_blank" rel="noopener">
+            <div>
+              <span class="pill pill-green" style="margin-bottom:10px;">MIT · Ядро v4.8.4</span>
+              <h3>Vesta</h3>
+              <p>Event-sourced серверное ядро (PostgreSQL + Transactional Outbox) и жёсткий шлюз одобрения вызовов агентов.</p>
+            </div>
+            <span class="mono" style="color:var(--emerald-dark); font-weight:600;">github.com/KonkovDV/Vesta →</span>
+          </a>
+
+          <a class="card doc-link-card" href="https://github.com/KonkovDV/Mandat" target="_blank" rel="noopener">
+            <div>
+              <span class="pill pill-green" style="margin-bottom:10px;">MIT · 39 правил</span>
+              <h3>Mandat</h3>
+              <p>Рабочий движок банковских полномочий (МЧД + ЕГРЮЛ + уставы), OpenAPI 3.1, CodeQL, видео-демо 2.5 мин.</p>
+            </div>
+            <span class="mono" style="color:var(--emerald-dark); font-weight:600;">github.com/KonkovDV/Mandat →</span>
+          </a>
+
+          <a class="card doc-link-card" href="https://github.com/KonkovDV/fsp-talent" target="_blank" rel="noopener">
+            <div>
+              <span class="pill pill-green" style="margin-bottom:10px;">MIT · 152-ФЗ</span>
+              <h3>fsp-talent</h3>
+              <p>Отработанный паттерн 1-кликового «Режима жюри» без регистрации и криптографических верифицируемых свидетельств.</p>
+            </div>
+            <span class="mono" style="color:var(--emerald-dark); font-weight:600;">github.com/KonkovDV/fsp-talent →</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- MIK COHORT 11 & DOCS -->
+    <section id="docs" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Комплект «Академии инноваторов» (11 поток) и VC Data Room</div>
+          <h2>Прямая навигация для экспертов МИК, корпоративных заказчиков и инвесторов</h2>
+          <p>Все 28 документов репозитория синхронизированы, проверены на математическую сходимость и разделены на конкурсный пакет первого эшелона и глубокую архитектурно-инвестиционную базу.</p>
+        </div>
+
+        <div class="grid-3">
+          <a class="doc-link-card" href="demo.html">
+            <strong>Интерактивный «Режим жюри» (Live Sandbox)</strong>
+            <span>3 предзагруженных кейса в 1 клик (КС-2 `.gge` 1.85 млн ₽, атака в PDF, банковский `Mandat`) + экспорт JSON/PDF.</span>
+          </a>
+          <a class="doc-link-card" href="pitch.html">
+            <strong>Питч-дек на 12 слайдов (16:9 + PDF)</strong>
+            <span>Интерактивная презентация для отбора Топ-100 и Демо-дня *Shark Tank* с экспортом в чистый PDF за 1 клик.</span>
+          </a>
+          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/startup/02_ai_cohort11_application.md" target="_blank" rel="noopener">
+            <strong>Анкета 11-го потока и Мотивационное письмо</strong>
+            <span>13 полей анкеты `i.moscow/academy`, блок эффектов для Москвы и готовое мотивационное письмо основателя.</span>
+          </a>
+          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/startup/04_pitch_script_and_qa.md" target="_blank" rel="noopener">
+            <strong>Скрипт питча (1 / 3 мин) и 20 ответов жюри</strong>
+            <span>Выверенная речь на 2:50 без жаргона и полные ответы на острые вопросы экспертов МИК, банков и фондов.</span>
+          </a>
+          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/startup/09_jury_scoring_mastery_and_demo_spec.md" target="_blank" rel="noopener">
+            <strong>Матрица готовности к отбору МИК и спецификация «Режима жюри»</strong>
+            <span>Соответствие критериям Топ-100 и Топ-10, регламент пилотного тестирования МИК и стандарты вёрстки.</span>
+          </a>
+          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/docs/09_vc_investment_memo.md" target="_blank" rel="noopener">
+            <strong>Инвестиционный меморандум и VC Data Room</strong>
+            <span>Модель 2027–2031 (до 2.87 млрд ₽ ARR), защитный ров 7 Powers, юнит-экономика и аудит активов `docs/01–18`.</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong style="color:#ffffff;">Проверо (Provero)</strong> · Не догадка ИИ, а доказанный рубль<br>
+        <span>© 2026 Дмитрий Владимирович Коньков · Автономный Deep-Tech стартап (100% Clean-Room IP)</span>
+      </div>
+      <div class="footer-links">
+        <a href="demo.html">Режим жюри</a>
+        <a href="pitch.html">Презентация PDF</a>
+        <a href="https://github.com/KonkovDV/Provero" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/KonkovDV" target="_blank" rel="noopener">Портфолио KonkovDV</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const inPackets = document.getElementById("in-packets");
+      const inBudget = document.getElementById("in-budget");
+      const inBank = document.getElementById("in-bank");
+
+      const valPackets = document.getElementById("val-packets");
+      const valBudget = document.getElementById("val-budget");
+      const outLabor = document.getElementById("out-labor");
+      const outLeak = document.getElementById("out-leak");
+      const outArr = document.getElementById("out-arr");
+      const outRoi = document.getElementById("out-roi");
+
+      function updateCalc() {
+        const packets = Number(inPackets.value);
+        const budgetBln = Number(inBudget.value);
+        const includeBank = inBank.checked;
+
+        valPackets.textContent = packets + " пакетов";
+        valBudget.textContent = budgetBln.toFixed(1) + " млрд ₽";
+
+        // Construction module: 6000 -> 3470 RUB TCO per packet (2530 RUB labor savings/packet)
+        const constrLaborMln = (packets * 12 * 2530) / 1e6;
+        // Conservative 1.5% overpayment prevention on construction budget
+        const constrLeakMln = budgetBln * 1000 * 0.015;
+        // Provero.Stroy ARR: 350k/mo base + 1000 RUB/packet
+        const constrArrMln = (350000 * 12 + packets * 12 * 1000) / 1e6;
+
+        // Optional Provero.Mandat bank module: 66M/yr savings, +18M ARR
+        const bankSavingsMln = includeBank ? 66.0 : 0;
+        const bankArrMln = includeBank ? 18.0 : 0;
+
+        const totalLaborMln = constrLaborMln + bankSavingsMln;
+        const totalArrMln = constrArrMln + bankArrMln;
+        const totalBenefitMln = totalLaborMln + constrLeakMln;
+        const roi = totalBenefitMln / totalArrMln;
+        const paybackWeeks = Math.max(1, Math.round((totalArrMln / totalBenefitMln) * 52));
+
+        outLabor.textContent = totalLaborMln.toFixed(1) + " млн ₽";
+        outLeak.textContent = constrLeakMln.toFixed(1) + " млн ₽";
+        outArr.textContent = totalArrMln.toFixed(1) + " млн ₽";
+        outRoi.textContent = roi.toFixed(1) + "× · ~" + paybackWeeks + " нед.";
+      }
+
+      inPackets.addEventListener("input", updateCalc);
+      inBudget.addEventListener("input", updateCalc);
+      inBank.addEventListener("change", updateCalc);
+      updateCalc();
+    })();
+  </script>
+</body>
+</html>

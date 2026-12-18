@@ -1,0 +1,76 @@
+name: Documentation & Site Integrity Audit
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run brand, link, and site integrity checks
+        run: |
+          python3 - << 'EOF'
+          import os, re, sys
+          from pathlib import Path
+
+          root = Path(".")
+          md_files = sorted(root.rglob("*.md"))
+          errors = []
+
+          old_brand = re.compile(r"NeuroStaffing|NeuroStaff|НейроСтаффинг|urn:ns:")
+          br_tag = re.compile(r"<br\s*/?>", re.IGNORECASE)
+          link_re = re.compile(r"\[[^\]]*\]\(([^)#\s]+\.md)(?:#[^)]*)?\)")
+
+          for md in md_files:
+              text = md.read_text(encoding="utf-8")
+              in_code = False
+              for idx, line in enumerate(text.splitlines(), start=1):
+                  if line.strip().startswith("```"):
+                      in_code = not in_code
+                      continue
+                  if in_code:
+                      continue
+                  if old_brand.search(line):
+                      errors.append(f"Old brand reference in {md}:{idx}")
+                  if br_tag.search(line):
+                      errors.append(f"Disallowed <br> tag in {md}:{idx}")
+                  for m in link_re.finditer(line):
+                      rel = m.group(1)
+                      if rel.startswith(("http://", "https://", "file:", "mailto:")):
+                          continue
+                      target = (md.parent / rel).resolve()
+                      if not target.exists():
+                          errors.append(f"Broken relative link in {md}:{idx} -> {rel}")
+
+          required_site = [
+              "site/.nojekyll",
+              "site/index.html",
+              "site/demo.html",
+              "site/pitch.html",
+              "site/assets/styles.css",
+              "LICENSE",
+              "NOTICE.md",
+              "SECURITY.md",
+              "CITATION.cff",
+          ]
+          for req in required_site:
+              if not (root / req).exists():
+                  errors.append(f"Missing required file: {req}")
+
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+
+          print(f"Audit passed cleanly: {len(md_files)} markdown files and {len(required_site)} core repo/site assets verified.")
+          EOF

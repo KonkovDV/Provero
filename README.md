@@ -1,0 +1,152 @@
+# Проверо (`Provero`) — Закрытый ИИ-аудитор строительных актов КС-2, смет ПСД и операционная система доказуемого исполнения работы
+
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Live%20Showcase-059669?style=flat-square&logo=githubpages)](https://konkovdv.github.io/Provero/)
+[![Jury Mode](https://img.shields.io/badge/Режим%20жюри-1--Click%20Sandbox-0F172A?style=flat-square)](https://konkovdv.github.io/Provero/demo.html)
+[![Pitch Deck](https://img.shields.io/badge/Презентация-12%20слайдов%20%2F%20PDF-2563EB?style=flat-square)](https://konkovdv.github.io/Provero/pitch.html)
+[![Docs Audit](https://github.com/KonkovDV/Provero/actions/workflows/docs-audit.yml/badge.svg)](https://github.com/KonkovDV/Provero/actions/workflows/docs-audit.yml)
+[![Deploy Pages](https://github.com/KonkovDV/Provero/actions/workflows/pages.yml/badge.svg)](https://github.com/KonkovDV/Provero/actions/workflows/pages.yml)
+[![TRL 4](https://img.shields.io/badge/Задел-TRL%204%20(MIT%20Clean--Room)-0F172A?style=flat-square)](docs/18_founder_engineering_assets_and_ip_audit.md)
+[![Compliance](https://img.shields.io/badge/On--Premise-152--ФЗ%20%7C%20ЦБ%20716--П%20%7C%20OWASP%202026-334155?style=flat-square)](SECURITY.md)
+
+> **Не догадка ИИ, а доказанный рубль.**
+> Автономный Deep-Tech стартап **«Проверо» (`Provero`)** *(от рус. «проверка» и лат. pro vero — «за истину»; 100% Clean-Room IP; основатель — **Дмитрий Владимирович Коньков**, [`github.com/KonkovDV`](https://github.com/KonkovDV))*.
+
+### Быстрый вход для экспертов «Академии инноваторов» МИК, заказчиков и инвесторов
+
+| Ресурс | Назначение | Ссылка |
+| :--- | :--- | :--- |
+| **Витрина проекта + Калькулятор ROI** | 10-секундный обзор «Проверо», макроданные ЦБ РФ / Москвы и живой калькулятор окупаемости | **[konkovdv.github.io/Provero](https://konkovdv.github.io/Provero/)** *(локально: [site/index.html](site/index.html))* |
+| **Интерактивный «Режим жюри» (1 клик)** | 3 готовых кейса без регистрации: КС-2 vs `.gge` (1.85 млн ₽), тест атаки в PDF, банковский `Mandat` (39 правил) + `SHA-256` и JSON/PDF | **[konkovdv.github.io/Provero/demo.html](https://konkovdv.github.io/Provero/demo.html)** *(локально: [site/demo.html](site/demo.html))* |
+| **12-слайдовая презентация (16:9 + PDF)** | Интерактивный питч-дек формата *Shark Tank* с экспортом в чистый PDF для портала `i.moscow/academy` | **[konkovdv.github.io/Provero/pitch.html](https://konkovdv.github.io/Provero/pitch.html)** *(локально: [site/pitch.html](site/pitch.html))* |
+| **Анкета МИК и Мотивационное письмо** | Полностью заполненные 13 полей заявки, блок эффектов для Москвы и готовое мотивационное письмо | **[startup/02_ai_cohort11_application.md](startup/02_ai_cohort11_application.md)** |
+| **Паспорт стартапа (One-Pager)** | Краткая сводка по продукту, юнит-экономике, заделу TRL 4 и планам на 11-й поток МИК | **[startup/01_startup_one_pager.md](startup/01_startup_one_pager.md)** |
+
+---
+
+## 1. Суть продукта за 10 секунд и фундамент архитектуры
+
+**«Проверо»** — отечественная on-premise платформа доказуемого аудита строительных актов и сложных контрактов (Docker, 0 байт в публичное облако), работающая без замены 1С или банковской АБС:
+
+* **Флагман (`Проверо.Строй`):** за **48 часов без подключения к 1С** проверяет архив актов КС-2/КС-3 против обязательных XML-смет Минстроя (`.gge` ВОР/ЛСР 421/пр) и договоров. **70% потока** (цифры и XML) проверяет точный детерминированный код с нулём галлюцинаций за `<1.5 сек`, а **30% сканов** читает изолированная локальная LLM без прав на действия. Прямая экономия ФОТ (**9.1 млн ₽/год**) сама окупает подписку (**7.8 млн ₽ ARR**, маржа **77%**), а предотвращённые переплаты (**20–50 млн ₽/год**) дают **ROI 4×–8×**.
+* **Готовый модуль расширения в банках 214-ФЗ (`Проверо.Мандат`, TRL 4, 39 правил):** внутри тех же банков проектного финансирования подключается сквозная проверка 40-страничных уставов ООО, протоколов и цепочек МЧД под ЦБ 716-П (TCO `1 500 ₽ → 400 ₽`, экономия **66 млн ₽/год**), утраивая выручку с одного банка (**7.8 $\rightarrow$ 25.8 млн ₽ ARR**, маржа **82%**) при околонулевом CAC.
+* **Макротриггер конца 2026 и эффекты для Москвы:** по данным **ЦБ РФ (9М 2026)**, портфель проектного финансирования 214-ФЗ достиг **11.6 трлн ₽** при падении покрытия эскроу до **65%** (−4.4 п.п.). В **Москве** ввод недвижимости за 1П 2026 вырос на ~30% (>6.6 млн м²), а бюджет программы реновации на 2026–2028 гг. превышает **1.4 трлн ₽**.
+* **Платформенный масштаб (`Provero Guard`, 2028–2031):** единое ядро масштабируется в корпоративный шлюз контроля и безопасности для любых внутренних ИИ-агентов (покрытие **OWASP Top 10 for Agentic Applications 2026**, **NIST AI Agent Standards**) и экспорт в MENA с целевой выручкой **2.87 млрд ₽ ARR** к 2031 году.
+
+### Научно-архитектурный фундамент (*Double-Entry Work*)
+
+К концу 2026 года **95% корпоративных пилотов GenAI** не приносят эффекта на P&L (*MIT Project NANDA*), **>40% агентных проектов** будут закрыты к концу 2027 года (*Gartner*), а 15-шаговый ИИ-агент с точностью 95% на шаг имеет сквозную надёжность лишь **$0.95^{15} = 46.3\%$** (теория O-Ring М. Кремера). По аналогии с двойной бухгалтерией Луки Пачоли (1494) «Проверо» реализует **двойную запись для исполнения работы (*Double-Entry Work*)** и **архитектуру надёжности фон Неймана (1956)** поверх открытых протоколов (`Temporal`, `MCP`, `A2A`, `OpenTelemetry`, `SPIFFE`, `Cedar`), поднимая сквозную надёжность 15-шаговых процессов с **46.3% до 99.10%** на локальных моделях:
+
+$$\text{Intent} \xrightarrow{\text{WDL 1.0}} \text{Work Graph} \xrightarrow{\text{Authority + CaMeL}} \text{Hybrid Execution} \xrightarrow{\text{Indep. VAL 0–4}} \text{Evidence Ledger} \xrightarrow{\text{CVaR Economics}} \text{Verified Value}$$
+
+---
+
+## 2. Структура репозитория
+
+```text
+Provero/
+├── README.md                       # Главная витрина и навигатор репозитория
+├── LICENSE                         # All Rights Reserved + право экспертизы для МИК, ФСИ и инвесторов
+├── NOTICE.md                       # Декларация Clean-Room IP и атрибуция MIT-модулей основателя
+├── SECURITY.md                     # Архитектура безопасности (152-ФЗ, 716-П, OWASP Agentic 2026)
+├── CITATION.cff                    # Метаданные академического цитирования
+├── .github/workflows/
+│   ├── pages.yml                   # Автодеплой каталога site/ на GitHub Pages
+│   └── docs-audit.yml              # CI-проверка чистоты бренда, ссылок и состава витрины
+├── site/                           # Автономная витрина GitHub Pages (работает и 100% офлайн)
+│   ├── index.html                  # Лендинг проекта + интерактивный калькулятор ROI
+│   ├── demo.html                   # 1-кликовый «Режим жюри» (3 кейса, SHA-256, экспорт JSON/PDF)
+│   ├── pitch.html                  # 12-слайдовая презентация 16:9 с 1-кликовым экспортом в PDF
+│   └── assets/styles.css           # Дизайн-система «Проверо»
+├── startup/                        # Конкурсный пакет 11-го потока «Академии инноваторов» (S1–S9)
+└── docs/                           # Академическая, архитектурная и инвестиционная база (01–18)
+```
+
+### Локальный запуск стенда и экспорт презентации в PDF
+
+* **Автономный «Режим жюри»:** откройте локальный файл [site/demo.html](site/demo.html) в любом современном браузере — все три сценария проверки, хэширование `SHA-256` и выгрузка `Evidence Bundle (.json)` работают полностью офлайн без сервера и интернета.
+* **Экспорт презентации PDF для `i.moscow/academy`:** откройте [site/pitch.html](site/pitch.html) в Chrome/Edge, нажмите **«Сохранить в PDF»** (`Ctrl+P`), выберите *Поля: Нет* и включите *Фоновая графика* — файл формируется точно в формате 16:9 (`1280×720`) на 12 страниц.
+
+---
+
+## 3. Пакет стартапа для «Академии инноваторов» (11 поток, подача до 22.01.2027)
+
+Применена **двухслойная подача (принцип «Айсберга»)**: в материалах первого эшелона (`S1–S4`, `S9`, `site/`) ценность считывается за 10 секунд без академического жаргона (по образцу лауреатов 8–10 потоков), а формальная глубина сосредоточена в Q&A, `S6` и базе `docs/01–18`:
+
+| № | Файл | Содержание | Назначение |
+| :-: | :--- | :--- | :--- |
+| **S1** | [01_startup_one_pager.md](startup/01_startup_one_pager.md) | **Паспорт стартапа (One-Pager):** 10-секундная суть `Проверо.Строй`, макроданные ЦБ/Москвы, 48ч аудит, мост `Проверо.Мандат` и запрос к МИК | Рассылка трекерам, кандидатам, заказчикам и ангелам |
+| **S2** | [02_ai_cohort11_application.md](startup/02_ai_cohort11_application.md) | **Анкета в 11-й поток АИ (`i.moscow/academy`):** 13 полей, блок эффектов для Москвы, готовое **Мотивационное письмо**, реальный задел TRL 4 (`KonkovDV`) и чек-лист подачи | Заполнение формы на `i.moscow` до 22 января 2027 |
+| **S3** | [03_pitch_deck_12_slides.md](startup/03_pitch_deck_12_slides.md) | **Питч-дек (12 слайдов, формат *Shark Tank*):** единый флагман `Проверо.Строй` + расширение `Проверо.Мандат` (7.8 $\rightarrow$ 25.8 млн ₽/банк), кейс на 1.85 млн ₽, данные ЦБ РФ/Москвы и запрос МИК | Текстовая основа (вёрстка PDF — в [site/pitch.html](site/pitch.html)) |
+| **S4** | [04_pitch_script_and_qa.md](startup/04_pitch_script_and_qa.md) | **Скрипты выступления (1 мин и 3 мин без жаргона) + 20 вопросов жюри** (включая эффекты для Москвы, регламент МИК и Pre-Seed логику) | Подготовка к отбору, краш-тестам и Демо-дню |
+| **S5** | [05_action_plan_to_jan25.md](startup/05_action_plan_to_jan25.md) | **Календарный план на 38 дней (18 дек — 25 янв)** с учётом новогодних каникул и плейбук 12-недельной акселерации до мая 2027 | Операционный трекер основателя |
+| **S6** | [06_vc_data_room_and_investor_prep.md](startup/06_vc_data_room_and_investor_prep.md) | **Комплект к венчурным фондам:** архитектура VC Data Room (12 разделов), структура Partner Meeting, 3-сценарная финмодель, каптейбл и 15 критериев DD | Подготовка к Демо-дню (май 2027) и раунду Pre-Seed |
+| **S7** | [07_custdev_loi_and_cto_kit.md](startup/07_custdev_loi_and_cto_kit.md) | **Операционный комплект спринта:** карта ЛПР (CFO/КРУ и 214-ФЗ), скрипты CustDev, шаблон LoI (1 стр.), шаблон привлечения отраслевого эдвайзера, бриф команды, сценарий 90-сек демо и чек-лист ФСИ «Старт-ИИ-1» | Практическое исполнение до 25 января и подача в ФСИ |
+| **S8** | [08_top10_demo_day_playbook.md](startup/08_top10_demo_day_playbook.md) | **Плейбук выхода в ТОП-10 Демо-дня:** 5 ворот отбора МИК (Топ-100 $\rightarrow$ Экватор $\rightarrow$ Топ-30 $\rightarrow$ Топ-10), 2-ступенчатая лестница чеков (150–250 тыс. $\rightarrow$ 300–500 тыс.), сшитая хронология ООО/Роспатент/МИК/ФСИ и трекерский дашборд | Прохождение 12 недель акселерации и победа на Демо-дне |
+| **S9** | [09_jury_scoring_mastery_and_demo_spec.md](startup/09_jury_scoring_mastery_and_demo_spec.md) | **Матрица готовности к отбору МИК и спецификация «Режима жюри»:** соответствие критериям Топ-100 и Топ-10, UX-спецификация 1-кликового стенда, карта эффектов для Москвы и стандарт вёрстки PDF | Стандартизация заявки, демо и презентации |
+
+---
+
+## 4. Архитектурная карта 5 плоскостей
+
+```mermaid
+flowchart TB
+    U["Бизнес-намерение (Intent) и Владелец ответственности"] --> P2
+    P2["Plane 2: Semantic & Intelligence - Intent Compiler, Context Graph, Verified Capability Graph, OCPM"]
+    P1["Plane 1: Deterministic Work Kernel - WDL 1.0, Temporal State Machine, Outbox, Commitments, OCEL 2.0"]
+    P3["Plane 3: Zero-Trust Authority & Isolation - SPIFFE, МЧД/AP2, Cedar/OPA, CaMeL Control/Data Guard"]
+    P4["Plane 4: Universal Execution - Human HITL, AI (MCP/A2A), ERP/RPA, Edge Robots (VDA 5050/Open-RMF)"]
+    P5["Plane 5: Independent Assurance & Economics - VAL 0-4 Verifier, RFC 6962 Evidence Ledger, CVaR Economics"]
+
+    P2 --> P1
+    P1 <--> P3
+    P1 --> P4
+    P3 -.->|"Контроль и изоляция вызовов"| P4
+    P4 --> P5
+    P5 -->|"Вердикт VERIFIED и Acceptance"| P1
+    P5 -->|"Обновление Capability Graph"| P2
+```
+
+---
+
+## 5. Сводка ключевых показателей модели
+
+| Показатель | Значение в целевой модели | Источник |
+| :--- | :--- | :--- |
+| **Ключевая метрика (North Star)** | `Risk-Adjusted Cost per Verified Outcome` | [01](docs/01_essence_and_philosophy.md), [09](docs/09_vc_investment_memo.md) |
+| **Флагман и мост 214-ФЗ** | **`Проверо.Строй` (быстрый кэш, 0 ПДн, вне `1С:РПД` 3.50 ₽/стр.):** продажа контролирующей стороне (**CFO/СЭБ/КРУ, строймониторинг, банки 214-ФЗ**) — сверка КС-2/КС-3 против `.gge` через **48ч Shadow Audit** $\rightarrow$ **`Проверо.Мандат` (в тех же банках 214-ФЗ, MIT-модуль `Mandat`)** $\rightarrow$ **`Provero Guard` (2028+)** | [S1](startup/01_startup_one_pager.md), [16](docs/16_strategic_synthesis_and_dual_track_gtm.md), [18](docs/18_founder_engineering_assets_and_ip_audit.md) |
+| **Юнит-экономика (Флагман / Мост)** | **`Проверо.Строй`:** прямая экономия ФОТ **9.1 млн ₽/год** > подписки **7.8 млн ₽ ARR** (маржа **77%**) + **20–50 млн ₽/год** кэша (**ROI 4×–8×**) · **`Проверо.Мандат`:** TCO `1 500 ₽ → 400 ₽` (экономия **66 млн ₽/год**, **+18 млн ₽ ARR**, маржа **82%**) = **25.8 млн ₽ ARR с банка** | [09](docs/09_vc_investment_memo.md), [15](docs/15_factcheck_operations_and_branding.md) |
+| **Неразмываемый ресурс + Pre-Seed (2027)** | АИ 11 поток (0%) + бесплатный пилот МИК (>200 площадок, вкл. федеральные и ИЦ «Сколково») + грант МИК на пилот (до 2 млн ₽, аванс 50% после Роспатента и TRL 6) + **ФСИ «Старт-ИИ-1» (до 5 млн ₽)** + Yandex Cloud (~485 тыс. ₽) + призовой фонд МВФ (до 1 млн ₽) + платные Shadow Audits (**8–10+ млн ₽**) $\rightarrow$ **Pre-Seed 35–60 млн ₽** (май 2027) | [S9](startup/09_jury_scoring_mastery_and_demo_spec.md), [09](docs/09_vc_investment_memo.md), [17](docs/17_academy_cohorts_8_9_10_and_global_benchmarks.md) |
+| **Канонический прогноз ARR (2027–2031)** | **2027:** 42 млн ₽ $\rightarrow$ **2028:** 240 млн ₽ $\rightarrow$ **2029:** 765 млн ₽ $\rightarrow$ **2030:** 1 680 млн ₽ $\rightarrow$ **2031:** **2 875 млн ₽ ARR** (вкл. \$12–20M MENA), **EBITDA +490 млн ₽** | [S6](startup/06_vc_data_room_and_investor_prep.md), [10](docs/10_strategy_wedge_and_roadmap_5y.md) |
+
+---
+
+## 6. Аналитическая и архитектурная база знаний (`docs/`)
+
+| № | Файл | Содержание | Целевая аудитория |
+| :-: | :--- | :--- | :--- |
+| **01** | [01_essence_and_philosophy.md](docs/01_essence_and_philosophy.md) | Суть модели работы и 10 академических столпов (Коуз, Хайек, Пачоли, Кремер/фон Нейман, Закон Верификатора, Виноград–Флорес и Сингх, Бир VSM / Эшби, Хольмстрём / Гудхарт, Бейнбридж / Канеман *Noise*, ван дер Аалст OCPM) | Академический аудит / Стратегия |
+| **02** | [02_audit_and_red_team.md](docs/02_audit_and_red_team.md) | Реестр критических рисков, архитектурные ограничения, чистота IP, Open-Core границы и брендовая гигиена | Риск-аудит / Юрист IP / VC |
+| **03** | [03_futurology_5_year_horizon.md](docs/03_futurology_5_year_horizon.md) | Прогноз на 5 лет (2026–2031): структурные сдвиги, протоколы (`MCP`, `A2A`, `AP2`, `VDA 5050`), регуляторика (`EU AI Act`, `EU 2024/2853`, `NIST`, `716-П`, `ISO 10218:2025`) и 4 макросценария | Стратегия / Инвесторы |
+| **04** | [04_master_architecture.md](docs/04_master_architecture.md) | 5-плоскостная архитектура, распределённая согласованность (`Transactional Outbox`, `Fencing Tokens`, `CAS`), `Fast/Deep-Path`, модульный MVK (6 модулей) и технологический стек | Главный архитектор / CTO |
+| **05** | [05_wdl_and_formal_model.md](docs/05_wdl_and_formal_model.md) | Формальная онтология (10 сущностей), 4 теоремы корректности (решётка Denning / Myers–Liskov), спецификация `WDL 1.0` (примеры КС-2/КС-6а и Банк KYB), конечные автоматы и `OCEL 2.0` | Формальные методы / Архитектор |
+| **06** | [06_verification_trust_security.md](docs/06_verification_trust_security.md) | Шкала `VAL 0–4`, байесовский оптимальный порог эскалации $\tau^*$, защита `CaMeL`, Zero-Trust (`SPIFFE`, `Cedar`, `RFC 6962 Transparency Log`), `Anti-Rubber-Stamp HITL`, детекция дрейфа `CUSUM` | CISO / Безопасность ИИ |
+| **07** | [07_physical_ai_and_robotics.md](docs/07_physical_ai_and_robotics.md) | Киберфизический контур (2028–2031): `Simplex Architecture` (Л. Ша) и CBF, изоляция от Safety PLC (`ISO 10218:2025`), `Leased Autonomy`, `VDA 5050 v3.0`, `Open-RMF`, `VLA` и `World-Model Divergence` | Архитектор робототехники / COO |
+| **08** | [08_market_competitors_cases.md](docs/08_market_competitors_cases.md) | Мировые исследования (`MIT NANDA`, `Gartner`, `McKinsey`, `CMU`), корпоративные кейсы, конкуренты (включая `1С:РПД` и `MCP Security`: `Check Point/Lakera`, `Arcade.dev`), Bottom-Up TAM/SAM/SOM | Рыночный аналитик / VC |
+| **09** | [09_vc_investment_memo.md](docs/09_vc_investment_memo.md) | Инвестиционный меморандум: защитный ров **7 Powers**, риск-взвешенная юнит-экономика (`CVaR`), механизм-дизайн (IR/IC), траектория раундов и ответы на 10 вопросов инвесткомитета | Партнёр VC / CFO |
+| **10** | [10_strategy_wedge_and_roadmap_5y.md](docs/10_strategy_wedge_and_roadmap_5y.md) | Стратегия клиньев, интеграция с 11-м потоком АИ, 5-летняя дорожная карта (2027–2031) с `Gate 0–5`, экспорт в MENA и 7 правил управления продуктом | CEO / Основатель |
+| **11** | [11_glossary_and_references.md](docs/11_glossary_and_references.md) | Единый глоссарий и библиография научных публикаций, отраслевых отчётов, протоколов и нормативных актов | Справочник |
+| **12** | [12_first_principles_and_reliability_theory.md](docs/12_first_principles_and_reliability_theory.md) | Фундаментальный манифест: *Double-Entry Work* (Пачоли 1494), O-Ring Кремера и надёжность фон Неймана, авиация (*Fly-by-Wire*), Кривая J Бринйолфссона, 3 смежных рынка | Основатель / Партнёр VC |
+| **13** | [13_industry_analysis_6_verticals.md](docs/13_industry_analysis_6_verticals.md) | Отраслевой анализ болей 6 секторов (`LexisNexis`, `Ardent Partners`, `WorldCC`, `Siemens`, `CAQH`, ОЦО) и матрица приоритетов выхода | Отраслевой стратег / B2B Sales |
+| **14** | [14_global_megatrends_ai_insurance_and_vc_comps.md](docs/14_global_megatrends_ai_insurance_and_vc_comps.md) | Мегатренды 2026–2031: Sequoia *Services-as-Software* (\$6+ трлн), Директива ЕС 2024/2853, страхование ИИ (`Armilla AI`, `Munich Re`), венчурные аналоги (`Temporal $12.55B`, `Sierra $30B`, `Harvey $15.5B`, `Glean $7.2B`) | Партнёр VC / Стратег |
+| **15** | [15_factcheck_operations_and_branding.md](docs/15_factcheck_operations_and_branding.md) | Реестр верифицированных фактов, точная марковская формула надёжности, `Fast/Deep-Path`, 48-часовой Shadow Audit, `ФСИ «Старт-ИИ-1»` и брендовая стратегия «Проверо» | CEO / Операционное управление |
+| **16** | [16_strategic_synthesis_and_dual_track_gtm.md](docs/16_strategic_synthesis_and_dual_track_gtm.md) | Системный синтез стратегии: отстройка от `1С:РПД` (3.50 ₽/стр.), карта `MCP Security`, двухконтурный выход и 5 приоритетных действий до 25 января | Основатель / Руководство |
+| **17** | [17_academy_cohorts_8_9_10_and_global_benchmarks.md](docs/17_academy_cohorts_8_9_10_and_global_benchmarks.md) | Эмпирический разбор награждений 8–10 потоков АИ (все 9 лауреатов МВФ), макроданные ЦБ РФ и Москвы (2026), пилоты и гранты МИК, мировые сделки 2026 (`Trimble/Document Crunch`, `Trunk Tools`) и стандарты (`OWASP Agentic 2026`, `NIST`) | Основатель / Отбор МИК / VC |
+| **18** | [18_founder_engineering_assets_and_ip_audit.md](docs/18_founder_engineering_assets_and_ip_audit.md) | Аудит 28 репозиториев основателя (`KonkovDV`), готовые MIT-модули TRL 4 (`Vesta`, `Mandat`, `AeroBIM`, `SynAPS`, `fsp-talent`, `DeftSort`) и строгий Clean-Room IP Firewall | Основатель / Юрист IP / VC |
+
+---
+
+## 7. Маршруты чтения по задачам
+
+* **Подача в «Академию инноваторов» и выход в ТОП-10 (декабрь 2026 — май 2027):** [Витрина GitHub Pages](site/index.html) $\rightarrow$ [1-кликовый «Режим жюри»](site/demo.html) $\rightarrow$ [Презентация 12 слайдов / PDF](site/pitch.html) $\rightarrow$ [S9 (Готовность к отбору и «Режим жюри»)](startup/09_jury_scoring_mastery_and_demo_spec.md) $\rightarrow$ [S8 (Плейбук ТОП-10)](startup/08_top10_demo_day_playbook.md) $\rightarrow$ [S2 (Анкета и Мотивационное письмо)](startup/02_ai_cohort11_application.md) $\rightarrow$ [S4 (Скрипт и 20 Q&A)](startup/04_pitch_script_and_qa.md).
+* **Инвестиционная оценка (VC Due Diligence):** [12 (Манифест)](docs/12_first_principles_and_reliability_theory.md) $\rightarrow$ [14 (Мегатренды и аналоги)](docs/14_global_megatrends_ai_insurance_and_vc_comps.md) $\rightarrow$ [S6 (VC Data Room)](startup/06_vc_data_room_and_investor_prep.md) $\rightarrow$ [09 (Инвестмемо и экономика)](docs/09_vc_investment_memo.md) $\rightarrow$ [18 (Аудит IP и TRL 4)](docs/18_founder_engineering_assets_and_ip_audit.md).
+* **Техническая и ИБ-экспертиза (CTO / Архитектор / CISO):** [SECURITY.md](SECURITY.md) $\rightarrow$ [04 (5-плоскостная архитектура)](docs/04_master_architecture.md) $\rightarrow$ [05 (WDL 1.0 и 4 теоремы)](docs/05_wdl_and_formal_model.md) $\rightarrow$ [06 (CaMeL, порог $\tau^*$, RFC 6962)](docs/06_verification_trust_security.md) $\rightarrow$ [07 (Simplex / Physical AI)](docs/07_physical_ai_and_robotics.md).

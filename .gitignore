@@ -1,0 +1,32 @@
+# Локальные черновики и исходные рабочие заметки (не публикуются в GitHub)
+Start.txt
+2.txt
+
+# Временные экспорты и артефакты сборки
+*.pdf
+!exports/*.pdf
+dist/
+build/
+tmp/
+.cache/
+
+# Секреты и локальные переменные среды
+.env
+.env.*
+*.pem
+*.key
+
+# Операционные системы и IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Локальные зависимости (если используются утилиты вёрстки)
+node_modules/
+__pycache__/
+*.pyc
+.venv/

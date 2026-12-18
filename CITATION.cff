@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+title: "Проверо (Provero): Закрытый ИИ-аудитор строительных актов КС-2, смет ПСД и операционная система доказуемого исполнения работы"
+message: "Если вы ссылаетесь на архитектуру Double-Entry Work, формальную спецификацию WDL 1.0 или материалы проекта «Проверо», используйте приведённые метаданные."
+type: software
+authors:
+  - family-names: "Коньков"
+    given-names: "Дмитрий Владимирович"
+    alias: "KonkovDV"
+repository-code: "https://github.com/KonkovDV/Provero"
+url: "https://konkovdv.github.io/Provero/"
+version: "0.1.0"
+date-released: "2026-12-18"
+keywords:
+  - "Provero"
+  - "Проверо"
+  - "Execution Assurance OS"
+  - "Construction Audit"
+  - "KS-2"
+  - "GGE XML"
+  - "214-FZ"
+  - "CaMeL Prompt Injection Defense"
+  - "OWASP Agentic AI"
+  - "Double-Entry Work"
+  - "WDL"
+  - "Moscow Innovation Cluster"
+abstract: "Отечественная on-premise система доказуемого аудита строительных актов КС-2/КС-3 против обязательных XML-смет Минстроя (.gge), проверки корпоративных полномочий (МЧД/уставы, ЦБ 716-П) и архитектурной защиты корпоративных ИИ-агентов от промпт-инъекций и галлюцинаций."
