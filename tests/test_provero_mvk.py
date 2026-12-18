@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 import json
 from pathlib import Path
+import zipfile
 import pytest
 
 from provero import (
@@ -19,7 +20,11 @@ from provero import (
     WDLContract,
     WDLValidationError,
     audit_construction_package,
+    conversion_factor,
     evaluate_mandat,
+    load_tabular_ks6a,
+    parse_unit,
+    tabular_ks2_to_xml,
 )
 from provero.cli import main as cli_main
 from provero.evidence_ledger import EvidenceEntry, _rfc6962_mth
@@ -735,5 +740,266 @@ def test_f18_f22_f23_cli_mandat_and_graceful_error(tmp_path: Path) -> None:
 
     # F-23: missing file returns exit code 1 gracefully (no unhandled traceback)
     assert cli_main(["mandat", "--package", str(tmp_path / "missing.json")]) == 1
+
+
+# ---------------------------------------------------------------------------
+# 9. Real Russian Construction Format Zoo (Grand-Smeta, Sections, Units, VAT, Storno, XLSX, cp1251 CSV)
+# ---------------------------------------------------------------------------
+
+
+def _write_minimal_xlsx(path: Path, rows: list[list[str]], *, inject_xxe: bool = False) -> None:
+    """Create a valid minimal OpenXML .xlsx workbook using only Python stdlib."""
+    strings: list[str] = []
+    str_idx: dict[str, int] = {}
+
+    def _s_id(val: str) -> int:
+        if val not in str_idx:
+            str_idx[val] = len(strings)
+            strings.append(val)
+        return str_idx[val]
+
+    def _col_name(c: int) -> str:
+        return chr(ord("A") + c)
+
+    row_xml_parts: list[str] = []
+    for r_i, row in enumerate(rows, start=1):
+        cells = []
+        for c_i, cell in enumerate(row):
+            ref = f"{_col_name(c_i)}{r_i}"
+            sid = _s_id(cell)
+            cells.append(f'<c r="{ref}" t="s"><v>{sid}</v></c>')
+        row_xml_parts.append(f'<row r="{r_i}">{"".join(cells)}</row>')
+
+    doctype = '<!DOCTYPE worksheet [<!ENTITY xxe "boom">]>' if inject_xxe else ""
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f"{doctype}"
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<sheetData>{"".join(row_xml_parts)}</sheetData></worksheet>'
+    )
+    ss_items = "".join(f"<si><t>{s}</t></si>" for s in strings)
+    ss_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f"{ss_items}</sst>"
+    )
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/sharedStrings.xml", ss_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+
+
+def test_unit_normalizer_russian_aliases_and_gesn_scaling() -> None:
+    assert conversion_factor("м³", "м3") == Decimal("1")
+    assert conversion_factor("куб. м", "м3") == Decimal("1")
+    assert conversion_factor("м³", "100 м3") == Decimal("0.01")
+    assert conversion_factor("100 м3", "м3") == Decimal("100")
+    assert conversion_factor("шт.", "1000 шт") == Decimal("0.001")
+    assert conversion_factor("кг", "тн") == Decimal("0.001")
+    assert conversion_factor("м3", "т") is None
+    assert parse_unit("п.м.").base_unit == "м"
+
+
+def test_grand_smeta_multisection_index_vat_and_1c_csv_audit() -> None:
+    gs_xml = (ROOT / "examples" / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    ks2_xml = tabular_ks2_to_xml(ROOT / "examples" / "ks2_from_1c.csv")
+    res = audit_construction_package(gs_xml, [ks2_xml])
+    assert res.verdict == "VERIFIED"
+    assert res.estimate_format == "grand-smeta"
+    assert res.vat_rate_pct == Decimal("20")
+    assert res.total_claimed_rub == Decimal("4286764.90")
+    assert res.total_claimed_vat_rub == Decimal("857352.98")
+    assert res.total_claimed_gross_rub == Decimal("5144117.88")
+
+
+def test_multisection_duplicate_code_disambiguation_and_ambiguous_block() -> None:
+    gs_xml = (ROOT / "examples" / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    # Omitting section when ГЭСН 06-01-001-01 exists in BOTH Chapter 1 and Chapter 2 MUST block
+    ambig_act = (
+        '<KS2Act actId="AMBIG">'
+        '<Line lineNo="1" code="ГЭСН 06-01-001-01" unit="м3" grade="B25" qty="100" unitPrice="3250.00" total="325000.00"/>'
+        "</KS2Act>"
+    )
+    res = audit_construction_package(gs_xml, [ambig_act])
+    assert res.verdict == "BLOCKED_OVERPAYMENT"
+    assert res.findings[0].finding_type == "AMBIGUOUS_SECTION_CODE"
+
+
+def test_vat_mismatch_detected_on_ks2_act() -> None:
+    gs_xml = (ROOT / "examples" / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    bad_vat_act = (
+        '<KS2Act actId="BAD-VAT" vatTotal="999999.00">'
+        '<Line lineNo="1" section="2" code="ГЭСН 08-02-001-01" unit="м3" grade="D500" qty="100" unitPrice="4100.00" total="410000.00"/>'
+        "</KS2Act>"
+    )
+    res = audit_construction_package(gs_xml, [bad_vat_act])
+    assert res.verdict == "BLOCKED_OVERPAYMENT"
+    assert any(f.finding_type == "VAT_MISMATCH" for f in res.findings)
+
+
+def test_storno_act_legitimate_vs_excessive_and_unreferenced() -> None:
+    gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+    # Legitimate storno reduces prior 1140 -> 940, then next act bills +200 -> exact 1140 limit!
+    storno_ok = (
+        '<KS2Act actId="KS2-STORNO-1" actType="STORNO" refActId="KS2-04">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-200" unitPrice="3250.00" total="-650000.00"/>'
+        "</KS2Act>"
+    )
+    follow_ok = (
+        '<KS2Act actId="KS2-08">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="200" unitPrice="3250.00" total="650000.00"/>'
+        "</KS2Act>"
+    )
+    res_ok = audit_construction_package(
+        gge, [storno_ok, follow_ok], prior_ks6a_cumulative={"GESN-06-01-001": Decimal("1140")}
+    )
+    assert res_ok.verdict == "VERIFIED"
+    assert res_ok.storno_adjustments_applied == 1
+
+    # Storno without refActId -> BLOCKED_MALFORMED
+    storno_no_ref = (
+        '<KS2Act actId="KS2-STORNO-BAD" actType="STORNO">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-50" unitPrice="3250.00" total="-162500.00"/>'
+        "</KS2Act>"
+    )
+    assert audit_construction_package(gge, [storno_no_ref]).verdict == "BLOCKED_MALFORMED"
+
+    # Excessive storno exceeding previously billed 100 m3 -> EXCESSIVE_STORNO
+    storno_excess = (
+        '<KS2Act actId="KS2-STORNO-EX" actType="STORNO" refActId="KS2-01">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-250" unitPrice="3250.00" total="-812500.00"/>'
+        "</KS2Act>"
+    )
+    res_ex = audit_construction_package(
+        gge, [storno_excess], prior_ks6a_cumulative={"GESN-06-01-001": Decimal("100")}
+    )
+    assert res_ex.verdict == "BLOCKED_OVERPAYMENT"
+    assert res_ex.findings[0].finding_type == "EXCESSIVE_STORNO"
+
+
+def test_excel_xlsx_ks2_and_ks6a_pure_stdlib_roundtrip(tmp_path: Path) -> None:
+    ks2_xlsx = tmp_path / "ks2_1c.xlsx"
+    ks6a_xlsx = tmp_path / "ks6a_1c.xlsx"
+    _write_minimal_xlsx(
+        ks2_xlsx,
+        [
+            ["Код", "Ед. изм.", "Марка", "Кол-во", "Цена", "Сумма"],
+            ["GESN-06-01-001", "м³", "B25", "420", "3250,00", "1365000,00"],
+        ],
+    )
+    _write_minimal_xlsx(
+        ks6a_xlsx,
+        [
+            ["Код", "Накопленный объём"],
+            ["GESN-06-01-001", "1140"],
+        ],
+    )
+    out_json = tmp_path / "xlsx_out.json"
+    code = cli_main(
+        [
+            "audit",
+            "--gge",
+            str(ROOT / "examples" / "moscow_minstroy_rim_301.gge.xml"),
+            "--ks2",
+            str(ks2_xlsx),
+            "--ks6a",
+            str(ks6a_xlsx),
+            "--out",
+            str(out_json),
+        ]
+    )
+    assert code == 2
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["final_verdict"] == "BLOCKED_OVERPAYMENT"
+    assert payload["audit"]["total_overpayment_rub"] == "1365000.00"
+
+
+def test_excel_xlsx_xxe_rejected(tmp_path: Path) -> None:
+    evil_xlsx = tmp_path / "evil.xlsx"
+    _write_minimal_xlsx(
+        evil_xlsx,
+        [["Код", "Кол-во", "Цена"], ["GESN-06-01-001", "1", "1"]],
+        inject_xxe=True,
+    )
+    with pytest.raises(ValueError, match="DOCTYPE"):
+        tabular_ks2_to_xml(evil_xlsx)
+
+
+def test_cp1251_semicolon_csv_1c_export_audit(tmp_path: Path) -> None:
+    csv_path = tmp_path / "ks2_cp1251.csv"
+    ks6a_csv = tmp_path / "ks6a_cp1251.csv"
+    csv_text = "Шифр;Ед. изм.;Марка;Количество;Цена;Сумма\nGESN-06-01-001;куб. м;B25;100;3 250,00;325 000,00\n"
+    ks6a_text = "Шифр;Выполнено\nGESN-06-01-001;500\n"
+    csv_path.write_bytes(csv_text.encode("cp1251"))
+    ks6a_csv.write_bytes(ks6a_text.encode("cp1251"))
+
+    ks2_xml = tabular_ks2_to_xml(csv_path)
+    ks6a_map = load_tabular_ks6a(ks6a_csv)
+    gge = (ROOT / "examples" / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8")
+    res = audit_construction_package(gge, [ks2_xml], prior_ks6a_cumulative=ks6a_map)
+    assert res.verdict == "VERIFIED"
+    assert res.total_claimed_rub == Decimal("325000.00")
+
+
+def test_scaled_unit_double_billing_caught_accurately() -> None:
+    gs_xml = (ROOT / "examples" / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    # Chapter 1 limit is 6.00 * (100 м3) == 600 м3; billing 700 м3 exceeds by 100 м3 == 325,000.04 RUB
+    over_act = (
+        '<KS2Act actId="OVER-100M3">'
+        '<Line lineNo="1" section="1" code="ГЭСН 06-01-001-01" unit="м³" grade="B25" qty="700" unitPrice="3250.00" total="2275000.00"/>'
+        "</KS2Act>"
+    )
+    res = audit_construction_package(gs_xml, [over_act])
+    assert res.verdict == "BLOCKED_OVERPAYMENT"
+    assert res.findings[0].finding_type == "DOUBLE_BILLING"
+    assert res.total_overpayment_rub == Decimal("325000.04")
+
+
+def test_scaled_unit_price_overcharge_caught_accurately() -> None:
+    gs_xml = (ROOT / "examples" / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    overprice_act = (
+        '<KS2Act actId="PRICE-100M3">'
+        '<Line lineNo="1" section="1" code="ГЭСН 06-01-001-01" unit="м3" grade="B25" qty="100" unitPrice="4000.00" total="400000.00"/>'
+        "</KS2Act>"
+    )
+    res = audit_construction_package(gs_xml, [overprice_act])
+    assert res.verdict == "BLOCKED_OVERPAYMENT"
+    assert res.findings[0].finding_type == "PRICE_OVERCHARGE"
+
+
+def test_cli_grand_smeta_csv_1c_protocol_smoke(tmp_path: Path) -> None:
+    out_1c = tmp_path / "gs_1c.json"
+    code = cli_main(
+        [
+            "audit",
+            "--gge",
+            str(ROOT / "examples" / "grand_smeta_export.xml"),
+            "--ks2",
+            str(ROOT / "examples" / "ks2_from_1c.csv"),
+            "--format",
+            "1c-json",
+            "--signing-key",
+            "gs-key",
+            "--out",
+            str(out_1c),
+        ]
+    )
+    assert code == 0
+    proto = json.loads(out_1c.read_text(encoding="utf-8"))
+    assert proto["ЗапретОплаты"] is False
+    assert proto["СтатусВерификации"] == "ПровереноБезРасхождений"
+    assert verify_1c_protocol(proto, signing_key=b"gs-key") == (True, "OK")
+
+
+def test_unit_normalization_in_kg_to_tonnes_material_audit() -> None:
+    gs_xml = (ROOT / "examples" / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    # Chapter 1 rebar is in tonnes (т) at 38,039.22 RUB/t; contractor bills 5,000 кг at 38.03922 RUB/kg
+    kg_act = (
+        '<KS2Act actId="KG-ACT">'
+        '<Line lineNo="1" section="1" code="ГЭСН 06-01-019-01" unit="кг" grade="A500C" qty="5000" unitPrice="38.03922" total="190196.10"/>'
+        "</KS2Act>"
+    )
+    res = audit_construction_package(gs_xml, [kg_act])
+    assert res.verdict == "VERIFIED"
+
 
 

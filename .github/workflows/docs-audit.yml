@@ -52,10 +52,18 @@ jobs:
             --signing-key ci-demo-secret \
             --out /tmp/cli_1c.json
           EXIT_1C=$?
+          python -m provero.cli audit \
+            --gge examples/grand_smeta_export.xml \
+            --ks2 examples/ks2_from_1c.csv \
+            --format 1c-json \
+            --signing-key ci-demo-secret \
+            --out /tmp/cli_gs.json
+          EXIT_GS=$?
           set -e
           test "$EXIT_CODE" -eq 2
           test "$EXIT_1C" -eq 2
-          python -c "import json; from provero.onec_bridge import verify_1c_protocol; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; c=json.load(open('/tmp/cli_1c.json')); assert c['ЗапретОплаты'] is True; assert c['ИтогоВыявленоПереплатРуб']=='1850000.06'; ok, msg = verify_1c_protocol(c, signing_key=b'ci-demo-secret'); assert ok, msg; print('CLI native + signed Minstroy RIM 3.01 1C smoke tests verified:', c['ИтогоВыявленоПереплатРуб'], 'RUB')"
+          test "$EXIT_GS" -eq 0
+          python -c "import json; from provero.onec_bridge import verify_1c_protocol; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; c=json.load(open('/tmp/cli_1c.json')); assert c['ЗапретОплаты'] is True; assert c['ИтогоВыявленоПереплатРуб']=='1850000.06'; ok, msg = verify_1c_protocol(c, signing_key=b'ci-demo-secret'); assert ok, msg; g=json.load(open('/tmp/cli_gs.json')); assert g['ЗапретОплаты'] is False and verify_1c_protocol(g, signing_key=b'ci-demo-secret')[0]; print('CLI native + Minstroy RIM 3.01 + Grand-Smeta/1C CSV smoke tests verified!')"
 
       - name: Build and verify air-gapped on-premise Docker image (read-only container)
         run: |
@@ -122,7 +130,11 @@ jobs:
               "provero/mandat_engine.py",
               "provero/evidence_ledger.py",
               "provero/onec_bridge.py",
+              "provero/unit_normalizer.py",
+              "provero/tabular_io.py",
               "examples/moscow_minstroy_rim_301.gge.xml",
+              "examples/grand_smeta_export.xml",
+              "examples/ks2_from_1c.csv",
               "reliability_lab/runner.py",
               "reliability_lab/reports/BENCHMARK_REPORT.md",
               "reliability_lab/reports/latest_benchmark.json",

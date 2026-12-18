@@ -43,11 +43,11 @@
       <div class="container">
         <div class="hero-grid">
           <div>
-            <span class="eyebrow"><span class="dot"></span> Автономный Deep-Tech · On-Premise · Reliability Lab (1 050 тестов в CI)</span>
-            <h1>Закрытый ИИ-аудитор строительных актов КС-2 и смет ПСД</h1>
+            <span class="eyebrow"><span class="dot"></span> Проверо.Строй · Детерминированный сметный файрвол перед оплатой в 1С</span>
+            <h1>Сметный файрвол перед оплатой в 1С: сверка КС-2 с .gge, Гранд-Сметой и Excel</h1>
             <p class="hero-lead">
-              <span class="hero-slogan">Находим и доказываем необоснованные выплаты по строительным актам КС-2 до того, как деньги будут перечислены.</span>
-              За 48 часов без подключения к 1С выявляем двойное актирование и переплаты для девелоперов, строймониторинга и банков 214-ФЗ, опираясь на исполняемое on-premise ядро и стенд <span class="mono">Reliability Lab</span> (1 050 тест-кейсов в CI).
+              <span class="hero-slogan">Находим и доказываем необоснованные выплаты по строительным актам КС-2 до того, как деньги уйдут из 1С.</span>
+              За 48 часов прогона архива (без подключения к 1С) проверяем многораздельные сметы Минстроя <span class="mono">.gge</span> (РИМ/БИМ), «Гранд-Смету», Excel <span class="mono">.xlsx</span> и <span class="mono">CSV</span> с конвертацией единиц (<span class="mono">100 м3 ↔ м³</span>), индексами, НДС и сторно. Работает в изолированном <span class="mono">--read-only</span> Docker-контейнере.
             </p>
             <div class="hero-cta">
               <a href="demo.html" class="btn btn-primary btn-lg">Открыть интерактивное демо (4 режима)</a>
@@ -230,7 +230,7 @@
         <div class="section-head">
           <div class="section-kicker">Воспроизводимые доказательства · Provero Reliability Lab (CI)</div>
           <h2>Чёткая граница между доказанным в коде и целевым горизонтом</h2>
-          <p>В репозитории опубликован исполняемый Python MVK (<span class="mono">provero/</span>, включая парсер иерархических XML-смет Минстроя РИМ/БИМ и адаптер <span class="mono">1С:ERP/УСО</span>), <span class="mono">Dockerfile</span>, 28 автотестов <span class="mono">pytest</span> и испытательный стенд <span class="mono">Reliability Lab</span> (1 050 кейсов, запускается в GitHub Actions CI на каждом коммите).</p>
+          <p>В репозитории опубликован исполняемый Python MVK (<span class="mono">provero/</span>, включая парсер иерархических XML-смет Минстроя РИМ/БИМ и адаптер <span class="mono">1С:ERP/УСО</span>), <span class="mono">Dockerfile</span>, 40 автотестов <span class="mono">pytest</span> и испытательный стенд <span class="mono">Reliability Lab</span> (1 050 кейсов, запускается в GitHub Actions CI на каждом коммите).</p>
         </div>
 
         <div class="grid-4" style="margin-bottom:24px;">
@@ -268,7 +268,7 @@
             <tbody>
               <tr class="row-highlight">
                 <td><strong>1. Реализовано и проверяется в CI</strong></td>
-                <td>Python MVK (<span class="mono">provero/</span>), парсер <span class="mono">.gge</span> (РИМ/БИМ) и КС-2, адаптер 1С (<span class="mono">onec_bridge.py</span>), <span class="mono">CaMeL</span> taint tracking, <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 28 тестов <span class="mono">pytest</span> и 1 050 тест-кейсов</td>
+                <td>Python MVK (<span class="mono">provero/</span>), парсер <span class="mono">.gge</span> (РИМ/БИМ) и КС-2, адаптер 1С (<span class="mono">onec_bridge.py</span>), <span class="mono">CaMeL</span> taint tracking, <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 40 тестов <span class="mono">pytest</span> и 1 050 тест-кейсов</td>
                 <td><a href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener" class="mono" style="color:var(--emerald-dark); font-weight:700;">BENCHMARK_REPORT.md →</a></td>
               </tr>
               <tr>

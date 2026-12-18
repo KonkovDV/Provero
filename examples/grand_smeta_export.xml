@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document ProgramVersion="Гранд-Смета 2026.1" Code="GS-MOSCOW-KORP-14" VatRate="20" PriceIndex="9.50">
+  <Chapters>
+    <Chapter Number="1" Caption="Фундаментная плита (подземная часть)">
+      <Position Code="ГЭСН 06-01-001-01" Caption="Устройство фундаментных плит (бетон В25)" Units="100 м3" Grade="B25" Quantity="6,00" BasePrice="34210.53" />
+      <Position Code="ГЭСН 06-01-019-01" Caption="Армирование фундаментных плит А500С" Units="т" Grade="A500C" Quantity="45,00" PriceCurr="38039,22" />
+    </Chapter>
+    <Chapter Number="2" Caption="Типовой этаж (надземная часть)">
+      <Position Code="ГЭСН 06-01-001-01" Caption="Устройство плит перекрытий (бетон В25)" Units="100 м3" Grade="B25" Quantity="5,40" BasePrice="34210.53" />
+      <Position Code="ГЭСН 08-02-001-01" Caption="Кладка стен из газобетона D500" Units="м3" Grade="D500" Quantity="620,00" PriceCurr="4100,00" />
+    </Chapter>
+  </Chapters>
+</Document>

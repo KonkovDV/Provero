@@ -19,6 +19,7 @@ from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.kernel import ProveroKernel
 from provero.mandat_engine import AuthorityPackage
 from provero.onec_bridge import to_1c_protocol
+from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
 from provero.wdl import VerificationLevel, WDLContract
 
 
@@ -140,18 +141,27 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "audit":
             gge_xml = args.gge.read_text(encoding="utf-8")
-            ks2_list = [p.read_text(encoding="utf-8") for p in args.ks2]
+            ks2_list: list[str] = []
+            for p in args.ks2:
+                if p.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
+                    ks2_list.append(tabular_ks2_to_xml(p))
+                else:
+                    ks2_list.append(p.read_text(encoding="utf-8"))
+
             prior_ks6a: dict[str, Decimal] | None = None
             if args.ks6a:
-                raw = json.loads(args.ks6a.read_text(encoding="utf-8"))
-                if not isinstance(raw, dict):
-                    raise ValueError("--ks6a JSON must be a flat object mapping code -> quantity")
-                prior_ks6a = {}
-                for k, v in raw.items():
-                    dec = _parse_optional_decimal(v, f"ks6a.{k}")
-                    if dec is None or not dec.is_finite() or dec < Decimal("0"):
-                        raise ValueError(f"Invalid KS-6a quantity for {k!r}: {v!r}")
-                    prior_ks6a[str(k)] = dec
+                if args.ks6a.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
+                    prior_ks6a = load_tabular_ks6a(args.ks6a)
+                else:
+                    raw = json.loads(args.ks6a.read_text(encoding="utf-8"))
+                    if not isinstance(raw, dict):
+                        raise ValueError("--ks6a JSON must be a flat object mapping code -> quantity")
+                    prior_ks6a = {}
+                    for k, v in raw.items():
+                        dec = _parse_optional_decimal(v, f"ks6a.{k}")
+                        if dec is None or not dec.is_finite() or dec < Decimal("0"):
+                            raise ValueError(f"Invalid KS-6a quantity for {k!r}: {v!r}")
+                        prior_ks6a[str(k)] = dec
 
             supp_text = args.supplement.read_text(encoding="utf-8") if args.supplement else ""
             proposed_iban: TaintedValue | None = None
