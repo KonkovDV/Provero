@@ -1,0 +1,47 @@
+{
+  "schema": "provero.evidence.v1",
+  "project": "provero-mvk",
+  "version": "0.1.0",
+  "runtime_dependencies": [],
+  "runtime_dependency_count": 0,
+  "kernel_modules": [
+    "camel_guard.py",
+    "cli.py",
+    "evidence_ledger.py",
+    "gge_parser.py",
+    "kernel.py",
+    "mandat_engine.py",
+    "onec_bridge.py",
+    "report_generator.py",
+    "tabular_io.py",
+    "unit_normalizer.py",
+    "wdl.py"
+  ],
+  "pytest_test_functions": 55,
+  "reliability_lab": {
+    "seed": 20261218,
+    "total_cases": 1050,
+    "construction_cases": 600,
+    "real_format_adversarial_cases": 80,
+    "construction_false_acceptance_rate": 0.0,
+    "construction_false_rejections": 0,
+    "red_team_total": 200,
+    "red_team_blocked": 200,
+    "zero_regex_structural_evasions_blocked": 50,
+    "zero_regex_structural_evasions_total": 50,
+    "mandat_cases": 200,
+    "mandat_false_acceptance_rate": 0.0,
+    "merkle_tamper_detected": 50,
+    "merkle_tamper_trials": 50
+  },
+  "example_fixtures_sha256": {
+    "examples/moscow_zhk_estimate.gge.xml": "a9039f9aabc7ff114f12dbea30d3eebc1e2932bdb036bc40293df686283f9515",
+    "examples/moscow_minstroy_rim_301.gge.xml": "843240c2226c661350794a890b112042c33d84edeec4c9c5af00557acbdb72ba",
+    "examples/grand_smeta_export.xml": "c2b1728481f3b0ee3496fb72425f03edf96032d01d6e4af90c742f8d686cbf69",
+    "examples/grand_smeta_2026_vat22.xml": "0d387f9565eaf1af487cd14acbe6f1f174a140875e848e3bc72014d602e04f40",
+    "examples/ks2_07_overpayment.xml": "604cf41f884ed40524622c38406bdef92a9d25c4ad28b6ca89cfe96fbf6c4f9a",
+    "examples/ks2_from_1c.csv": "bdcdf51048ebd1fe950a3f46034b1fd2839679221cef25397139dc886f01e12b",
+    "examples/ks6a_prior.json": "8de59d877f603de53c0c89573839f7996bb07226d6233dd21fb1d7b884ea7a4b"
+  },
+  "scope_note": "All metrics in this file reflect deterministic verification on v0.1 internal unit tests and synthetic/adversarial test benches in CI; field OCR/LLM accuracy and customer retention are validated in H1 2027 Shadow Audit pilots."
+}

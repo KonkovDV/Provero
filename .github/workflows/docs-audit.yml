@@ -17,7 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Python 3.12
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -31,7 +33,7 @@ jobs:
 
       - name: Static lint, type check & security scan (ruff, mypy, bandit)
         run: |
-          ruff check provero reliability_lab tests
+          ruff check provero reliability_lab tests scripts
           mypy provero
           bandit -r provero -ll
 
@@ -92,7 +94,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify evidence.json and banned claims registry (KonkovDV CI standard)
+        run: |
+          python3 scripts/build_evidence.py --verify
+          python3 scripts/lint_claims.py
 
       - name: Run brand, link, and repo asset checks
         run: |
@@ -157,6 +166,17 @@ jobs:
               "site/demo.html",
               "site/pitch.html",
               "site/assets/styles.css",
+              "site/assets/favicon.svg",
+              "docs/assets/logo.svg",
+              "docs/assets/logo-on-dark.svg",
+              "README.en.md",
+              "CLAIMS_REGISTRY.md",
+              "BANNED_CLAIMS.txt",
+              "evidence.json",
+              "CHANGELOG.md",
+              "CONTRIBUTING.md",
+              "CODE_OF_CONDUCT.md",
+              "SUPPORT.md",
               "LICENSE",
               "LIMITS.md",
               "NOTICE.md",

@@ -1,0 +1,19 @@
+# Build the air-gapped runtime image strictly from minimal core files
+*
+!LICENSE
+!NOTICE.md
+!README.md
+!pyproject.toml
+!provero/
+!reliability_lab/
+!examples/
+
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+.git
+.github
+site/
+docs/
+startup/
+tests/

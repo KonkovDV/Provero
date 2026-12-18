@@ -1,26 +1,50 @@
-# Проверо (`Provero`) — Детерминированный сметный файрвол перед оплатой в 1С (`Проверо.Строй`)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-on-dark.svg">
+    <img src="docs/assets/logo.svg" alt="Проверо.Строй (Provero)" width="420">
+  </picture>
+</p>
 
-[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Live%20Showcase-059669?style=flat-square&logo=githubpages)](https://konkovdv.github.io/Provero/)
-[![Interactive Demo](https://img.shields.io/badge/Live%20Demo-4--Mode%20Sandbox-0F172A?style=flat-square)](https://konkovdv.github.io/Provero/demo.html)
-[![Pitch Deck](https://img.shields.io/badge/Pitch%20Deck-12%20Slides%20%2F%20PDF-2563EB?style=flat-square)](https://konkovdv.github.io/Provero/pitch.html)
-[![CI Tests & Lab](https://github.com/KonkovDV/Provero/actions/workflows/docs-audit.yml/badge.svg)](https://github.com/KonkovDV/Provero/actions/workflows/docs-audit.yml)
-[![Deploy Pages](https://github.com/KonkovDV/Provero/actions/workflows/pages.yml/badge.svg)](https://github.com/KonkovDV/Provero/actions/workflows/pages.yml)
-[![On-Premise](https://img.shields.io/badge/On--Premise-1С%20%7C%20.gge%20%7C%20Гранд--Смета%20%7C%20Docker-334155?style=flat-square)](SECURITY.md)
+<p align="center">
+  <a href="https://konkovdv.github.io/Provero/"><img alt="Сайт GitHub Pages" src="https://img.shields.io/badge/%D1%81%D0%B0%D0%B9%D1%82-GitHub_Pages-059669?style=for-the-badge"></a>
+  <a href="https://konkovdv.github.io/Provero/demo.html"><img alt="Интерактивное демо" src="https://img.shields.io/badge/%D0%B4%D0%B5%D0%BC%D0%BE-%D0%BE%D1%84%D0%BB%D0%B0%D0%B9%D0%BD_%D1%81%D1%82%D0%B5%D0%BD%D0%B4-0F172A?style=for-the-badge"></a>
+  <a href="https://konkovdv.github.io/Provero/pitch.html"><img alt="Презентация 12 слайдов" src="https://img.shields.io/badge/%D0%BF%D0%B8%D1%82%D1%87--%D0%B4%D0%B5%D0%BA-12_%D1%81%D0%BB%D0%B0%D0%B9%D0%B4%D0%BE%D0%B2_%2F_PDF-2563EB?style=for-the-badge"></a>
+  <a href="examples/sample_shadow_audit_report.md"><img alt="Отчёт CFO" src="https://img.shields.io/badge/%D0%BE%D1%82%D1%87%D1%91%D1%82_CFO-Shadow_Audit-B45309?style=for-the-badge"></a>
+</p>
 
-> **Единое продуктовое остриё — `Проверо.Строй` · «Находим и доказываем необоснованные выплаты по строительным актам КС-2 до того, как деньги уйдут из 1С».**
-> Полностью автономный on-premise продукт **«Проверо» (`Provero`)** *(от рус. «проверка» и лат. pro vero — «за истину»; 100% Clean-Room IP; основатель — **Дмитрий Владимирович Коньков**, [`github.com/KonkovDV`](https://github.com/KonkovDV))*.
+<p align="center">
+  <a href="https://github.com/KonkovDV/Provero/actions/workflows/docs-audit.yml"><img alt="CI" src="https://github.com/KonkovDV/Provero/actions/workflows/docs-audit.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/KonkovDV/Provero/actions/workflows/pages.yml"><img alt="Pages" src="https://github.com/KonkovDV/Provero/actions/workflows/pages.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/KonkovDV/Provero/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/KonkovDV/Provero/actions/workflows/codeql.yml/badge.svg?branch=main"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/KonkovDV/Provero"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/KonkovDV/Provero/badge"></a>
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white">
+  <img alt="0 Runtime Dependencies" src="https://img.shields.io/badge/runtime_deps-0_stdlib_only-059669">
+  <a href="Dockerfile"><img alt="Air-Gapped Docker" src="https://img.shields.io/badge/Docker-read--only_%7C_pinned-2496ED?logo=docker&logoColor=white"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-Evaluation-334155"></a>
+</p>
 
-### Быстрый вход для экспертов акселераторов, корпоративных заказчиков и инвесторов
+<p align="center">
+  <a href="README.en.md">English version</a> ·
+  <a href="CLAIMS_REGISTRY.md">Реестр утверждений</a> ·
+  <a href="evidence.json"><code>evidence.json</code></a> ·
+  <a href="LIMITS.md">Границы применимости</a> ·
+  <a href="CHANGELOG.md">История изменений</a>
+</p>
+
+> **«Проверо.Строй» (`Provero`) — детерминированный on-premise сметный файрвол перед оплатой строительных актов КС-2 в 1С.**
+> Находим и доказываем необоснованные выплаты до того, как деньги уйдут из 1С — без облаков, без сторонних runtime-зависимостей и без галлюцинаций ИИ. Основатель: **Дмитрий Владимирович Коньков** ([`github.com/KonkovDV`](https://github.com/KonkovDV)).
+
+### Быстрый вход для экспертов, заказчиков и инвесторов
 
 | Ресурс | Назначение | Ссылка |
 | :--- | :--- | :--- |
-| **Витрина проекта + Калькулятор ROI** | 10-секундный обзор «Проверо», матрица зрелости и живой калькулятор окупаемости | **[konkovdv.github.io/Provero](https://konkovdv.github.io/Provero/)** *(локально: [site/index.html](site/index.html))* |
-| **Интерактивное демо (4 режима)** | Бизнес (КС-2 `.gge` 1.85 млн ₽), Защита от атак PDF, Банк (`Mandat`) и Статус зрелости / CI | **[konkovdv.github.io/Provero/demo.html](https://konkovdv.github.io/Provero/demo.html)** *(локально: [site/demo.html](site/demo.html))* |
-| **Отчёт `Provero Reliability Lab` (CI)** | Внутренний тест-стенд **1 050 кейсов** (вкл. 80 на реальных форматах РФ и 50/50 обходов без regex, `p95 = 0.20 мс`) | **[reliability_lab/reports/BENCHMARK_REPORT.md](reliability_lab/reports/BENCHMARK_REPORT.md)** |
-| **Образец отчёта CFO (Shadow Audit)** | Готовый протокол для финансового директора с раздельным учётом переплат, 1С-статусом и RFC 6962 | **[examples/sample_shadow_audit_report.md](examples/sample_shadow_audit_report.md)** |
-| **12-слайдовая презентация (16:9 + PDF)** | Интерактивный питч-дек с 5-целевым переключателем 12-го слайда и экспортом в PDF | **[konkovdv.github.io/Provero/pitch.html](https://konkovdv.github.io/Provero/pitch.html)** *(локально: [site/pitch.html](site/pitch.html))* |
-| **Универсальный One-Pager и `LIMITS.md`** | Паспорт стартапа, юнит-экономика, `Verification SLA` и инженерно-правовые границы | **[startup/01_startup_one_pager.md](startup/01_startup_one_pager.md)** · **[LIMITS.md](LIMITS.md)** |
-| **Мультиакселераторный комплект (2027)** | Подачи в МТС StartUp Hub, «1С: ИИ Вызов» / Сколково, Build UP / ДОМ.РФ, МИК, ФСИ, ФРИИ, Sber500 | **[startup/10_multi_accelerator_submission_kit.md](startup/10_multi_accelerator_submission_kit.md)** |
+| **Витрина проекта + Калькулятор ROI** | 10-секундный обзор «Проверо.Строй», матрица зрелости и калькулятор окупаемости | **[konkovdv.github.io/Provero](https://konkovdv.github.io/Provero/)** *(локально: [site/index.html](site/index.html))* |
+| **Интерактивное демо (офлайн в браузере)** | Проверка КС-2 + `.gge` (`1 365 000 ₽` + `485 000 ₽`), загрузка своих XML/CSV, протокол 1С | **[konkovdv.github.io/Provero/demo.html](https://konkovdv.github.io/Provero/demo.html)** *(локально: [site/demo.html](site/demo.html))* |
+| **12-слайдовая презентация (16:9 + PDF)** | Питч-дек под 11-й поток МИК и пилоты с экспортом в PDF в 1 клик | **[konkovdv.github.io/Provero/pitch.html](https://konkovdv.github.io/Provero/pitch.html)** *(локально: [site/pitch.html](site/pitch.html))* |
+| **Образец отчёта CFO (Shadow Audit)** | Готовый управленческий протокол с раздельным учётом переплат, 1С-статусом и RFC 6962 | **[examples/sample_shadow_audit_report.md](examples/sample_shadow_audit_report.md)** |
+| **Реестр утверждений и `evidence.json`** | Каждое число с командой воспроизведения, источником и CI-проверкой `BANNED_CLAIMS.txt` | **[CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md)** · **[evidence.json](evidence.json)** |
+| **Отчёт `Provero Reliability Lab` (CI)** | Внутренний тест-стенд **1 050 кейсов** (вкл. 80 на реальных форматах РФ и 50/50 обходов без regex) | **[reliability_lab/reports/BENCHMARK_REPORT.md](reliability_lab/reports/BENCHMARK_REPORT.md)** |
+| **Паспорт стартапа, заявка МИК и `LIMITS.md`** | One-Pager, заявка 11-го потока, 12 ответов Murder Board и честные границы системы | **[startup/01](startup/01_startup_one_pager.md)** · **[startup/02](startup/02_ai_cohort11_application.md)** · **[LIMITS.md](LIMITS.md)** |
 
 ---
 
@@ -74,7 +98,7 @@ PROVERO_SIGNING_KEY=demo-key python -m provero.cli audit \
 
 ### Научно-архитектурный фундамент (*Double-Entry Work*)
 
-К концу 2026 года, по данным отчёта *MIT Project NANDA (2025)* (выборка: >300 раскрытых инициатив, 52 интервью, 153 руководителя), **95% обследованных организаций** не получили измеримой отдачи на P&L от GenAI-инвестиций, **>40% агентных проектов** рискуют быть отменены к концу 2027 года (*Gartner, июнь 2025*), а 15-шаговый ИИ-агент с независимой точностью 95% на шаг имеет сквозную надёжность лишь **$0.95^{15} = 46.3\%$** (теория O-Ring М. Кремера). По аналогии с двойной бухгалтерией Луки Пачоли (1494) «Проверо» реализует **двойную запись для исполнения работы (*Double-Entry Work*)** и **модель надёжности фон Неймана (1956)**: в расчётной марковской модели (при независимости шагов и детерминированном контроле) целевая сквозная надёжность 15-шаговой цепочки оценивается в **99.10%** — это *теоретическая инженерная гипотеза*, подлежащая полевой проверке с оценкой корреляции ошибок (вывод — в [docs/12](docs/12_first_principles_and_reliability_theory.md) и [docs/15](docs/15_factcheck_operations_and_branding.md)), тогда как детерминированный контур MVK уже эмпирически подтвердил **`0.00% FAR`** на 1 050 синтетических кейсах в CI:
+К концу 2026 года, по оценке *Gartner (июнь 2025)*, **более 40% проектов агентного ИИ** рискуют быть свёрнуты к концу 2027 года из-за неконтролируемых ошибок и отсутствия измеримого ROI, а 15-шаговый ИИ-процесс с независимой точностью 95% на шаг имеет сквозную надёжность лишь **$0.95^{15} = 46.3\%$** (теория O-Ring М. Кремера). По аналогии с двойной бухгалтерией Луки Пачоли (1494) «Проверо» реализует **двойную запись для исполнения работы (*Double-Entry Work*)**: в деньгах и количественных лимитах работает строгий детерминированный верификатор на `Decimal` (`0` вызовов LLM), а неструктурированный слой изолирован от платёжного контура (`CaMeL`, `A0–A5`). Внутренний тест-стенд `Reliability Lab` уже подтверждает **`0.00% FAR`** на **1 050 синтетических и реальных форматных кейсах** в CI (границы применимости и отличия тест-стенда от полевой точности — в [LIMITS.md](LIMITS.md)):
 
 $$\text{Intent} \xrightarrow{\text{WDL 1.0}} \text{Work Graph} \xrightarrow{\text{Authority + CaMeL}} \text{Hybrid Execution} \xrightarrow{\text{Indep. VAL 0–4}} \text{Evidence Ledger} \xrightarrow{\text{CVaR Economics}} \text{Verified Value}$$
 
@@ -84,13 +108,22 @@ $$\text{Intent} \xrightarrow{\text{WDL 1.0}} \text{Work Graph} \xrightarrow{\tex
 
 ```text
 Provero/
-├── README.md                       # Главная витрина, матрица зрелости и быстрый старт
+├── README.md                       # Главная витрина (RU), матрица зрелости и быстрый старт
+├── README.en.md                    # English overview & quickstart
+├── CLAIMS_REGISTRY.md              # Реестр утверждений с командами воспроизведения и первоисточниками
+├── BANNED_CLAIMS.txt               # Запрещённые формулировки (контролируются в CI)
+├── evidence.json                   # Машиночитаемая сводка тестов, метрик и SHA-256 фикстур
+├── CHANGELOG.md                    # История релизов (Keep a Changelog)
+├── CONTRIBUTING.md                 # Правила разработки и локального прогона проверок
+├── CODE_OF_CONDUCT.md              # Кодекс поведения
+├── SUPPORT.md                      # Контакты по пилотам, баг-репортам и ИБ
 ├── LICENSE                         # All Rights Reserved + право экспертизы для МИК, ФСИ и инвесторов
-├── NOTICE.md                       # Декларация Clean-Room IP и атрибуция MIT-модулей основателя
-├── SECURITY.md                     # Модель безопасности (152-ФЗ, 716-П, OWASP Agentic 2026)
+├── NOTICE.md                       # Декларация Clean-Room IP и SBOM (0 runtime-зависимостей)
+├── SECURITY.md                     # Модель безопасности и матрица Red-Team RT-01..RT-15
 ├── LIMITS.md                       # Честные инженерные, математические и правовые границы системы
 ├── CITATION.cff                    # Метаданные академического цитирования
-├── Dockerfile                      # Air-gapped on-premise контейнер (непривилегированный пользователь)
+├── Dockerfile                      # Air-gapped on-premise контейнер (SHA-256 pinned, non-root)
+├── scripts/                        # Скрипты доказуемости CI (build_evidence.py, lint_claims.py)
 ├── pyproject.toml                  # Метаданные Python-пакета provero-mvk и настройки pytest
 ├── provero/                        # Исполняемый Minimal Viable Kernel (Clean-Room Python 3.11+)
 │   ├── wdl.py                      # Исполняемый валидатор инвариантов WDL 1.0 и шкалы VAL 0–4
@@ -110,8 +143,10 @@ Provero/
 ├── tests/                          # 55 автотестов pytest (Гранд-Смета, .gge РИМ/БИМ, НДС 22% 425-ФЗ, XLSX/CSV, сторно, F-01..F-24, N-01..N-12)
 ├── examples/                       # Фикстуры (.gge, Гранд-Смета, 425-ФЗ НДС 22%, 1С CSV) + sample_shadow_audit_report.md
 ├── .github/workflows/
-│   ├── pages.yml                   # Автодеплой каталога site/ на GitHub Pages
-│   └── docs-audit.yml              # CI: ruff + mypy + bandit + 55 pytest + Reliability Lab (1 050) + Docker + аудит ссылок
+│   ├── docs-audit.yml              # CI: ruff + mypy + bandit + 55 pytest + Reliability Lab + Docker + claims lint
+│   ├── codeql.yml                  # Статический анализ безопасности CodeQL (Python + JS)
+│   ├── scorecard.yml               # Еженедельный аудит цепочки поставок OpenSSF Scorecard
+│   └── pages.yml                   # Автодеплой каталога site/ на GitHub Pages
 ├── site/                           # Автономная витрина GitHub Pages (работает и 100% офлайн)
 │   ├── index.html                  # Лендинг, матрица зрелости и интерактивный калькулятор ROI
 │   ├── demo.html                   # 4-режимный «Режим жюри» (Бизнес, ИБ, Банк, CI-бенчмарк)
@@ -134,9 +169,9 @@ Provero/
 
 | № | Файл | Содержание | Назначение |
 | :-: | :--- | :--- | :--- |
-| **S1** | [01_startup_one_pager.md](startup/01_startup_one_pager.md) | **Универсальный One-Pager:** 10-секундная суть `Проверо.Строй`, макроданные ЦБ РФ, 48ч аудит, мост `Проверо.Мандат` и вехи H1 2027 | Рассылка в любые акселераторы, корпорации, банки и фонды |
-| **S3** | [03_pitch_deck_12_slides.md](startup/03_pitch_deck_12_slides.md) | **Автономный питч-дек (12 слайдов):** единый флагман `Проверо.Строй` + расширение `Проверо.Мандат` (7.8 $\rightarrow$ 25.8 млн ₽/банк) + модульный Слайд 12 | Текстовая основа (интерактивная PDF-вёрстка — в [site/pitch.html](site/pitch.html)) |
-| **S4** | [04_pitch_script_and_qa.md](startup/04_pitch_script_and_qa.md) | **Скрипты выступления (1 мин и 3 мин) + 20 ответов на острые вопросы** (экономика, 1С, команда, `Verification SLA`, ИБ и Pre-Seed) | Подготовка к защитам, корпоративным встречам и Демо-дням |
+| **S1** | [01_startup_one_pager.md](startup/01_startup_one_pager.md) | **Универсальный One-Pager:** 10-секундная суть `Проверо.Строй`, макроданные ЦБ РФ и Росстата, 48ч Shadow Audit, 2 тарифа и вехи H1 2027 | Рассылка в любые акселераторы, корпорации, банки и фонды |
+| **S3** | [03_pitch_deck_12_slides.md](startup/03_pitch_deck_12_slides.md) | **Автономный питч-дек (12 слайдов):** единый фокус на `Проверо.Строй` (`3.0–4.2` и `7.8 млн ₽ ARR`), НДС 22% (425-ФЗ), карта конкурентов РФ и модульный Слайд 12 | Текстовая основа (интерактивная PDF-вёрстка — в [site/pitch.html](site/pitch.html)) |
+| **S4** | [04_pitch_script_and_qa.md](startup/04_pitch_script_and_qa.md) | **Скрипты выступления (1 мин и 3 мин) + 12 ответов Murder Board + 20 возражений** (экономика, 1С, команда, `Verification SLA`, ИБ и Pre-Seed) | Подготовка к защитам, корпоративным встречам и Демо-дням |
 | **S6** | [06_vc_data_room_and_investor_prep.md](startup/06_vc_data_room_and_investor_prep.md) | **Комплект к венчурным фондам:** структура VC Data Room (12 разделов), Partner Meeting, 3-сценарная финмодель, каптейбл и 15 пунктов DD | Подготовка к Pre-Seed (35–60 млн ₽) |
 | **S7** | [07_custdev_loi_and_cto_kit.md](startup/07_custdev_loi_and_cto_kit.md) | **Операционный комплект:** карта ЛПР, скрипты CustDev, шаблон LoI, шаблон эдвайзера, 3-ролевой план команды, **`Verification SLA`** и чек-лист ФСИ | Продажи Shadow Audit, команда и подача в ФСИ «Старт-ИИ-1» |
 | **S10** | [10_multi_accelerator_submission_kit.md](startup/10_multi_accelerator_submission_kit.md) | **Мультиакселераторный комплект (Дек 2026 — Q2 2027):** календарь 3 волн (МТС StartUp Hub, «1С: ИИ Вызов» / Сколково, Build UP / ДОМ.РФ, Yandex Cloud Boost, ФРИИ «Спринт», Sber500, ФСИ, МИК) и матрица совместимости грантов | Параллельная подача в ведущие акселераторы и гранты |
@@ -173,10 +208,10 @@ flowchart TB
 | Показатель | Значение в целевой модели | Источник |
 | :--- | :--- | :--- |
 | **Ключевая метрика (North Star)** | `Risk-Adjusted Cost per Verified Outcome` | [01](docs/01_essence_and_philosophy.md), [09](docs/09_vc_investment_memo.md) |
-| **Флагман и мост 214-ФЗ** | **`Проверо.Строй` (быстрый кэш, 0 ПДн, вне `1С:РПД` 3.50 ₽/стр.):** продажа контролирующей стороне (**CFO/СЭБ/КРУ, строймониторинг, банки 214-ФЗ**) — сверка КС-2/КС-3 против `.gge` через **48ч Shadow Audit** $\rightarrow$ **`Проверо.Мандат` (в тех же банках 214-ФЗ, MIT-модуль `Mandat`)** $\rightarrow$ **`Provero Guard` (2028+)** | [S1](startup/01_startup_one_pager.md), [16](docs/16_strategic_synthesis_and_dual_track_gtm.md), [18](docs/18_founder_engineering_assets_and_ip_audit.md) |
-| **Юнит-экономика (Флагман / Мост)** | **`Проверо.Строй`:** прямая экономия ФОТ **9.1 млн ₽/год** > подписки **7.8 млн ₽ ARR** (маржа **77%**) + **20–50 млн ₽/год** кэша (**ROI 4×–8×**) · **`Проверо.Мандат`:** TCO `1 500 ₽ → 400 ₽` (экономия **66 млн ₽/год**, **+18 млн ₽ ARR**, маржа **82%**) = **25.8 млн ₽ ARR с банка** | [09](docs/09_vc_investment_memo.md), [15](docs/15_factcheck_operations_and_branding.md) |
-| **Неразмываемый ресурс + Pre-Seed (2027)** | АИ 11 поток (0%) + бесплатный пилот МИК (>200 площадок, вкл. федеральные и ИЦ «Сколково») + грант МИК на пилот (до 2 млн ₽, аванс 50% после Роспатента и TRL 6) + **ФСИ «Старт-ИИ-1» (до 5 млн ₽)** + Yandex Cloud (~485 тыс. ₽) + призовой фонд МВФ (до 1 млн ₽) + платные Shadow Audits (**8–10+ млн ₽**) $\rightarrow$ **Pre-Seed 35–60 млн ₽** (май 2027) | [S9](startup/09_jury_scoring_mastery_and_demo_spec.md), [09](docs/09_vc_investment_memo.md), [17](docs/17_academy_cohorts_8_9_10_and_global_benchmarks.md) |
-| **Канонический прогноз ARR (2027–2031)** | **2027:** 42 млн ₽ $\rightarrow$ **2028:** 240 млн ₽ $\rightarrow$ **2029:** 765 млн ₽ $\rightarrow$ **2030:** 1 680 млн ₽ $\rightarrow$ **2031:** **2 875 млн ₽ ARR** (вкл. \$12–20M MENA), **EBITDA +490 млн ₽** | [S6](startup/06_vc_data_room_and_investor_prep.md), [10](docs/10_strategy_wedge_and_roadmap_5y.md) |
+| **Единый фокус `v0.1` и фазы развития** | **`Проверо.Строй` (`v0.1`, 0 ПДн):** детерминированный сметный файрвол перед `1С` (`.gge`, Гранд-Смета, Excel/CSV, 425-ФЗ НДС 22%) через **48ч Shadow Audit** $\rightarrow$ **`v0.2` (H1 2027):** локальный OCR/VLM, `.cfe` 1С, `S3 Object Lock` $\rightarrow$ **Фаза 2 (2028+):** опция `Проверо.Мандат` поверх операторов МЧД и `Provero Guard` | [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md), [S1](startup/01_startup_one_pager.md), [LIMITS.md](LIMITS.md) |
+| **Экономика входа и подписки (целевая модель)** | **48ч Shadow Audit:** первые 2 референс-аудита **200 тыс. ₽**, стандарт **400–500 тыс. ₽** (целевой объём до Демо-дня: **0.8–1.2 млн ₽** за 2–4 аудита). **Годовая подписка on-premise:** **3.0–4.2 млн ₽ ARR** (средний застройщик) и **7.8 млн ₽ ARR** (крупный девелопер / банк 214-ФЗ), целевая валовая маржа ПО **75–80%** *(калибруется по итогам первых пилотов)* | [S1](startup/01_startup_one_pager.md), [S2](startup/02_ai_cohort11_application.md), [S3](startup/03_pitch_deck_12_slides.md) |
+| **Рынок и макротриггеры РФ** | Строительство РФ — **18.82 трлн ₽** (*Росстат, 2025*); портфель 214-ФЗ — **11.6 трлн ₽** при падении покрытия эскроу до **65% (−4.4 п.п.)** (*ЦБ РФ, 01.12.2026*); реновация Москвы 2026–2028 — **1.43 трлн ₽**; ставка НДС **22% (425-ФЗ)** с 01.01.2026; целевой SAM РФ — **10–20 млрд ₽/год** (~2 500 компаний) | [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md), [S2](startup/02_ai_cohort11_application.md) |
+| **Неразмываемый ресурс и вехи (H1 2027)** | АИ 11 поток (0%) + пилотные площадки МИК + грант МИК на пилот (до 2 млн ₽, аванс 50% после Роспатента и TRL 6) + **ФСИ «Старт-ИИ-1» (до 5 млн ₽)** + платные Shadow Audits (**0.8–1.2 млн ₽**) $\rightarrow$ **Pre-Seed 35–60 млн ₽** при наличии 1–2 оплачиваемых пилотов *(сценарный горизонт 2027–2031 — в [S6](startup/06_vc_data_room_and_investor_prep.md))* | [S9](startup/09_jury_scoring_mastery_and_demo_spec.md), [S6](startup/06_vc_data_room_and_investor_prep.md), [17](docs/17_academy_cohorts_8_9_10_and_global_benchmarks.md) |
 
 ---
 
@@ -191,7 +226,7 @@ flowchart TB
 | **05** | [05_wdl_and_formal_model.md](docs/05_wdl_and_formal_model.md) | Формальная онтология (10 сущностей), 4 теоремы корректности (решётка Denning / Myers–Liskov), спецификация `WDL 1.0` (примеры КС-2/КС-6а и Банк KYB), конечные автоматы и `OCEL 2.0` | Формальные методы / Архитектор |
 | **06** | [06_verification_trust_security.md](docs/06_verification_trust_security.md) | Шкала `VAL 0–4`, байесовский оптимальный порог эскалации $\tau^*$, защита `CaMeL`, Zero-Trust (`SPIFFE`, `Cedar`, `RFC 6962 Transparency Log`), `Anti-Rubber-Stamp HITL`, детекция дрейфа `CUSUM` | CISO / Безопасность ИИ |
 | **07** | [07_physical_ai_and_robotics.md](docs/07_physical_ai_and_robotics.md) | Киберфизический контур (2028–2031): `Simplex Architecture` (Л. Ша) и CBF, изоляция от Safety PLC (`ISO 10218:2025`), `Leased Autonomy`, `VDA 5050 v3.0`, `Open-RMF`, `VLA` и `World-Model Divergence` | Архитектор робототехники / COO |
-| **08** | [08_market_competitors_cases.md](docs/08_market_competitors_cases.md) | Мировые исследования (`MIT NANDA`, `Gartner`, `McKinsey`, `CMU`), корпоративные кейсы, конкуренты (включая `1С:РПД`, `ЦУС`/`Exon`/`Tangl`/`Larix`/`КПСР ГГЭ`, `m4d.nalog.gov.ru`/`Контур`/`СБИС` и `Check Point/Lakera`, `Palo Alto/Protect AI`), Bottom-Up TAM/SAM/SOM | Рыночный аналитик / VC |
+| **08** | [08_market_competitors_cases.md](docs/08_market_competitors_cases.md) | Мировые исследования (`Gartner`, `McKinsey`, `CMU`), корпоративные кейсы, конкуренты (включая `Гранд-Смета`, `Smeta.ru`, `1С:Смета/УСО`, `Pragmacore`, `ЦУС`/`Экзон`/`Sarex`/`Tangl`/`Larix`/`КПСР ГГЭ`, `m4d.nalog.gov.ru`/`Контур`/`СБИС` и `Check Point/Lakera`, `Palo Alto/Protect AI`), Bottom-Up TAM/SAM/SOM | Рыночный аналитик / VC |
 | **09** | [09_vc_investment_memo.md](docs/09_vc_investment_memo.md) | Инвестиционный меморандум: защитный ров **7 Powers**, риск-взвешенная юнит-экономика (`CVaR`), механизм-дизайн (IR/IC), траектория раундов и ответы на 10 вопросов инвесткомитета | Партнёр VC / CFO |
 | **10** | [10_strategy_wedge_and_roadmap_5y.md](docs/10_strategy_wedge_and_roadmap_5y.md) | Стратегия клиньев, интеграция с 11-м потоком АИ, 5-летняя дорожная карта (2027–2031) с `Gate 0–5`, экспорт в MENA и 7 правил управления продуктом | CEO / Основатель |
 | **11** | [11_glossary_and_references.md](docs/11_glossary_and_references.md) | Единый глоссарий и библиография научных публикаций, отраслевых отчётов, протоколов и нормативных актов | Справочник |

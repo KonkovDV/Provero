@@ -31,6 +31,43 @@
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+[data-theme="dark"] {
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-alt: #1e293b;
+  --navy: #f8fafc;
+  --ink: #f1f5f9;
+  --ink-2: #cbd5e1;
+  --muted: #94a3b8;
+  --border: #263248;
+  --border-strong: #334155;
+  --emerald-soft: rgba(16, 185, 129, 0.14);
+  --emerald-border: rgba(52, 211, 153, 0.35);
+  --crimson-soft: rgba(220, 38, 38, 0.14);
+  --crimson-border: rgba(248, 113, 113, 0.35);
+  --amber-soft: rgba(217, 119, 6, 0.16);
+  --amber-border: rgba(251, 191, 36, 0.35);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="dark"] .site-header {
+  background: rgba(11, 17, 32, 0.92);
+}
+
+[data-theme="dark"] .btn-navy {
+  background: #1e293b;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+[data-theme="dark"] .calc-box,
+[data-theme="dark"] .card,
+[data-theme="dark"] .table-wrap,
+[data-theme="dark"] .kpi-card {
+  background: var(--surface);
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
 }

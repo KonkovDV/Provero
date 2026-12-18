@@ -1,12 +1,9 @@
 * text=auto eol=lf
-*.md text eol=lf
-*.html text eol=lf
-*.css text eol=lf
-*.js text eol=lf
-*.json text eol=lf
-*.yml text eol=lf
-*.yaml text eol=lf
-*.cff text eol=lf
-*.svg text eol=lf
-site/*.html linguist-documentation
+*.png binary
+*.webp binary
+*.jpg binary
+*.pdf binary
+*.xlsx binary
 
+reliability_lab/reports/latest_benchmark.json linguist-generated
+evidence.json linguist-generated

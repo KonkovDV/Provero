@@ -1,0 +1,16 @@
+name: Предложение по улучшению / новый профиль сметы
+description: Предложить поддержку нового формата выгрузки, правила проверки или интеграции с 1С
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу ПТО / КРУ / CFO это решает
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Предлагаемое решение или формат
+    validations:
+      required: true

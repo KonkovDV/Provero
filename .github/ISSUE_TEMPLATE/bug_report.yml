@@ -1,0 +1,32 @@
+name: Сообщение об ошибке / несовместимости формата сметы
+description: Сообщить о дефекте разбора .gge, «Гранд-Сметы», Excel/CSV, 1С-протокола или логики проверки
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Внимание: не прикладывайте реальные файлы с ИНН, ФИО, названиями юрлиц и банковскими реквизитами. Используйте только обезличенные фрагменты."
+  - type: textarea
+    id: description
+    attributes:
+      label: Что пошло не так
+      placeholder: Опишите ожидаемое и фактическое поведение парсера или ядра.
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: Формат входного документа
+      options:
+        - Минстрой .gge XML (Приказ 783/пр)
+        - Гранд-Смета XML
+        - Excel (.xlsx)
+        - CSV / TSV из 1С
+        - 1С JSON протокол / CLI
+        - Веб-витрина / demo.html
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Минимальный обезличенный пример для воспроизведения
+      render: xml

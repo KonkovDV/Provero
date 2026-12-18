@@ -4,10 +4,22 @@
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Проверо (Provero) — Закрытый ИИ-аудитор строительных актов КС-2 и смет ПСД</title>
-  <meta name="description" content="Проверо — отечественный on-premise ИИ-аудитор строительных актов КС-2/КС-3 и смет ПСД (.gge). За 48 часов без подключения к 1С выявляет переплаты на миллионы рублей и блокирует атаки на ИИ.">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F172A'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='%2310B981' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+  <title>Проверо.Строй (Provero) — Сметный файрвол перед оплатой КС-2 в 1С</title>
+  <meta name="description" content="Проверо.Строй — отечественный on-premise сметный файрвол перед оплатой актов КС-2 в 1С (.gge Минстроя, Гранд-Смета, Excel, CSV, 425-ФЗ НДС 22%). 0 облаков, 0 сторонних зависимостей, 55 автотестов в CI.">
+  <meta name="author" content="Dmitry Konkov">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Проверо.Строй (Provero)">
+  <meta property="og:title" content="Проверо.Строй — Сметный файрвол перед оплатой КС-2 в 1С">
+  <meta property="og:description" content="За 48 часов в закрытом Docker-контейнере проверяем КС-2 против .gge, «Гранд-Сметы», Excel и КС-6а с учётом НДС 22% (425-ФЗ) без доступа к боевой 1С.">
+  <meta property="og:url" content="https://konkovdv.github.io/Provero/">
+  <meta name="twitter:card" content="summary">
+  <link rel="canonical" href="https://konkovdv.github.io/Provero/">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="stylesheet" href="assets/styles.css">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Provero.Stroy","codeRepository":"https://github.com/KonkovDV/Provero","programmingLanguage":["Python"],"url":"https://konkovdv.github.io/Provero/","version":"0.1.0","inLanguage":["ru","en"],"author":{"@type":"Person","name":"Dmitry Konkov"},"description":"Deterministic on-premise construction estimate firewall verifying KS-2 certificates against .gge, Grand-Smeta, Excel/CSV, KS-6a and 20%/22% VAT before 1C payment."}
+  </script>
 </head>
 <body>
   <header class="site-header">
@@ -31,6 +43,7 @@
       </nav>
 
       <div class="nav-actions">
+        <button id="theme-toggle" type="button" class="btn btn-outline" aria-label="Переключить светлую или тёмную тему" style="padding:8px 12px;">Тема</button>
         <a href="pitch.html" class="btn btn-outline">Презентация (12 слайдов)</a>
         <a href="demo.html" class="btn btn-primary">Интерактивное демо</a>
       </div>
@@ -358,17 +371,17 @@
             <strong>Отчёт Provero Reliability Lab (1 050 кейсов)</strong>
             <span>Внутренний синтетический тест-стенд в CI: 55 автотестов + 1 050 кейсов (вкл. 50/50 обходов без regex), 0 пропусков и 100% детекция подмены архива.</span>
           </a>
-          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/startup/01_startup_one_pager.md" target="_blank" rel="noopener">
-            <strong>Универсальный One-Pager и LIMITS.md</strong>
-            <span>Краткий паспорт проекта, юнит-экономика, Verification SLA и честные инженерно-правовые границы системы.</span>
+          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/CLAIMS_REGISTRY.md" target="_blank" rel="noopener">
+            <strong>Реестр утверждений и evidence.json</strong>
+            <span>Каждое число проекта с командой воспроизведения, официальным источником и CI-проверкой BANNED_CLAIMS.txt.</span>
           </a>
-          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/startup/10_multi_accelerator_submission_kit.md" target="_blank" rel="noopener">
-            <strong>Программа пилотов и акселераторов 2027</strong>
-            <span>Дорожная карта корпоративных пилотов (МТС, 1С/Сколково, Build UP/ДОМ.РФ, МИК, ФСИ, ФРИИ, Sber500).</span>
+          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/examples/sample_shadow_audit_report.md" target="_blank" rel="noopener">
+            <strong>Образец управленческого отчёта CFO</strong>
+            <span>Готовый протокол Shadow Audit: 1 365 000 ₽ подтверждённой переплаты + 485 000 ₽ риска + 1С HMAC-протокол.</span>
           </a>
-          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/docs/09_vc_investment_memo.md" target="_blank" rel="noopener">
-            <strong>Инвестиционный меморандум и Data Room</strong>
-            <span>Реалистичный план 2027–2028 (15–25 → 70–110 млн ₽ ARR), SAM 10–20 млрд ₽, юнит-экономика и аудит активов `docs/01–18`.</span>
+          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/startup/02_ai_cohort11_application.md" target="_blank" rel="noopener">
+            <strong>Заявка 11-го потока МИК и LIMITS.md</strong>
+            <span>Анкета проекта, Мотивационное письмо, 12 ответов Murder Board и честные инженерные границы v0.1 vs v0.2.</span>
           </a>
         </div>
       </div>
@@ -438,6 +451,22 @@
       inBudget.addEventListener("input", updateCalc);
       inBank.addEventListener("change", updateCalc);
       updateCalc();
+
+      const themeBtn = document.getElementById("theme-toggle");
+      const savedTheme = (function () { try { return localStorage.getItem("provero-theme"); } catch (_) { return null; } })();
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      function applyTheme(mode) {
+        document.documentElement.setAttribute("data-theme", mode);
+        if (themeBtn) themeBtn.textContent = mode === "dark" ? "Светлая" : "Тёмная";
+        try { localStorage.setItem("provero-theme", mode); } catch (_) {}
+      }
+      applyTheme(savedTheme || (prefersDark ? "dark" : "light"));
+      if (themeBtn) {
+        themeBtn.addEventListener("click", function () {
+          const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+          applyTheme(cur);
+        });
+      }
     })();
   </script>
 </body>
