@@ -12,11 +12,11 @@ Scope note for MVK v0.1:
 
 from __future__ import annotations
 
+import math
+import time
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
-import math
-import time
 
 
 def validate_inn_checksum(inn: str) -> bool:
@@ -27,13 +27,13 @@ def validate_inn_checksum(inn: str) -> bool:
     digits = [int(ch) for ch in cleaned]
     if len(digits) == 10:
         weights = (2, 4, 10, 3, 5, 9, 4, 6, 8)
-        check = sum(d * w for d, w in zip(digits[:9], weights)) % 11 % 10
+        check = sum(d * w for d, w in zip(digits[:9], weights, strict=True)) % 11 % 10
         return check == digits[9]
     if len(digits) == 12:
         w11 = (7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
         w12 = (3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
-        c11 = sum(d * w for d, w in zip(digits[:10], w11)) % 11 % 10
-        c12 = sum(d * w for d, w in zip(digits[:11], w12)) % 11 % 10
+        c11 = sum(d * w for d, w in zip(digits[:10], w11, strict=True)) % 11 % 10
+        c12 = sum(d * w for d, w in zip(digits[:11], w12, strict=True)) % 11 % 10
         return c11 == digits[10] and c12 == digits[11]
     return False
 

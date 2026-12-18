@@ -63,7 +63,7 @@ flowchart LR
         GGE["provero/gge_parser.py - .gge РИМ/БИМ + КС-2/КС-6а (Decimal)"]
         CML["provero/wdl.py + camel_guard.py - WDL 1.0 + CaMeL/A0-A5"]
         MERK["provero/evidence_ledger.py + onec_bridge.py - RFC 6962 + 1С JSON"]
-        LAB["reliability_lab/ - 1 050 кейсов, 40 pytest, 0.00% FAR"]
+        LAB["reliability_lab/ - 1 050 кейсов, 52 pytest, 0.00% FAR"]
     end
 
     V --> K["Проверо MVK v0.2 (H1 2027) - Локальная LLM + 48ч Shadow Audit"]
@@ -76,7 +76,7 @@ flowchart LR
     LAB --> K
 ```
 
-1. **Реализовано и проверяется в CI (декабрь 2026):** исполняемый Python MVK `provero/` (парсер компактных и иерархических XML-смет Минстроя `.gge` РИМ/БИМ `LocalEstimateResourceIndexMethod` / `LocalEstimateBaseIndexMethod`, валидатор `WDL 1.0`, taint-изоляция `CaMeL` + `A0–A5`, движок `Mandat`, бинарный `Merkle Evidence Ledger` RFC 6962, адаптер `1С:ERP`/`1С:УСО` `onec_bridge.py`, air-gapped `Dockerfile`), **40 автотестов `pytest`** и испытательный стенд **`Provero Reliability Lab`** (**1 050 кейсов**, `0.00% FAR`).
+1. **Реализовано и проверяется в CI (декабрь 2026):** исполняемый Python MVK `provero/` (парсер компактных и иерархических XML-смет Минстроя `.gge` РИМ/БИМ `LocalEstimateResourceIndexMethod` / `LocalEstimateBaseIndexMethod`, валидатор `WDL 1.0`, taint-изоляция `CaMeL` + `A0–A5`, движок `Mandat`, бинарный `Merkle Evidence Ledger` RFC 6962, адаптер `1С:ERP`/`1С:УСО` `onec_bridge.py`, air-gapped `Dockerfile`), **52 автотеста `pytest`** и испытательный стенд **`Provero Reliability Lab`** (**1 050 кейсов**, `0.00% FAR`).
 2. **В H1 2027 (пилоты + гранты):** сборка промышленного офлайн Docker-контейнера **MVK v0.2** с подключением локальных open-weights LLM для 30% сканов договоров, калибровкой байесовского порога $\tau^*$ на реальных архивах 48-часовых Shadow Audit, регистрацией программы для ЭВМ в Роспатенте и подачей в Единый реестр российского ПО Минцифры.
 3. **Кадровое усиление (снятие риска одного разработчика):** поскольку основатель закрывает системную архитектуру и сборку MVK, план найма в 2027 году сфокусирован на 3 ключевых ролях: **Go-to-Market / B2B Commercial Lead**, **Lead Backend / Security Engineer** (дублирование ядра) и **Implementation & Pilot Engineer** (интеграции с 1С и профили `.gge`).
 

@@ -2,27 +2,28 @@
 
 Handles the real format zoo found across Minstroy .gge (GESN/FER/TER), Grand-Smeta,
 Smeta.ru, and 1C:USO KS-2 exports:
-- Cyrillic / Unicode variants: м3 == м³ == куб.м == куб. м; м2 == м² == кв.м; т == тн == тонн;
-  шт == шт. == ед.; м == пог.м == п.м == м.п.
-- Scaled GESN/FER base units: `100 м3`, `1000 м2`, `100 м2`, `1000 шт`, `10 т`, `100 п.м`, `кг` <-> `т`.
-- Exact Decimal conversion factor between compatible units while rejecting incompatible dimensions
-  (e.g., м3 vs т -> incompatible -> UNIT_MISMATCH).
+- Cyrillic / Unicode / Latin variants: м3 == м³ == куб.м == m3; м2 == м² == кв.м == m2;
+  т == тн == тонн == t; шт == шт. == ед. == pcs; м == m == п.м == м.п. == пог.м.
+- Distinct kit/set dimension: `компл` / `комплект` (COUNT_SET) is strictly separated from
+  individual pieces `шт` (COUNT_PCS) so kit substitution cannot pass silently.
+- Scaled GESN/FER base units (`100 м3` <-> `м³`, `1000 шт` <-> `шт.`, `кг` <-> `тн`) with
+  strict rejection of non-positive multipliers (prevents DivisionByZero on `0 м3`).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from decimal import Decimal
 import re
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
 
 @dataclass(frozen=True)
 class CanonicalUnit:
-    """Canonical physical base unit plus exact Decimal multiplier to base unit."""
+    """Canonical physical base unit plus strictly positive Decimal multiplier to base unit."""
 
-    dimension: str  # VOLUME_M3 | AREA_M2 | MASS_T | LENGTH_M | COUNT_PCS | RAW
+    dimension: str  # VOLUME_M3 | AREA_M2 | MASS_T | LENGTH_M | COUNT_PCS | COUNT_SET | RAW:*
     base_unit: str
-    scale_to_base: Decimal  # 1 unit == scale_to_base * base_unit
+    scale_to_base: Decimal  # 1 unit == scale_to_base * base_unit (> 0)
     raw: str
 
 
@@ -52,9 +53,11 @@ _BASE_ALIASES: dict[str, tuple[str, str, Decimal]] = {
     "кг": ("MASS_T", "т", Decimal("0.001")),
     "кг.": ("MASS_T", "т", Decimal("0.001")),
     "kg": ("MASS_T", "т", Decimal("0.001")),
-    # Length (base: м)
+    # Length (base: м) — both Cyrillic м and Latin m supported
     "м": ("LENGTH_M", "м", Decimal("1")),
     "м.": ("LENGTH_M", "м", Decimal("1")),
+    "m": ("LENGTH_M", "м", Decimal("1")),
+    "m.": ("LENGTH_M", "м", Decimal("1")),
     "п.м": ("LENGTH_M", "м", Decimal("1")),
     "п.м.": ("LENGTH_M", "м", Decimal("1")),
     "м.п": ("LENGTH_M", "м", Decimal("1")),
@@ -65,22 +68,27 @@ _BASE_ALIASES: dict[str, tuple[str, str, Decimal]] = {
     "мп": ("LENGTH_M", "м", Decimal("1")),
     "км": ("LENGTH_M", "м", Decimal("1000")),
     "км.": ("LENGTH_M", "м", Decimal("1000")),
-    # Count (base: шт)
+    "km": ("LENGTH_M", "м", Decimal("1000")),
+    # Individual pieces (base: шт)
     "шт": ("COUNT_PCS", "шт", Decimal("1")),
     "шт.": ("COUNT_PCS", "шт", Decimal("1")),
     "штук": ("COUNT_PCS", "шт", Decimal("1")),
     "ед": ("COUNT_PCS", "шт", Decimal("1")),
     "ед.": ("COUNT_PCS", "шт", Decimal("1")),
-    "компл": ("COUNT_PCS", "шт", Decimal("1")),
-    "компл.": ("COUNT_PCS", "шт", Decimal("1")),
     "pcs": ("COUNT_PCS", "шт", Decimal("1")),
+    # Kits / sets (strictly separate from individual pieces COUNT_PCS)
+    "компл": ("COUNT_SET", "компл", Decimal("1")),
+    "компл.": ("COUNT_SET", "компл", Decimal("1")),
+    "комплект": ("COUNT_SET", "компл", Decimal("1")),
+    "комплектов": ("COUNT_SET", "компл", Decimal("1")),
+    "set": ("COUNT_SET", "компл", Decimal("1")),
 }
 
-_SCALE_PREFIX_RE = re.compile(r"^(\d+(?:[.,]\d+)?)\s*(.+)$")
+_SCALE_PREFIX_RE = re.compile(r"^([+-]?\d+(?:[.,]\d+)?)\s*(.+)$")
 
 
 def parse_unit(raw_unit: str) -> CanonicalUnit:
-    """Parse a Russian construction unit (with optional numeric GESN multiplier like '100 м3')."""
+    """Parse a Russian construction unit (with optional positive numeric multiplier like '100 м3')."""
     cleaned = (
         " ".join((raw_unit or "").strip().lower().split())
         .replace("³", "3")
@@ -99,18 +107,27 @@ def parse_unit(raw_unit: str) -> CanonicalUnit:
     match = _SCALE_PREFIX_RE.match(cleaned)
     if match:
         num_str, rest = match.group(1), match.group(2).strip()
-        # Avoid stripping '100' if rest is empty
         if rest:
-            prefix_mult = Decimal(num_str.replace(",", "."))
+            try:
+                prefix_mult = Decimal(num_str.replace(",", "."))
+            except InvalidOperation as exc:
+                raise ValueError(f"Invalid numeric unit prefix in {raw_unit!r}") from exc
+            if not prefix_mult.is_finite() or prefix_mult <= Decimal("0"):
+                raise ValueError(
+                    f"Unit scale multiplier must be strictly positive, got {raw_unit!r}"
+                )
             token = rest
 
     compact = token.replace(" ", "")
     if compact in _BASE_ALIASES:
         dim, base, unit_mult = _BASE_ALIASES[compact]
+        scale = prefix_mult * unit_mult
+        if scale <= Decimal("0"):
+            raise ValueError(f"Computed non-positive unit scale for {raw_unit!r}")
         return CanonicalUnit(
             dimension=dim,
             base_unit=base,
-            scale_to_base=prefix_mult * unit_mult,
+            scale_to_base=scale,
             raw=raw_unit,
         )
 
@@ -123,11 +140,14 @@ def parse_unit(raw_unit: str) -> CanonicalUnit:
 
 
 def conversion_factor(from_unit: str, to_unit: str) -> Decimal | None:
-    """Return exact Decimal factor k such that `1 from_unit == k * to_unit`, or None if incompatible."""
-    u_from = parse_unit(from_unit)
-    u_to = parse_unit(to_unit)
+    """Return strictly positive factor k such that `1 from_unit == k * to_unit`, or None."""
+    try:
+        u_from = parse_unit(from_unit)
+        u_to = parse_unit(to_unit)
+    except ValueError:
+        return None
     if u_from.dimension != u_to.dimension:
         return None
-    if u_to.scale_to_base == 0:
+    if u_from.scale_to_base <= Decimal("0") or u_to.scale_to_base <= Decimal("0"):
         return None
     return u_from.scale_to_base / u_to.scale_to_base

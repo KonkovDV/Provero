@@ -91,7 +91,7 @@ class WDLContract:
             raise WDLValidationError("Autonomy levels A4-A5 require Merkle evidence proofs")
 
     @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> "WDLContract":
+    def from_dict(cls, payload: dict[str, Any]) -> WDLContract:
         raw_merkle = payload.get("require_merkle_proof", True)
         if not isinstance(raw_merkle, bool):
             raise WDLValidationError(

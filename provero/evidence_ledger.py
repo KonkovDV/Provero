@@ -15,14 +15,14 @@ Hardening invariants:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
 import os
-from pathlib import Path
 import threading
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 
@@ -132,11 +132,12 @@ class MerkleEvidenceLedger:
     def _seal_anchor(self, size: int, root_hex: str) -> str | None:
         if self._signing_key is None:
             return None
-        msg = f"{size}:{root_hex}".encode("utf-8")
+        msg = f"{size}:{root_hex}".encode()
         return hmac.new(self._signing_key, msg, hashlib.sha256).hexdigest()
 
     def _load_from_disk(self) -> None:
-        assert self._storage_path is not None
+        if self._storage_path is None:
+            return
         for line in self._storage_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
@@ -156,7 +157,8 @@ class MerkleEvidenceLedger:
             )
 
     def _load_anchors_from_disk(self) -> None:
-        assert self._anchor_path is not None
+        if self._anchor_path is None:
+            return
         for line in self._anchor_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
@@ -185,7 +187,7 @@ class MerkleEvidenceLedger:
         with self._lock:
             index = len(self._entries)
             prev_hash = self._entries[-1].entry_hash if self._entries else self.GENESIS_HASH
-            ts = datetime.now(timezone.utc).isoformat()
+            ts = datetime.now(UTC).isoformat()
             body = {
                 "index": index,
                 "timestamp_utc": ts,

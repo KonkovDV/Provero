@@ -4,9 +4,11 @@ Formats a verified Provero audit report and RFC 6962 Merkle evidence proof into 
 structured JSON exchange document consumable by 1C:Enterprise HTTP services,
 external data processors, or message queues — without modifying 1C core configs.
 
-Includes distinct status mapping (preserving overpayment vs malformed vs security vs HITL)
-and canonical SHA-256 / optional HMAC-SHA256 integrity sealing so tampering with
-`ЗапретОплаты` or findings in transit is immediately detectable.
+Security & integrity guarantees:
+- Distinct status mapping preserving overpayment vs malformed vs security vs HITL.
+- Anti-replay metadata: unique `ИдентификаторПротокола` (UUID4 nonce) and `ДатаФормированияUTC`.
+- Rejects empty HMAC keys (`b""`); seals payload with SHA-256 + optional/required HMAC-SHA256.
+- `verify_1c_protocol()` verifies integrity, HMAC signature, and optional freshness window.
 """
 
 from __future__ import annotations
@@ -14,6 +16,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 
@@ -40,8 +44,16 @@ def _map_1c_status(verdict: str) -> str:
 def to_1c_protocol(
     kernel_report: dict[str, Any],
     signing_key: bytes | None = None,
+    *,
+    require_hmac: bool = False,
+    protocol_id: str | None = None,
 ) -> dict[str, Any]:
     """Convert a ProveroKernel construction audit report into a sealed 1C:USO/ERP JSON protocol."""
+    if signing_key is not None and len(signing_key) == 0:
+        raise ValueError("signing_key must be non-empty bytes")
+    if require_hmac and signing_key is None:
+        raise ValueError("require_hmac=True demands a non-empty signing_key")
+
     audit = kernel_report["audit"]
     evidence = kernel_report["evidence"]
     verdict = kernel_report["final_verdict"]
@@ -65,6 +77,8 @@ def to_1c_protocol(
 
     body: dict[str, Any] = {
         "ФорматОбмена": "Provero.1C.ПротоколВерификацииКС2.v1",
+        "ИдентификаторПротокола": protocol_id or str(uuid.uuid4()),
+        "ДатаФормированияUTC": datetime.now(UTC).isoformat(),
         "ИдентификаторКонтрактаWDL": kernel_report["contract_id"],
         "ИдентификаторОбъекта": audit["object_id"],
         "ВнутреннийВердикт": verdict,
@@ -73,6 +87,12 @@ def to_1c_protocol(
         "ПровереноАктов": audit["acts_checked"],
         "АктовБезНарушений": audit["acts_clean"],
         "ИтогоВыявленоПереплатРуб": audit["total_overpayment_rub"],
+        "ПодтвержденнаяПереплатаРуб": audit.get(
+            "confirmed_overpayment_rub", audit["total_overpayment_rub"]
+        ),
+        "ОценочныйРискПодменыМатериаловРуб": audit.get(
+            "estimated_material_risk_rub", "0.00"
+        ),
         "ВызововLLMНаСмете": audit["llm_calls"],
         "ВремяПроверкиМс": audit["elapsed_ms"],
         "СтрокиРасхождений": rows,
@@ -95,8 +115,37 @@ def to_1c_protocol(
 def verify_1c_protocol(
     protocol: dict[str, Any],
     signing_key: bytes | None = None,
+    *,
+    require_hmac: bool = False,
+    max_age_seconds: int | None = None,
 ) -> tuple[bool, str]:
-    """Verify integrity checksum and optional HMAC-SHA256 signature of a 1C exchange protocol."""
+    """Verify integrity checksum, anti-replay metadata, and HMAC-SHA256 signature."""
+    if signing_key is not None and len(signing_key) == 0:
+        return False, "signing_key must be non-empty bytes"
+    if require_hmac and signing_key is None:
+        return False, "HMAC verification required but no signing_key provided"
+
+    if not isinstance(protocol.get("ИдентификаторПротокола"), str) or not protocol[
+        "ИдентификаторПротокола"
+    ].strip():
+        return False, "Missing anti-replay ИдентификаторПротокола"
+
+    ts_raw = protocol.get("ДатаФормированияUTC")
+    if not isinstance(ts_raw, str) or not ts_raw.strip():
+        return False, "Missing anti-replay ДатаФормированияUTC"
+    try:
+        issued_at = datetime.fromisoformat(ts_raw)
+    except ValueError:
+        return False, "Malformed ДатаФормированияUTC timestamp"
+
+    if max_age_seconds is not None:
+        now_utc = datetime.now(UTC)
+        if issued_at.tzinfo is None:
+            issued_at = issued_at.replace(tzinfo=UTC)
+        age = (now_utc - issued_at).total_seconds()
+        if age > max_age_seconds or age < -60:
+            return False, f"Protocol timestamp outside allowed freshness window ({age:.1f}s)"
+
     expected_sha = protocol.get("КонтрольнаяСуммаПротоколаSHA256")
     if not isinstance(expected_sha, str) or len(expected_sha) != 64:
         return False, "Missing or malformed КонтрольнаяСуммаПротоколаSHA256"

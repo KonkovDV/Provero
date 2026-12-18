@@ -25,7 +25,7 @@
 | Контур | Зависимости (`pyproject.toml`) | Лицензионный риск |
 | :--- | :--- | :---: |
 | **Runtime-ядро (`provero/`, `reliability_lab/`)** | **`dependencies = []`** — 100% стандартная библиотека Python 3.11+ (`decimal`, `hashlib`, `xml.etree.ElementTree`, `dataclasses`, `json`, `argparse`) | **0 сторонних пакетов · 0 GPL/AGPL** |
-| **Dev/CI тесты (`[project.optional-dependencies]`)** | `pytest >= 8.0` (MIT) — используется только на этапе тестирования и не входит в runtime | **MIT (dev-only)** |
+| **Dev/CI тесты и статический анализ (`[project.optional-dependencies]`)** | `pytest >= 8.0` (MIT), `ruff >= 0.8` (MIT), `mypy >= 1.13` (MIT), `bandit >= 1.7` (Apache-2.0) — используются только в CI/разработке и не входят в runtime | **MIT / Apache-2.0 (dev-only)** |
 | **Веб-витрина (`site/`)** | Автономный HTML/CSS/JS без внешних CDN-скриптов, встроенный битово-точный `FIPS 180-4 SHA-256` | **0 внешних JS-зависимостей** |
 
 ## 3. Строгий IP Firewall и оформление прав в ООО «Проверо»

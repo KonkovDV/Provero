@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import zipfile
 from datetime import date
 from decimal import Decimal
-import json
 from pathlib import Path
-import zipfile
+
 import pytest
 
 from provero import (
@@ -838,7 +839,7 @@ def test_vat_mismatch_detected_on_ks2_act() -> None:
 
 def test_storno_act_legitimate_vs_excessive_and_unreferenced() -> None:
     gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
-    # Legitimate storno reduces prior 1140 -> 940, then next act bills +200 -> exact 1140 limit!
+    # Legitimate storno reduces prior 1140 -> 940 when refActId is in known_prior_act_ids
     storno_ok = (
         '<KS2Act actId="KS2-STORNO-1" actType="STORNO" refActId="KS2-04">'
         '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-200" unitPrice="3250.00" total="-650000.00"/>'
@@ -850,7 +851,10 @@ def test_storno_act_legitimate_vs_excessive_and_unreferenced() -> None:
         "</KS2Act>"
     )
     res_ok = audit_construction_package(
-        gge, [storno_ok, follow_ok], prior_ks6a_cumulative={"GESN-06-01-001": Decimal("1140")}
+        gge,
+        [storno_ok, follow_ok],
+        prior_ks6a_cumulative={"GESN-06-01-001": Decimal("1140")},
+        known_prior_act_ids={"KS2-04"},
     )
     assert res_ok.verdict == "VERIFIED"
     assert res_ok.storno_adjustments_applied == 1
@@ -870,7 +874,10 @@ def test_storno_act_legitimate_vs_excessive_and_unreferenced() -> None:
         "</KS2Act>"
     )
     res_ex = audit_construction_package(
-        gge, [storno_excess], prior_ks6a_cumulative={"GESN-06-01-001": Decimal("100")}
+        gge,
+        [storno_excess],
+        prior_ks6a_cumulative={"GESN-06-01-001": Decimal("100")},
+        known_prior_act_ids={"KS2-01"},
     )
     assert res_ex.verdict == "BLOCKED_OVERPAYMENT"
     assert res_ex.findings[0].finding_type == "EXCESSIVE_STORNO"
@@ -966,8 +973,11 @@ def test_scaled_unit_price_overcharge_caught_accurately() -> None:
     assert res.findings[0].finding_type == "PRICE_OVERCHARGE"
 
 
-def test_cli_grand_smeta_csv_1c_protocol_smoke(tmp_path: Path) -> None:
+def test_cli_grand_smeta_csv_1c_protocol_smoke(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     out_1c = tmp_path / "gs_1c.json"
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", "gs-key")
     code = cli_main(
         [
             "audit",
@@ -977,8 +987,6 @@ def test_cli_grand_smeta_csv_1c_protocol_smoke(tmp_path: Path) -> None:
             str(ROOT / "examples" / "ks2_from_1c.csv"),
             "--format",
             "1c-json",
-            "--signing-key",
-            "gs-key",
             "--out",
             str(out_1c),
         ]
@@ -987,7 +995,7 @@ def test_cli_grand_smeta_csv_1c_protocol_smoke(tmp_path: Path) -> None:
     proto = json.loads(out_1c.read_text(encoding="utf-8"))
     assert proto["ЗапретОплаты"] is False
     assert proto["СтатусВерификации"] == "ПровереноБезРасхождений"
-    assert verify_1c_protocol(proto, signing_key=b"gs-key") == (True, "OK")
+    assert verify_1c_protocol(proto, signing_key=b"gs-key", require_hmac=True) == (True, "OK")
 
 
 def test_unit_normalization_in_kg_to_tonnes_material_audit() -> None:
@@ -1000,6 +1008,452 @@ def test_unit_normalization_in_kg_to_tonnes_material_audit() -> None:
     )
     res = audit_construction_package(gs_xml, [kg_act])
     assert res.verdict == "VERIFIED"
+
+
+# ---------------------------------------------------------------------------
+# Delta-Audit Red Team Regression Tests (N-01 through N-12 + F-10)
+# ---------------------------------------------------------------------------
+
+
+def test_n01_storno_blocks_fake_ref_price_arbitrage_positive_row_and_replay() -> None:
+    gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+
+    # 1. Fake refActId not in known_prior_act_ids -> UNVERIFIED_STORNO_REF
+    storno_fake_ref = (
+        '<KS2Act actId="ST-FAKE" actType="STORNO" refActId="NONEXISTENT-99">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-100" unitPrice="3250.00" total="-325000.00"/>'
+        "</KS2Act>"
+    )
+    res_fake = audit_construction_package(
+        gge, [storno_fake_ref], prior_ks6a_cumulative={"GESN-06-01-001": Decimal("500")}
+    )
+    assert res_fake.verdict == "BLOCKED_OVERPAYMENT"
+    assert any(f.finding_type == "UNVERIFIED_STORNO_REF" for f in res_fake.findings)
+
+    # 2. Price arbitrage: reversing 500 m3 at 1.00 RUB instead of approved 3250.00 RUB
+    storno_arb = (
+        '<KS2Act actId="ST-ARB" actType="STORNO" refActId="KS2-01">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-500" unitPrice="1.00" total="-500.00"/>'
+        "</KS2Act>"
+    )
+    res_arb = audit_construction_package(
+        gge,
+        [storno_arb],
+        prior_ks6a_cumulative={"GESN-06-01-001": Decimal("500")},
+        known_prior_act_ids={"KS2-01"},
+    )
+    assert res_arb.verdict == "BLOCKED_OVERPAYMENT"
+    assert any(f.finding_type == "STORNO_PRICE_MISMATCH" for f in res_arb.findings)
+
+    # 3. Material substitution inside STORNO
+    storno_mat = (
+        '<KS2Act actId="ST-MAT" actType="STORNO" refActId="KS2-01">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B15" qty="-100" unitPrice="3250.00" total="-325000.00"/>'
+        "</KS2Act>"
+    )
+    res_mat = audit_construction_package(
+        gge,
+        [storno_mat],
+        prior_ks6a_cumulative={"GESN-06-01-001": Decimal("500")},
+        known_prior_act_ids={"KS2-01"},
+    )
+    assert res_mat.verdict == "BLOCKED_OVERPAYMENT"
+    assert any(f.finding_type == "STORNO_MATERIAL_MISMATCH" for f in res_mat.findings)
+
+    # 4. Positive row smuggled inside STORNO act -> BLOCKED_MALFORMED
+    storno_pos = (
+        '<KS2Act actId="ST-POS" actType="STORNO" refActId="KS2-01">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="50" unitPrice="3250.00" total="162500.00"/>'
+        "</KS2Act>"
+    )
+    res_pos = audit_construction_package(
+        gge,
+        [storno_pos],
+        prior_ks6a_cumulative={"GESN-06-01-001": Decimal("500")},
+        known_prior_act_ids={"KS2-01"},
+    )
+    assert res_pos.verdict == "BLOCKED_MALFORMED"
+
+    # 5. Replay of identical STORNO actId twice -> DUPLICATE_ACT_ID
+    storno_legit = (
+        '<KS2Act actId="ST-DUP" actType="STORNO" refActId="KS2-01">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-100" unitPrice="3250.00" total="-325000.00"/>'
+        "</KS2Act>"
+    )
+    res_replay = audit_construction_package(
+        gge,
+        [storno_legit, storno_legit],
+        prior_ks6a_cumulative={"GESN-06-01-001": Decimal("500")},
+        known_prior_act_ids={"KS2-01"},
+    )
+    assert res_replay.verdict == "BLOCKED_OVERPAYMENT"
+    assert any(f.finding_type == "DUPLICATE_ACT_ID" for f in res_replay.findings)
+
+
+def test_n02_unit_normalizer_rejects_zero_and_negative_scale_no_crash() -> None:
+    with pytest.raises(ValueError, match="positive"):
+        parse_unit("0 м3")
+    with pytest.raises(ValueError, match="positive"):
+        parse_unit("-10 м3")
+    assert conversion_factor("0 м3", "м3") is None
+    assert conversion_factor("м3", "0 м3") is None
+
+    gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+    zero_unit_act = (
+        '<KS2Act actId="KS2-ZERO-UNIT">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="0 м3" grade="B25" qty="10" unitPrice="3250.00" total="32500.00"/>'
+        "</KS2Act>"
+    )
+    res = audit_construction_package(gge, [zero_unit_act])
+    assert res.verdict == "BLOCKED_OVERPAYMENT"
+    assert res.findings[0].finding_type == "UNIT_MISMATCH"
+
+
+def test_n03_xlsx_streaming_zip_bomb_and_huge_column_ref_blocked(tmp_path: Path) -> None:
+    # 1. Sparse column OOM vector: single cell r="ZZZZZ1" (>12M columns if materialized)
+    oom_xlsx = tmp_path / "oom_col.xlsx"
+    sheet_oom = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<sheetData><row r="1"><c r="ZZZZZ1" t="inlineStr"><is><t>boom</t></is></c></row>'
+        "</sheetData></worksheet>"
+    )
+    with zipfile.ZipFile(oom_xlsx, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_oom)
+    with pytest.raises(ValueError, match="column safety limit"):
+        tabular_ks2_to_xml(oom_xlsx)
+
+    # 2. Real deflated zip-bomb (>25 MiB uncompressed payload in tiny ~30 KiB archive)
+    bomb_xlsx = tmp_path / "zip_bomb.xlsx"
+    bomb_payload = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        + (b" " * (26 * 1024 * 1024))
+        + b"<sheetData/></worksheet>"
+    )
+    with zipfile.ZipFile(bomb_xlsx, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", bomb_payload)
+    assert bomb_xlsx.stat().st_size < 200_000  # Compressed file is tiny (<200 KB)
+    with pytest.raises(ValueError, match="zip-bomb limit"):
+        tabular_ks2_to_xml(bomb_xlsx)
+
+
+def test_n04_xlsx_uncached_formula_and_missing_total_or_qty_rejected(tmp_path: Path) -> None:
+    # 1. Uncached Excel formula (<f> without <v>) must raise instead of fabricating total
+    formula_xlsx = tmp_path / "uncached_formula.xlsx"
+    sheet_formula = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<sheetData>"
+        '<row r="1">'
+        '<c r="A1" t="inlineStr"><is><t>Код</t></is></c>'
+        '<c r="B1" t="inlineStr"><is><t>Кол-во</t></is></c>'
+        '<c r="C1" t="inlineStr"><is><t>Цена</t></is></c>'
+        '<c r="D1" t="inlineStr"><is><t>Сумма</t></is></c>'
+        "</row>"
+        '<row r="2">'
+        '<c r="A2" t="inlineStr"><is><t>GESN-06-01-001</t></is></c>'
+        '<c r="B2"><v>10</v></c>'
+        '<c r="C2"><v>3250</v></c>'
+        '<c r="D2"><f>B2*C2</f></c>'
+        "</row>"
+        "</sheetData></worksheet>"
+    )
+    with zipfile.ZipFile(formula_xlsx, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_formula)
+    with pytest.raises(ValueError, match="Uncached Excel formula"):
+        tabular_ks2_to_xml(formula_xlsx)
+
+    # 2. CSV missing required Сумма/total column must fail (never fabricate qty * price)
+    no_total_csv = tmp_path / "no_total.csv"
+    no_total_csv.write_text("Код;Кол-во;Цена\nGESN-06-01-001;10;3250\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="total"):
+        tabular_ks2_to_xml(no_total_csv)
+
+    # 3. CSV work row with missing qty must fail (never silently dropped)
+    missing_qty_csv = tmp_path / "missing_qty.csv"
+    missing_qty_csv.write_text(
+        "Код;Кол-во;Цена;Сумма\nGESN-06-01-001;;3250;32500\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="Incomplete KS-2 work row"):
+        tabular_ks2_to_xml(missing_qty_csv)
+
+
+def test_n05_duplicate_lineno_rejected_in_ks2() -> None:
+    gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+    dup_lineno_act = (
+        '<KS2Act actId="KS2-DUP-LINE">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="50" unitPrice="3250.00" total="162500.00"/>'
+        '<Line lineNo="1" code="GESN-06-01-019" unit="т" grade="A500C" qty="5" unitPrice="38039.22" total="190196.10"/>'
+        "</KS2Act>"
+    )
+    res = audit_construction_package(gge, [dup_lineno_act])
+    assert res.verdict == "BLOCKED_MALFORMED"
+    assert "Duplicate lineNo" in res.findings[0].detail
+
+
+def test_n06_russian_header_collisions_multisheet_xlsx_and_mixed_storno(tmp_path: Path) -> None:
+    # 1. Russian headers that previously collided ("Наименование работ и материалов" vs grade, "Стоимость ед." vs total)
+    hdr_csv = tmp_path / "russian_headers.csv"
+    hdr_csv.write_text(
+        "Шифр;Наименование работ и материалов;Ед. изм.;Марка;Кол-во;Стоимость ед.;Стоимость всего\n"
+        "GESN-06-01-001;Бетонирование плит из бетона;м3;B25;100;3250,00;325000,00\n",
+        encoding="utf-8",
+    )
+    ks2_xml = tabular_ks2_to_xml(hdr_csv)
+    gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+    res = audit_construction_package(gge, [ks2_xml])
+    assert res.verdict == "VERIFIED"
+    assert res.total_claimed_rub == Decimal("325000.00")
+
+    # 2. Multi-sheet workbook: sheet1 is a КС-3 cover page, sheet2 holds the actual КС-2 table
+    multi_xlsx = tmp_path / "ks3_plus_ks2.xlsx"
+    sheet1_cover = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Справка КС-3 Сводная</t></is></c></row>'
+        "</sheetData></worksheet>"
+    )
+    sheet2_ks2 = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<sheetData>"
+        '<row r="1">'
+        '<c r="A1" t="inlineStr"><is><t>Шифр</t></is></c>'
+        '<c r="B1" t="inlineStr"><is><t>Ед. изм.</t></is></c>'
+        '<c r="C1" t="inlineStr"><is><t>Марка</t></is></c>'
+        '<c r="D1" t="inlineStr"><is><t>Кол-во</t></is></c>'
+        '<c r="E1" t="inlineStr"><is><t>Цена</t></is></c>'
+        '<c r="F1" t="inlineStr"><is><t>Сумма</t></is></c>'
+        "</row>"
+        '<row r="2">'
+        '<c r="A2" t="inlineStr"><is><t>GESN-06-01-001</t></is></c>'
+        '<c r="B2" t="inlineStr"><is><t>м3</t></is></c>'
+        '<c r="C2" t="inlineStr"><is><t>B25</t></is></c>'
+        '<c r="D2"><v>50</v></c>'
+        '<c r="E2"><v>3250</v></c>'
+        '<c r="F2"><v>162500</v></c>'
+        "</row>"
+        "</sheetData></worksheet>"
+    )
+    with zipfile.ZipFile(multi_xlsx, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", sheet1_cover)
+        zf.writestr("xl/worksheets/sheet2.xml", sheet2_ks2)
+    ks2_from_sheet2 = tabular_ks2_to_xml(multi_xlsx)
+    assert audit_construction_package(gge, [ks2_from_sheet2]).verdict == "VERIFIED"
+
+    # 3. Mixing positive and negative (STORNO) rows in one tabular act must fail
+    mixed_csv = tmp_path / "mixed_storno.csv"
+    mixed_csv.write_text(
+        "Код;Ед. изм.;Марка;Кол-во;Цена;Сумма\n"
+        "GESN-06-01-001;м3;B25;-50;3250;-162500\n"
+        "GESN-06-01-001;м3;B25;100;3250;325000\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="mixes STORNO"):
+        tabular_ks2_to_xml(mixed_csv)
+
+
+def test_n07_cli_signing_key_file_removes_cli_secret_and_strict_bool_mandat(tmp_path: Path) -> None:
+    # 1. Old insecure --signing-key CLI flag is removed
+    with pytest.raises(SystemExit) as exc:
+        cli_main(
+            [
+                "audit",
+                "--gge",
+                str(ROOT / "examples" / "grand_smeta_export.xml"),
+                "--ks2",
+                str(ROOT / "examples" / "ks2_from_1c.csv"),
+                "--signing-key",
+                "leaked-in-ps",
+            ]
+        )
+    assert exc.value.code != 0
+
+    # 2. --signing-key-file signs cleanly
+    key_file = tmp_path / "hmac.key"
+    key_file.write_text("file-secret-key\n", encoding="utf-8")
+    out_1c = tmp_path / "signed_1c.json"
+    rc = cli_main(
+        [
+            "audit",
+            "--gge",
+            str(ROOT / "examples" / "grand_smeta_export.xml"),
+            "--ks2",
+            str(ROOT / "examples" / "ks2_from_1c.csv"),
+            "--format",
+            "1c-json",
+            "--signing-key-file",
+            str(key_file),
+            "--out",
+            str(out_1c),
+        ]
+    )
+    assert rc == 0
+    proto = json.loads(out_1c.read_text(encoding="utf-8"))
+    assert verify_1c_protocol(proto, signing_key=b"file-secret-key", require_hmac=True) == (
+        True,
+        "OK",
+    )
+
+    # 3. String "false" in cli mandat JSON must fail strictly (never bool("false") == True)
+    bad_mandat = tmp_path / "bad_mandat.json"
+    bad_mandat.write_text(
+        json.dumps(
+            {
+                "document_id": "DOC-STR-BOOL",
+                "inn": VALID_INN,
+                "amount_rub": "100000",
+                "ukep_valid": "false",
+            }
+        ),
+        encoding="utf-8",
+    )
+    rc_mandat = cli_main(["mandat", "--package", str(bad_mandat)])
+    assert rc_mandat == 1
+
+
+def test_n08_onec_bridge_empty_key_require_hmac_and_replay_window() -> None:
+    kernel = ProveroKernel()
+    gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+    clean_act = (
+        '<KS2Act actId="KS2-REPLAY-CHECK">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="100" unitPrice="3250.00" total="325000.00"/>'
+        "</KS2Act>"
+    )
+    report = kernel.run_construction_audit(
+        WDLContract(
+            contract_id="urn:provero:wdl:replay-check",
+            intent="Verify KS-2 anti-replay bridge",
+            executor_id="contractor-portal",
+            verifier_id="provero-kernel",
+            min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
+            autonomy_level="A3",
+            hard_ruin_limit_rub=Decimal("5000000.00"),
+        ),
+        gge,
+        [clean_act],
+    )
+
+    # Empty key rejected
+    with pytest.raises(ValueError, match="non-empty"):
+        to_1c_protocol(report, signing_key=b"")
+
+    # require_hmac=True rejects unsigned protocol
+    unsigned = to_1c_protocol(report)
+    ok_req, _ = verify_1c_protocol(unsigned, signing_key=b"k", require_hmac=True)
+    assert ok_req is False
+
+    # Signed protocol contains UUID4 nonce & UTC timestamp and passes freshness window
+    signed = to_1c_protocol(report, signing_key=b"secret-key", require_hmac=True)
+    assert len(signed["ИдентификаторПротокола"]) >= 32
+    assert verify_1c_protocol(
+        signed, signing_key=b"secret-key", require_hmac=True, max_age_seconds=300
+    ) == (True, "OK")
+
+    # Tampered stale timestamp fails freshness check (even if checksum is recomputed)
+    stale = dict(signed)
+    stale["ДатаФормированияUTC"] = "2020-01-01T00:00:00+00:00"
+    ok_stale, msg_stale = verify_1c_protocol(stale, max_age_seconds=60)
+    assert ok_stale is False
+    assert "freshness" in msg_stale
+
+
+def test_n09_unit_normalizer_kompl_distinct_from_pcs_and_latin_m() -> None:
+    assert conversion_factor("компл", "шт") is None
+    assert conversion_factor("комплект", "шт.") is None
+    assert conversion_factor("компл.", "комплект") == Decimal("1")
+    assert conversion_factor("m", "м") == Decimal("1")
+    assert conversion_factor("km", "м") == Decimal("1000")
+
+
+def test_n10_kernel_enforces_hard_ruin_without_iban_or_supplement() -> None:
+    kernel = ProveroKernel()
+    # Clean Moscow estimate & act totaling 1,625,000 RUB under a 1,000,000 RUB Hard Ruin contract
+    est = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+    act = (
+        '<KS2Act actId="KS2-BIG-1625K">'
+        '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="500" unitPrice="3250.00" total="1625000.00"/>'
+        "</KS2Act>"
+    )
+    contract = WDLContract(
+        contract_id="urn:provero:wdl:ruin-1m",
+        intent="Verify Hard Ruin limit without IBAN",
+        executor_id="contractor-portal",
+        verifier_id="provero-kernel",
+        min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
+        autonomy_level="A3",
+        hard_ruin_limit_rub=Decimal("1000000.00"),
+    )
+    report = kernel.run_construction_audit(
+        contract,
+        est,
+        [act],
+        proposed_payment_iban=None,
+        untrusted_supplement_text=None,
+    )
+    assert report["audit"]["verdict"] == "VERIFIED"
+    assert report["final_verdict"] == "ESCALATED_HITL"
+    assert report["security_guard_invoked"] is True
+    assert report["policy"]["requires_hitl"] is True
+
+
+def test_n11_invalid_price_index_vat_rate_and_section_ks6a_isolation() -> None:
+    # 1. PriceIndex <= 0 rejected with explicit error
+    bad_idx_est = (
+        '<LocalEstimate objectId="BAD-IDX" priceIndex="0">'
+        '<Item code="A-1" name="Work" unit="м3" qty="10" unitPrice="100.00"/>'
+        "</LocalEstimate>"
+    )
+    act = '<KS2Act actId="A1"><Line lineNo="1" code="A-1" unit="м3" qty="1" unitPrice="100.00" total="100.00"/></KS2Act>'
+    res_idx = audit_construction_package(bad_idx_est, [act])
+    assert res_idx.verdict == "BLOCKED_MALFORMED"
+    assert "strictly positive" in res_idx.findings[0].detail
+
+    # 2. VatRate > 100 rejected with explicit error
+    bad_vat_est = (
+        '<LocalEstimate objectId="BAD-VAT" vatRate="150">'
+        '<Item code="A-1" name="Work" unit="м3" qty="10" unitPrice="100.00"/>'
+        "</LocalEstimate>"
+    )
+    res_vat = audit_construction_package(bad_vat_est, [act])
+    assert res_vat.verdict == "BLOCKED_MALFORMED"
+    assert "VatRate must be in [0, 100]" in res_vat.findings[0].detail
+
+    # 3. Section-scoped KS-6a isolation on Grand-Smeta duplicate code across Chapter 1 and Chapter 2
+    gs_xml = (ROOT / "examples" / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    # Chapter 1 is 100% exhausted (6.00 of 100 м3), while Chapter 2 has 0 billed -> billing Chapter 2 succeeds!
+    ch2_act = (
+        '<KS2Act actId="CH2-CLEAN">'
+        '<Line lineNo="1" section="2" code="ГЭСН 06-01-001-01" unit="м3" grade="B25" qty="200" unitPrice="3250.00" total="650000.00"/>'
+        "</KS2Act>"
+    )
+    res_iso = audit_construction_package(
+        gs_xml,
+        [ch2_act],
+        prior_ks6a_cumulative={"1::ГЭСН 06-01-001-01": Decimal("6.00")},
+    )
+    assert res_iso.verdict == "VERIFIED"
+
+
+def test_f10_confirmed_overpayment_separated_from_material_risk_reserve() -> None:
+    gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+    ks2 = (ROOT / "examples" / "ks2_07_overpayment.xml").read_text(encoding="utf-8")
+    ks6a = {
+        k: Decimal(str(v))
+        for k, v in json.loads(
+            (ROOT / "examples" / "ks6a_prior.json").read_text(encoding="utf-8")
+        ).items()
+    }
+    res = audit_construction_package(gge, [ks2], prior_ks6a_cumulative=ks6a)
+    assert res.verdict == "BLOCKED_OVERPAYMENT"
+    assert res.confirmed_overpayment_rub == Decimal("1365000.00")
+    assert res.estimated_material_risk_rub == Decimal("485000.06")
+    assert res.total_overpayment_rub == Decimal("1850000.06")
+    d = res.to_dict()
+    assert d["confirmed_overpayment_rub"] == "1365000.00"
+    assert d["estimated_material_risk_rub"] == "485000.06"
+
 
 
 

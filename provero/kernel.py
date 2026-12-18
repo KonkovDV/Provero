@@ -86,6 +86,7 @@ class ProveroKernel:
         proposed_payment_iban: TaintedValue | None = None,
         payment_amount_rub: Decimal | None = None,
         actor_role: str = "settlement_worker",
+        known_prior_act_ids: set[str] | None = None,
     ) -> dict[str, Any]:
         """Run full Double-Entry construction verification with contract-enforced CaMeL guard."""
         contract.validate()
@@ -96,14 +97,18 @@ class ProveroKernel:
             gge_xml=gge_xml,
             ks2_acts_xml=ks2_acts_xml,
             prior_ks6a_cumulative=prior_ks6a_cumulative,
+            known_prior_act_ids=known_prior_act_ids,
         )
 
-        # 2. CaMeL payment/document authorization gate
+        # 2. CaMeL payment/document authorization gate + mandatory Hard Ruin Boundary check (N-10)
         effective_amount = (
             audit.total_claimed_rub if payment_amount_rub is None else payment_amount_rub
         )
+        exceeds_hard_ruin = (
+            effective_amount.is_finite() and effective_amount > active_guard.hard_ruin_limit_rub
+        )
         policy_decision: PolicyDecision | None = None
-        if proposed_payment_iban is not None or untrusted_supplement_text:
+        if proposed_payment_iban is not None or untrusted_supplement_text or exceeds_hard_ruin:
             args: dict[str, TaintedValue] = {}
             if proposed_payment_iban is not None:
                 args["iban"] = proposed_payment_iban

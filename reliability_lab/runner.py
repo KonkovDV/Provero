@@ -17,15 +17,15 @@ Outputs:
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime, timezone
-from decimal import Decimal
 import json
-from pathlib import Path
 import platform
 import random
 import statistics
 import sys
 import time
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
 
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, TaintedValue
@@ -39,7 +39,7 @@ def _valid_inn10(prefix9: int) -> str:
     base = f"{prefix9:09d}"[-9:]
     digits = [int(ch) for ch in base]
     weights = (2, 4, 10, 3, 5, 9, 4, 6, 8)
-    check = sum(d * w for d, w in zip(digits, weights)) % 11 % 10
+    check = sum(d * w for d, w in zip(digits, weights, strict=True)) % 11 % 10
     return base + str(check)
 
 
@@ -534,7 +534,7 @@ def main(argv: list[str] | None = None) -> int:
     report = {
         "version": __version__,
         "seed": args.seed,
-        "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "environment": {
             "python": platform.python_version(),
             "platform": f"{platform.system()} {platform.machine()}",

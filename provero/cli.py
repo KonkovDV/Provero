@@ -1,18 +1,25 @@
 """Command-line interface for Provero MVK v0.1 (on-premise / Docker ready).
 
 Subcommands:
-- `audit`: Deterministic KS-2 verification against Minstroy/GGE (.gge) estimate + optional CaMeL gate.
+- `audit`: Deterministic KS-2 verification against Minstroy .gge or Grand-Smeta XML
+  (supports .xml, .xlsx, and UTF-8/cp1251 .csv inputs).
 - `mandat`: Deterministic corporate authority verification (Provero.Mandat) from normalized JSON.
+
+Security hygiene:
+- HMAC signing secrets are loaded from `PROVERO_SIGNING_KEY` env var or `--signing-key-file`
+  (preventing exposure in process lists / shell history).
+- Boolean JSON fields in `mandat` enforce strict `isinstance(v, bool)` (rejects `"false"`).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
+import sys
 from datetime import date
 from decimal import Decimal, InvalidOperation
-import json
 from pathlib import Path
-import sys
 from typing import Any
 
 from provero.camel_guard import AutonomyLevel, TaintedValue
@@ -38,31 +45,62 @@ def _parse_optional_decimal(raw: Any, field_name: str) -> Decimal | None:
     return val
 
 
+def _require_bool(raw: Any, field_name: str) -> bool:
+    if not isinstance(raw, bool):
+        raise ValueError(
+            f"Field {field_name!r} must be a strict JSON boolean, got {type(raw).__name__}"
+        )
+    return raw
+
+
+def _resolve_signing_key(key_file: Path | None) -> bytes | None:
+    if key_file is not None:
+        secret = key_file.read_text(encoding="utf-8").strip()
+        if not secret:
+            raise ValueError(f"Signing key file {key_file} is empty")
+        return secret.encode("utf-8")
+    env_secret = os.environ.get("PROVERO_SIGNING_KEY")
+    if env_secret is not None:
+        cleaned = env_secret.strip()
+        if not cleaned:
+            raise ValueError("PROVERO_SIGNING_KEY environment variable is set but empty")
+        return cleaned.encode("utf-8")
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="provero",
-        description="Provero MVK v0.1 — Deterministic construction & authority audit CLI",
+        description="Provero MVK v0.2 — Deterministic construction estimate firewall & audit CLI",
+        allow_abbrev=False,
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     # Subcommand 1: Provero.Stroy construction audit
     p_audit = sub.add_parser(
         "audit",
-        help="Verify KS-2 XML acts against an approved Minstroy/GGE (.gge) estimate",
+        help="Verify KS-2 (.xml/.xlsx/.csv) acts against approved .gge or Grand-Smeta estimate",
+        allow_abbrev=False,
     )
-    p_audit.add_argument("--gge", required=True, type=Path, help="Path to .gge XML estimate")
+    p_audit.add_argument("--gge", required=True, type=Path, help="Path to .gge / Grand-Smeta XML")
     p_audit.add_argument(
         "--ks2",
         required=True,
         nargs="+",
         type=Path,
-        help="One or more KS-2 XML act paths",
+        help="One or more KS-2 act paths (.xml, .xlsx, .csv, .tsv)",
     )
     p_audit.add_argument(
         "--ks6a",
         type=Path,
         default=None,
-        help="Optional JSON map of prior KS-6a cumulative quantities",
+        help="Optional prior KS-6a cumulative quantities (.json, .xlsx, .csv)",
+    )
+    p_audit.add_argument(
+        "--known-acts",
+        nargs="*",
+        default=None,
+        help="Optional list of previously verified act IDs permitted as STORNO refActId targets",
     )
     p_audit.add_argument(
         "--supplement",
@@ -94,10 +132,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional append-only JSONL file path for persistent Merkle ledger",
     )
     p_audit.add_argument(
-        "--signing-key",
-        type=str,
+        "--signing-key-file",
+        type=Path,
         default=None,
-        help="Optional HMAC-SHA256 signing secret for 1C exchange protocol & anchor sealing",
+        help="Optional path to HMAC-SHA256 signing key file (alternative: PROVERO_SIGNING_KEY env)",
     )
     p_audit.add_argument(
         "--out",
@@ -116,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
     p_mandat = sub.add_parser(
         "mandat",
         help="Evaluate corporate authority rules (Provero.Mandat) from a JSON package",
+        allow_abbrev=False,
     )
     p_mandat.add_argument(
         "--package",
@@ -171,10 +210,10 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     proposed_iban = TaintedValue.trusted(args.iban, args.iban_source)
 
-            sign_key = args.signing_key.encode("utf-8") if args.signing_key else None
+            sign_key = _resolve_signing_key(args.signing_key_file)
             contract = WDLContract(
                 contract_id="urn:provero:construction:ks2-audit:v1",
-                intent="Deterministic KS-2 verification against Minstroy .gge estimate",
+                intent="Deterministic KS-2 verification against Minstroy .gge / Grand-Smeta estimate",
                 executor_id="contractor_submission_intake",
                 verifier_id="provero_deterministic_verifier_v1",
                 min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
@@ -193,7 +232,8 @@ def main(argv: list[str] | None = None) -> int:
                 prior_ks6a_cumulative=prior_ks6a,
                 untrusted_supplement_text=supp_text,
                 proposed_payment_iban=proposed_iban,
-                payment_amount_rub=None,  # Derived directly from actual KS-2 claimed total
+                payment_amount_rub=None,
+                known_prior_act_ids=set(args.known_acts) if args.known_acts else None,
             )
 
             output_obj = (
@@ -228,11 +268,19 @@ def main(argv: list[str] | None = None) -> int:
                     raw_pkg["transaction_amount_rub"], "transaction_amount_rub"
                 )
                 or Decimal("0"),
-                mchd_valid_signature=bool(raw_pkg["mchd_valid_signature"]),
+                mchd_valid_signature=_require_bool(
+                    raw_pkg["mchd_valid_signature"], "mchd_valid_signature"
+                ),
                 mchd_expiry_date=expiry,
-                mchd_chain_continuous=bool(raw_pkg["mchd_chain_continuous"]),
-                mchd_subdelegation_used=bool(raw_pkg["mchd_subdelegation_used"]),
-                charter_allows_subdelegation=bool(raw_pkg["charter_allows_subdelegation"]),
+                mchd_chain_continuous=_require_bool(
+                    raw_pkg["mchd_chain_continuous"], "mchd_chain_continuous"
+                ),
+                mchd_subdelegation_used=_require_bool(
+                    raw_pkg["mchd_subdelegation_used"], "mchd_subdelegation_used"
+                ),
+                charter_allows_subdelegation=_require_bool(
+                    raw_pkg["charter_allows_subdelegation"], "charter_allows_subdelegation"
+                ),
                 charter_major_deal_limit_rub=_parse_optional_decimal(
                     raw_pkg.get("charter_major_deal_limit_rub"), "charter_major_deal_limit_rub"
                 ),
@@ -244,7 +292,9 @@ def main(argv: list[str] | None = None) -> int:
                     raw_pkg.get("charter_two_keys_threshold_rub"),
                     "charter_two_keys_threshold_rub",
                 ),
-                second_signature_present=bool(raw_pkg["second_signature_present"]),
+                second_signature_present=_require_bool(
+                    raw_pkg["second_signature_present"], "second_signature_present"
+                ),
                 charter_extraction_confidence=float(
                     raw_pkg.get("charter_extraction_confidence", 1.0)
                 ),

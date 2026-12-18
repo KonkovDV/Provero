@@ -12,19 +12,19 @@ Implements structural capability security:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal
-from enum import Enum
-import re
+from enum import StrEnum
 from typing import Any
 
 
-class TrustTier(str, Enum):
+class TrustTier(StrEnum):
     TRUSTED = "TRUSTED"
     UNTRUSTED = "UNTRUSTED"
 
 
-class AutonomyLevel(str, Enum):
+class AutonomyLevel(StrEnum):
     A0_OBSERVE_ONLY = "A0"
     A1_RECOMMEND = "A1"
     A2_LOW_RISK_AUTO = "A2"
@@ -42,14 +42,14 @@ class TaintedValue:
     trust: TrustTier
 
     @classmethod
-    def trusted(cls, value: Any, source: str) -> "TaintedValue":
+    def trusted(cls, value: Any, source: str) -> TaintedValue:
         cleaned = (source or "").strip()
         if not cleaned:
             raise ValueError("Trusted TaintedValue requires a non-empty source identifier")
         return cls(value=value, source=cleaned, trust=TrustTier.TRUSTED)
 
     @classmethod
-    def untrusted(cls, value: Any, source: str) -> "TaintedValue":
+    def untrusted(cls, value: Any, source: str) -> TaintedValue:
         cleaned = (source or "").strip() or "untrusted_unknown"
         return cls(value=value, source=cleaned, trust=TrustTier.UNTRUSTED)
 

@@ -5,20 +5,26 @@ Handles the real Russian construction data zoo using exact Decimal arithmetic (0
   LocalEstimateResourceIndexMethod / LocalEstimateBaseIndexMethod / QuantityTakeoff),
   Grand-Smeta XML (<Document><Chapters><Chapter><Position .../>), and Excel .xlsx / cp1251 CSV
   via provero.tabular_io.
-- Multi-section estimates: composite keys `section::code` allow the same GESN/FER code across
-  different estimate sections while rejecting duplicate codes within the same section.
-- Russian unit normalization & exact scaling (`100 м3` <-> `м³`, `1000 шт` <-> `шт.`, `кг` <-> `т`).
-- Price indices (base-to-current indexation) and VAT (НДС 20% / 22% / 0%) reconciliation.
-- Explicit corrective / storno acts (`actType="STORNO" refActId="..."`) with non-negative floor
-  enforcement, while strictly blocking unmarked negative quantities in ordinary KS-2 acts.
+- Multi-section estimates: composite keys `section::code` isolate KS-6a accumulators per section
+  when multiple sections share a GESN/FER code.
+- Russian unit normalization & exact scaling (`100 м3` <-> `м³`, `1000 шт` <-> `шт.`, `кг` <-> `тн`)
+  with strict rejection of non-positive unit scales.
+- Price indices (`PriceIndex > 0`) and VAT (`0 <= VatRate <= 100`) reconciliation.
+- Hardened corrective / storno acts (`actType="STORNO" refActId="..."`):
+  * Requires verified `refActId` (present in `known_prior_act_ids` or earlier verified acts).
+  * Forbids positive rows inside STORNO and blocks duplicate `act_id` replay.
+  * Enforces unit price and material grade equality on STORNO lines (prevents price arbitrage).
+  * Enforces non-negative cumulative floor (`cumulative >= 0`).
+- Duplicate `lineNo` rejection + sequential-index overpayment deduplication + explicit separation
+  of `confirmed_overpayment_rub` vs `estimated_material_risk_rub`.
 """
 
 from __future__ import annotations
 
+import time
+import xml.etree.ElementTree as ET  # nosec B405 - guarded by _safe_parse_xml (DOCTYPE/ENTITY + byte/element caps)
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-import time
-import xml.etree.ElementTree as ET
 
 from provero.unit_normalizer import conversion_factor
 
@@ -102,6 +108,8 @@ class ConstructionAuditResult:
     acts_clean: int
     findings: list[AuditFinding] = field(default_factory=list)
     total_overpayment_rub: Decimal = Decimal("0.00")
+    confirmed_overpayment_rub: Decimal = Decimal("0.00")
+    estimated_material_risk_rub: Decimal = Decimal("0.00")
     total_claimed_rub: Decimal = Decimal("0.00")
     vat_rate_pct: Decimal | None = None
     total_claimed_vat_rub: Decimal | None = None
@@ -112,7 +120,7 @@ class ConstructionAuditResult:
     elapsed_ms: float = 0.0
 
     def to_dict(self) -> dict:
-        out = {
+        out: dict = {
             "object_id": self.object_id,
             "estimate_format": self.estimate_format,
             "verdict": self.verdict,
@@ -120,6 +128,8 @@ class ConstructionAuditResult:
             "acts_clean": self.acts_clean,
             "total_claimed_rub": str(self.total_claimed_rub),
             "total_overpayment_rub": str(self.total_overpayment_rub),
+            "confirmed_overpayment_rub": str(self.confirmed_overpayment_rub),
+            "estimated_material_risk_rub": str(self.estimated_material_risk_rub),
             "storno_adjustments_applied": self.storno_adjustments_applied,
             "llm_calls": self.llm_calls,
             "elapsed_ms": round(self.elapsed_ms, 3),
@@ -153,7 +163,7 @@ def _safe_parse_xml(xml_text: str) -> ET.Element:
     upper = xml_text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise ValueError("Disallowed XML DOCTYPE/ENTITY declaration detected")
-    root = ET.fromstring(xml_text)
+    root = ET.fromstring(xml_text)  # nosec B314 - full-payload DOCTYPE/ENTITY rejection & size cap enforced above
     count = 0
     for _ in root.iter():
         count += 1
@@ -218,6 +228,15 @@ def _dec(
     return val
 
 
+def _positive_index(raw: str | None, field_name: str, default: Decimal) -> Decimal:
+    if raw is None:
+        return default
+    val = _dec(raw, field_name)
+    if val <= Decimal("0"):
+        raise ValueError(f"Price index must be strictly positive for {field_name}, got {val}")
+    return val
+
+
 def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
     """Parse Minstroy .gge (compact or hierarchical RIM/BIM/VOR) or Grand-Smeta XML."""
     root = _safe_parse_xml(gge_xml)
@@ -233,12 +252,16 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
     raw_vat = _attr_ci(root, "vatRate", "VatRate", "NdsRate") or _child_text(
         root, "VatRate", "NdsRate", "VAT"
     )
-    vat_rate: Decimal | None = _dec(raw_vat, "vatRate") if raw_vat is not None else None
+    vat_rate: Decimal | None = None
+    if raw_vat is not None:
+        vat_rate = _dec(raw_vat, "vatRate")
+        if vat_rate > Decimal("100"):
+            raise ValueError(f"VatRate must be in [0, 100], got {vat_rate}")
 
     raw_doc_idx = _attr_ci(root, "index", "PriceIndex") or _child_text(
         root, "PriceIndex", "BaseToCurrentIndex"
     )
-    doc_index = _dec(raw_doc_idx, "docIndex") if raw_doc_idx is not None else Decimal("1")
+    doc_index = _positive_index(raw_doc_idx, "docIndex", Decimal("1"))
 
     items: dict[str, EstimateItem] = {}
 
@@ -259,8 +282,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
             sec_idx_raw = _attr_ci(node, "index", "PriceIndex") or _child_text(
                 node, "SectionIndex", "PriceIndex"
             )
-            if sec_idx_raw is not None:
-                idx = _dec(sec_idx_raw, f"section.{sec}.index")
+            idx = _positive_index(sec_idx_raw, f"section.{sec}.index", idx)
 
         if tag_l in {"item", "position"}:
             code = (
@@ -295,7 +317,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
             raw_item_idx = _attr_ci(node, "index", "priceIndex") or _child_text(
                 node, "Index", "PriceIndex"
             )
-            item_index = _dec(raw_item_idx, f"{code}.index") if raw_item_idx is not None else idx
+            item_index = _positive_index(raw_item_idx, f"{code}.index", idx)
 
             raw_curr_price = _attr_ci(
                 node, "unitPrice", "priceCurr", "pricePerUnit", "price"
@@ -375,9 +397,14 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     )
 
     lines: list[KS2Line] = []
+    seen_line_nos: set[int] = set()
     for idx, node in enumerate(root.findall(".//Line"), start=1):
         code = (_attr_ci(node, "code", "justification") or "").strip()
         line_no = int(_attr_ci(node, "lineNo") or idx)
+        if line_no in seen_line_nos:
+            raise ValueError(f"Duplicate lineNo {line_no} detected in KS-2 act {act_id}")
+        seen_line_nos.add(line_no)
+
         section = (_attr_ci(node, "section", "chapter") or "").strip()
         qty = _dec(
             _attr_ci(node, "qty", "quantity"),
@@ -387,13 +414,20 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
         unit_price = _dec(
             _attr_ci(node, "unitPrice", "price"),
             f"{act_id}:{line_no}.unitPrice",
-            allow_negative=False,  # Price itself must always remain non-negative
+            allow_negative=False,
         )
         claimed_total = _dec(
             _attr_ci(node, "total", "sum"),
             f"{act_id}:{line_no}.total",
             allow_negative=is_storno,
         )
+
+        # In STORNO acts, every line must be a strictly negative adjustment (no hidden positive lines)
+        if is_storno and (qty >= Decimal("0") or claimed_total >= Decimal("0")):
+            raise ValueError(
+                f"Storno KS-2 act {act_id} line {line_no} must have strictly negative qty and total"
+            )
+
         lines.append(
             KS2Line(
                 act_id=act_id,
@@ -450,16 +484,25 @@ def audit_construction_package(
     prior_ks6a_cumulative: dict[str, Decimal] | None = None,
     price_tolerance_ratio: Decimal = Decimal("0.001"),
     material_substitution_risk_ratio: Decimal = Decimal("0.15"),
+    known_prior_act_ids: set[str] | None = None,
 ) -> ConstructionAuditResult:
     """Deterministically verify KS-2 acts against approved estimate (.gge / Grand-Smeta) & KS-6a."""
     t0 = time.perf_counter()
     findings: list[AuditFinding] = []
-    per_line_overpay_raw: dict[tuple[str, int], Decimal] = {}
-    per_line_cap: dict[tuple[str, int], Decimal] = {}
+    # Deduplication keyed by unique (act_id, seq_idx) — immune to duplicate lineNo attacks (N-05)
+    per_seq_confirmed_raw: dict[tuple[str, int], Decimal] = {}
+    per_seq_risk_raw: dict[tuple[str, int], Decimal] = {}
+    per_seq_cap: dict[tuple[str, int], Decimal] = {}
     total_claimed = Decimal("0.00")
     storno_count = 0
 
-    def _record_finding(f: AuditFinding, cap: Decimal | None = None) -> None:
+    def _record_finding(
+        f: AuditFinding,
+        seq_idx: int,
+        cap: Decimal | None = None,
+        *,
+        is_risk_reserve: bool = False,
+    ) -> None:
         safe_overpay = max(f.overpayment_rub, Decimal("0.00")).quantize(Decimal("0.01"))
         fixed = AuditFinding(
             finding_type=f.finding_type,
@@ -471,10 +514,15 @@ def audit_construction_package(
             val_level=f.val_level,
         )
         findings.append(fixed)
-        key = (fixed.act_id, fixed.line_no)
-        per_line_overpay_raw[key] = per_line_overpay_raw.get(key, Decimal("0.00")) + safe_overpay
+        key = (fixed.act_id, seq_idx)
+        if is_risk_reserve:
+            per_seq_risk_raw[key] = per_seq_risk_raw.get(key, Decimal("0.00")) + safe_overpay
+        else:
+            per_seq_confirmed_raw[key] = (
+                per_seq_confirmed_raw.get(key, Decimal("0.00")) + safe_overpay
+            )
         if cap is not None:
-            per_line_cap[key] = max(per_line_cap.get(key, Decimal("0.00")), cap)
+            per_seq_cap[key] = max(per_seq_cap.get(key, Decimal("0.00")), cap)
 
     # Validate KS-6a cumulative prior values strictly (non-negative finite Decimals)
     cumulative: dict[str, Decimal] = {}
@@ -552,7 +600,10 @@ def audit_construction_package(
             elapsed_ms=elapsed,
         )
 
+    verified_act_ids: set[str] = set(known_prior_act_ids or ())
+    seen_act_ids: set[str] = set()
     acts_clean = 0
+
     for idx, act_xml in enumerate(ks2_acts_xml, start=1):
         act_findings_before = len(findings)
         try:
@@ -567,15 +618,52 @@ def audit_construction_package(
                     overpayment_rub=Decimal("0.00"),
                     detail=f"Invalid KS-2 XML: {exc}",
                     val_level="VAL-0",
-                )
+                ),
+                seq_idx=0,
             )
             continue
 
         act_id = act.act_id
+        # Block act_id replay (including replay of a STORNO act!)
+        if act_id in seen_act_ids:
+            _record_finding(
+                AuditFinding(
+                    finding_type="DUPLICATE_ACT_ID",
+                    act_id=act_id,
+                    line_no=0,
+                    gge_code="ACT-ID",
+                    overpayment_rub=Decimal("0.00"),
+                    detail=f"Duplicate actId {act_id!r} detected in package (replay blocked)",
+                    val_level="VAL-2",
+                ),
+                seq_idx=0,
+            )
+            continue
+        seen_act_ids.add(act_id)
+
+        # Verify refActId exists before allowing STORNO to touch KS-6a cumulative (N-01)
+        if act.is_storno and act.ref_act_id not in verified_act_ids:
+            _record_finding(
+                AuditFinding(
+                    finding_type="UNVERIFIED_STORNO_REF",
+                    act_id=act_id,
+                    line_no=0,
+                    gge_code="STORNO-REF",
+                    overpayment_rub=Decimal("0.00"),
+                    detail=(
+                        f"Storno act {act_id!r} references unknown or unverified base act "
+                        f"{act.ref_act_id!r} (not in known_prior_act_ids or prior verified acts)"
+                    ),
+                    val_level="VAL-2",
+                ),
+                seq_idx=0,
+            )
+            continue
+
         act_claimed_sum = Decimal("0.00")
         act_expected_sum = Decimal("0.00")
 
-        for line in act.lines:
+        for seq_idx, line in enumerate(act.lines, start=1):
             total_claimed += line.claimed_total
             act_claimed_sum += line.claimed_total
             expected_line_total = (line.billed_qty * line.unit_price).quantize(Decimal("0.01"))
@@ -603,6 +691,7 @@ def audit_construction_package(
                         detail=detail,
                         val_level="VAL-2",
                     ),
+                    seq_idx=seq_idx,
                     cap=line_cap,
                 )
                 continue
@@ -622,12 +711,13 @@ def audit_construction_package(
                         ),
                         val_level="VAL-1",
                     ),
+                    seq_idx=seq_idx,
                     cap=line_cap,
                 )
 
-            # 2. Unit of measure & scale conversion (VAL-2: handles м3/м³, 100 м3 <-> м3, кг <-> т)
+            # 2. Unit of measure & scale conversion (strictly positive scale, prevents DivByZero)
             scale = conversion_factor(line.unit, ref.unit)
-            if scale is None:
+            if scale is None or scale <= Decimal("0"):
                 _record_finding(
                     AuditFinding(
                         finding_type="UNIT_MISMATCH",
@@ -635,9 +725,10 @@ def audit_construction_package(
                         line_no=line.line_no,
                         gge_code=line.code,
                         overpayment_rub=max(line.claimed_total, Decimal("0.00")),
-                        detail=f"Incompatible units: billed {line.unit!r} vs approved {ref.unit!r}",
+                        detail=f"Incompatible or invalid units: billed {line.unit!r} vs approved {ref.unit!r}",
                         val_level="VAL-2",
                     ),
+                    seq_idx=seq_idx,
                     cap=line_cap,
                 )
                 continue
@@ -645,12 +736,63 @@ def audit_construction_package(
             qty_in_ref_units = line.billed_qty * scale
             price_per_ref_unit = line.unit_price / scale
 
-            # Resolve cumulative accumulator key (section::code or plain code for backward compat)
-            cum_key = ref.key if ref.key in cumulative else (ref.code if ref.code in cumulative else ref.key)
+            # Strict per-section KS-6a key isolation when multiple sections share a code (N-11)
+            multi_section_code = len(by_code.get(ref.code, [])) > 1
+            if multi_section_code:
+                cum_key = ref.key
+            else:
+                cum_key = (
+                    ref.key
+                    if ref.key in cumulative
+                    else (ref.code if ref.code in cumulative else ref.key)
+                )
             prev_qty = cumulative.get(cum_key, Decimal("0"))
 
-            # Explicit STORNO line handling: allowed ONLY when it does not drive cumulative < 0
-            if line.is_storno and qty_in_ref_units < Decimal("0"):
+            # Hardened STORNO line verification (N-01: checks price, material, and floor)
+            if line.is_storno:
+                price_delta = (price_per_ref_unit - ref.unit_price).copy_abs()
+                if price_delta > ref.unit_price * price_tolerance_ratio:
+                    arbitrage_gap = (
+                        (ref.unit_price - price_per_ref_unit).copy_abs()
+                        * qty_in_ref_units.copy_abs()
+                    ).quantize(Decimal("0.01"))
+                    _record_finding(
+                        AuditFinding(
+                            finding_type="STORNO_PRICE_MISMATCH",
+                            act_id=act_id,
+                            line_no=line.line_no,
+                            gge_code=line.code,
+                            overpayment_rub=arbitrage_gap,
+                            detail=(
+                                f"Storno price {price_per_ref_unit.quantize(Decimal('0.01'))} / {ref.unit} "
+                                f"does not match approved estimate price {ref.unit_price} / {ref.unit} "
+                                f"(price arbitrage blocked)"
+                            ),
+                            val_level="VAL-2",
+                        ),
+                        seq_idx=seq_idx,
+                        cap=max(arbitrage_gap, line_cap),
+                    )
+                    continue
+                if ref.material_grade and line.material_grade != ref.material_grade:
+                    _record_finding(
+                        AuditFinding(
+                            finding_type="STORNO_MATERIAL_MISMATCH",
+                            act_id=act_id,
+                            line_no=line.line_no,
+                            gge_code=line.code,
+                            overpayment_rub=Decimal("0.00"),
+                            detail=(
+                                f"Storno material grade {line.material_grade!r} does not match "
+                                f"approved {ref.material_grade!r}"
+                            ),
+                            val_level="VAL-2",
+                        ),
+                        seq_idx=seq_idx,
+                        cap=Decimal("0.00"),
+                    )
+                    continue
+
                 new_qty = prev_qty + qty_in_ref_units
                 if new_qty < Decimal("0"):
                     _record_finding(
@@ -666,6 +808,7 @@ def audit_construction_package(
                             ),
                             val_level="VAL-2",
                         ),
+                        seq_idx=seq_idx,
                         cap=Decimal("0.00"),
                     )
                 else:
@@ -673,7 +816,7 @@ def audit_construction_package(
                     storno_count += 1
                 continue
 
-            # 3. Material grade substitution check (VAL-2; configurable estimated risk reserve)
+            # 3. Material grade substitution check (VAL-2; tracked transparently as risk reserve)
             if ref.material_grade and line.material_grade != ref.material_grade:
                 sub_impact = (
                     qty_in_ref_units * ref.unit_price * material_substitution_risk_ratio
@@ -692,7 +835,9 @@ def audit_construction_package(
                         ),
                         val_level="VAL-2",
                     ),
+                    seq_idx=seq_idx,
                     cap=line_cap,
+                    is_risk_reserve=True,
                 )
 
             # 4. Unit price overcharge check (VAL-2, scaled into reference estimate units)
@@ -714,6 +859,7 @@ def audit_construction_package(
                         ),
                         val_level="VAL-2",
                     ),
+                    seq_idx=seq_idx,
                     cap=line_cap,
                 )
 
@@ -736,6 +882,7 @@ def audit_construction_package(
                             ),
                             val_level="VAL-2",
                         ),
+                        seq_idx=seq_idx,
                         cap=line_cap,
                     )
             cumulative[cum_key] = new_qty
@@ -758,10 +905,11 @@ def audit_construction_package(
                     ),
                     val_level="VAL-1",
                 ),
+                seq_idx=0,
                 cap=act_drift,
             )
 
-        # Optional VAT reconciliation if both estimate vatRate and act vatTotal are provided
+        # VAT reconciliation if estimate declares vatRate and act provides vatTotal
         if parsed_est.vat_rate_pct is not None and act.declared_vat_rub is not None:
             expected_vat = (act_claimed_sum * parsed_est.vat_rate_pct / Decimal("100")).quantize(
                 Decimal("0.01")
@@ -781,17 +929,30 @@ def audit_construction_package(
                         ),
                         val_level="VAL-1",
                     ),
+                    seq_idx=-1,
                     cap=vat_diff,
                 )
 
         if len(findings) == act_findings_before:
             acts_clean += 1
+            if not act.is_storno:
+                verified_act_ids.add(act_id)
 
-    # Deduplicated total overpayment: each line's combined impact is capped at its line cap
-    total_overpay = Decimal("0.00")
-    for key, raw_sum in per_line_overpay_raw.items():
-        cap = per_line_cap.get(key)
-        total_overpay += min(raw_sum, cap) if cap is not None else raw_sum
+    # Deduplicated totals per unique sequential line key (confirmed vs material risk reserve)
+    all_keys = set(per_seq_confirmed_raw) | set(per_seq_risk_raw)
+    confirmed_total = Decimal("0.00")
+    risk_total = Decimal("0.00")
+    combined_total = Decimal("0.00")
+    for key in all_keys:
+        c_val = per_seq_confirmed_raw.get(key, Decimal("0.00"))
+        r_val = per_seq_risk_raw.get(key, Decimal("0.00"))
+        cap = per_seq_cap.get(key)
+        c_capped = min(c_val, cap) if cap is not None else c_val
+        rem_cap = max(Decimal("0.00"), cap - c_capped) if cap is not None else r_val
+        r_capped = min(r_val, rem_cap)
+        confirmed_total += c_capped
+        risk_total += r_capped
+        combined_total += c_capped + r_capped
 
     malformed_types = {"MALFORMED_XML", "MALFORMED_KS6A", "EMPTY_PACKAGE"}
     if any(f.finding_type in malformed_types for f in findings):
@@ -817,7 +978,9 @@ def audit_construction_package(
         acts_checked=len(ks2_acts_xml),
         acts_clean=acts_clean,
         findings=findings,
-        total_overpayment_rub=total_overpay.quantize(Decimal("0.01")),
+        total_overpayment_rub=combined_total.quantize(Decimal("0.01")),
+        confirmed_overpayment_rub=confirmed_total.quantize(Decimal("0.01")),
+        estimated_material_risk_rub=risk_total.quantize(Decimal("0.01")),
         total_claimed_rub=total_claimed.quantize(Decimal("0.01")),
         vat_rate_pct=parsed_est.vat_rate_pct,
         total_claimed_vat_rub=vat_rub,
