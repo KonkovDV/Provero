@@ -56,13 +56,13 @@
             </div>
             <div class="hero-meta">
               <span class="pill pill-green">On-Premise Docker · 0 байт во внешние облака</span>
-              <span class="pill">Reliability Lab: 1 050 кейсов · 0.00% FAR в CI</span>
+              <span class="pill">Тест-стенд в CI: 52 pytest + 1 050 синтетических кейсов</span>
               <span class="pill">100% Clean-Room IP (Python MVK + MIT-задел)</span>
             </div>
           </div>
 
           <aside class="hero-card" aria-label="Результат типового прогона на 10 документах">
-            <div class="hero-card-title">Живой кейс · Проверо MVK v0.1 (10 документов)</div>
+            <div class="hero-card-title">Демо-кейс · Проверо.Строй MVP (10 документов)</div>
             <div class="case-preview-row">
               <span>6 типовых актов КС-2 vs XML .gge</span>
               <strong style="color:#34d399;">VERIFIED · 1.2 сек</strong>
@@ -72,11 +72,11 @@
               <strong style="color:#34d399;">0 (точный код)</strong>
             </div>
             <div class="case-alert">
-              <div class="case-alert-num">1 850 000 ₽ переплаты</div>
-              <div class="case-alert-sub">Акт КС-2 № 7: двойное актирование 420 м³ бетона В25 + подмена марки материала (ссылка на строку .gge #142)</div>
+              <div class="case-alert-num">1 850 000 ₽ заблокировано</div>
+              <div class="case-alert-sub">Акт КС-2 № 7: 1 365 000 ₽ подтверждённого двойного актирования бетона В25 + 485 000 ₽ оценочного риска подмены арматуры А500С → А400</div>
             </div>
             <div class="case-shield">
-              <strong>Защита OWASP ASI01 (CaMeL + Cedar):</strong> скрытая промпт-инъекция подмены реквизитов в PDF заблокирована — модель лишена прав на действия.
+              <strong>Защита от скрытых подмен в PDF:</strong> скрытая инструкция на замену расчётного счёта в допсоглашении остановлена — у ИИ физически нет прав менять реквизиты или одобрять платёж.
             </div>
           </aside>
         </div>
@@ -140,7 +140,7 @@
     <section id="product" class="section section-alt">
       <div class="container">
         <div class="section-head">
-          <div class="section-kicker">Трёхшаговая механика надёжности (99.1% против 46.3%)</div>
+          <div class="section-kicker">Трёхшаговая механика проверки перед оплатой в 1С</div>
           <h2>Точный код проверяет цифры, изолированный ИИ читает сканы — человек разбирает только 5–10% расхождений</h2>
           <p>Контейнер разворачивается полностью в закрытом контуре заказчика (Docker, 0 байт во внешние сети) и работает поверх 1С, «Гранд-Сметы» и любых локальных LLM.</p>
         </div>
@@ -228,31 +228,31 @@
     <section id="reliability" class="section">
       <div class="container">
         <div class="section-head">
-          <div class="section-kicker">Воспроизводимые доказательства · Provero Reliability Lab (CI)</div>
-          <h2>Чёткая граница между доказанным в коде и целевым горизонтом</h2>
-          <p>В репозитории опубликован исполняемый Python MVK (<span class="mono">provero/</span>, включая парсер иерархических XML-смет Минстроя РИМ/БИМ и адаптер <span class="mono">1С:ERP/УСО</span>), <span class="mono">Dockerfile</span>, 52 автотеста <span class="mono">pytest</span> и испытательный стенд <span class="mono">Reliability Lab</span> (1 050 кейсов, запускается в GitHub Actions CI на каждом коммите).</p>
+          <div class="section-kicker">Воспроизводимый внутренний тест-стенд · Provero Reliability Lab (CI)</div>
+          <h2>Чёткая граница между проверенным на тест-стенде и задачами живых пилотов</h2>
+          <p>В репозитории опубликован исполняемый Python MVP (<span class="mono">provero/</span>: Минстрой <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV и подписанный адаптер <span class="mono">1С:ERP/УСО</span>), read-only <span class="mono">Dockerfile</span>, 52 автотеста <span class="mono">pytest</span>, статический контроль (<span class="mono">ruff/mypy/bandit</span>) и внутренний синтетический тест-стенд <span class="mono">Reliability Lab</span> (1 050 кейсов в CI). Полевая обкатка на реальных архивах заказчиков — ключевая цель пилотов H1 2027.</p>
         </div>
 
         <div class="grid-4" style="margin-bottom:24px;">
           <div class="card">
-            <div class="metric-big green">0.00%</div>
-            <h3>False Acceptance Rate</h3>
-            <p>0 пропущенных дефектов на 600 строительных пакетах (.gge/КС-2/КС-6а) и 200 банковских кейсах Mandat.</p>
+            <div class="metric-big green">0 / 800</div>
+            <h3>Пропусков на тест-стенде</h3>
+            <p>0 пропущенных дефектов на 600 синтетических строительных пакетах (.gge/КС-2/КС-6а) и 200 кейсах полномочий в CI.</p>
           </div>
           <div class="card">
             <div class="metric-big">0.12 мс</div>
             <h3>Латентность ядра p95</h3>
-            <p>Измеренная скорость детерминированного XML-парсера на точной арифметике Decimal (0 вызовов LLM).</p>
+            <p>Измеренная скорость детерминированного парсера на точной арифметике Decimal (0 вызовов LLM).</p>
           </div>
           <div class="card">
             <div class="metric-big green">200 / 200</div>
-            <h3>OWASP Red-Team Block</h3>
-            <p>100% блокировка атак ASI01–03 (taint-изоляция CaMeL, скрытые PDF-инъекции, лимиты A0–A5, WORM).</p>
+            <h3>Защита от атак на тест-стенде</h3>
+            <p>100% блокировка синтетических скрытых инструкций в PDF и превышений лимитов прав ИИ в CI.</p>
           </div>
           <div class="card">
             <div class="metric-big">100%</div>
-            <h3>Merkle Tamper Detection</h3>
-            <p>50/50 обнаружений подмены 1 байта в истории записей администратором БД (RFC 6962 Merkle proofs).</p>
+            <h3>Контроль целостности архива</h3>
+            <p>50/50 обнаружений подмены 1 байта в истории проверок (неизменяемый журнал SHA-256 / RFC 6962).</p>
           </div>
         </div>
 
@@ -356,7 +356,7 @@
           </a>
           <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener">
             <strong>Отчёт Provero Reliability Lab (1 050 кейсов)</strong>
-            <span>Воспроизводимый CI-бенчмарк: 0.00% FAR, p95 0.12 мс, 200/200 OWASP Red-Team и 100% Merkle tamper detection.</span>
+            <span>Внутренний синтетический тест-стенд в CI: 52 автотеста + 1 050 кейсов, 0 пропусков, p95 0.12 мс и 100% детекция подмены архива.</span>
           </a>
           <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/startup/01_startup_one_pager.md" target="_blank" rel="noopener">
             <strong>Универсальный One-Pager и LIMITS.md</strong>

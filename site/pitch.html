@@ -392,13 +392,13 @@
       <div class="slide-body">
         <div class="row-hero">
           <div>
-            <span class="tag" style="background:rgba(16,185,129,0.16); color:#34d399; border-color:rgba(52,211,153,0.4);">TRL 4 · 100% On-Premise · Clean-Room IP</span>
+            <span class="tag" style="background:rgba(16,185,129,0.16); color:#34d399; border-color:rgba(52,211,153,0.4);">Проверо.Строй · Рабочий MVP · 100% On-Premise</span>
             <h1 class="title-hero">Проверо <span style="font-weight:400; color:#94a3b8; font-size:38px;">(Provero)</span></h1>
             <p style="font-size:24px; color:#e2e8f0; margin:0 0 18px; line-height:1.35;">
-              Закрытый ИИ-аудитор строительных актов КС-2 и смет ПСД
+              Сметный файрвол перед оплатой в 1С: сверка КС-2 с .gge, «Гранд-Сметой» и Excel
             </p>
             <p style="font-size:19px; color:#34d399; font-weight:700; margin:0 0 24px;">
-              Находим и доказываем необоснованные выплаты по строительным актам КС-2 до того, как деньги будут перечислены — за 48 часов без подключения к 1С.
+              Находим и доказываем необоснованные выплаты по строительным актам КС-2 до того, как деньги уйдут из 1С — за 48 часов без подключения к боевой базе.
             </p>
           </div>
 
@@ -407,15 +407,15 @@
             <div style="display:flex; flex-direction:column; gap:12px;">
               <div style="padding:12px 14px; border-radius:10px; background:rgba(255,255,255,0.07);">
                 <strong style="color:#fff;">1. Архив объекта (без доступа к 1С)</strong><br>
-                <span style="font-size:14px; color:#cbd5e1;">XML-сметы .gge + договор + акты КС-2</span>
+                <span style="font-size:14px; color:#cbd5e1;">Сметы .gge / «Гранд-Смета» + КС-2 (XML/Excel/CSV) + КС-6а</span>
               </div>
               <div style="padding:12px 14px; border-radius:10px; background:rgba(16,185,129,0.14); border:1px solid rgba(52,211,153,0.35);">
                 <strong style="color:#34d399;">2. Код (70%) + Изолированный ИИ (30%)</strong><br>
-                <span style="font-size:14px; color:#e2e8f0;">0 галлюцинаций на цифрах · 0 прав у ИИ на действия</span>
+                <span style="font-size:14px; color:#e2e8f0;">0 галлюцинаций на цифрах · 0 прав у ИИ на платежи</span>
               </div>
               <div style="padding:12px 14px; border-radius:10px; background:rgba(255,255,255,0.07);">
-                <strong style="color:#fff;">3. Доказательный отчёт за 48 часов</strong><br>
-                <span style="font-size:14px; color:#cbd5e1;">Конкретные переплаты в рублях + архив SHA-256</span>
+                <strong style="color:#fff;">3. Подписанный протокол в 1С за 48 часов</strong><br>
+                <span style="font-size:14px; color:#cbd5e1;">Флаг «ЗапретОплаты», переплаты в рублях и архив SHA-256</span>
               </div>
             </div>
           </div>
@@ -468,28 +468,28 @@
         <span class="kicker">Решение · 100% On-Premise Docker · 0 байт в облако</span>
         <span class="slide-num-pill">03 / 12</span>
       </div>
-      <h2 class="slide-title">Точный код проверяет 70% смет за 1.5 сек с нулём галлюцинаций, изолированный ИИ читает сканы без прав на действия</h2>
+      <h2 class="slide-title">Точный код проверяет 70% смет за доли секунды без галлюцинаций, изолированный ИИ читает сканы без прав на платежи</h2>
       <div class="slide-body">
         <div class="row-3">
           <div class="box box-green">
             <div class="hero-num green">70%</div>
             <h3>Шаг 1 · Детерминированный код</h3>
-            <p>Обязательные с 11.01.2025 XML-сметы Минстроя (<span class="mono">.gge</span> ВОР/ЛСР 421/пр), «Гранд-Смета», XML МЧД и ЕГРЮЛ проверяются точным кодом за <strong>&lt;1.5 сек</strong> — 0 вызовов LLM и 0 галлюцинаций.</p>
+            <p>Реальные XML-сметы Минстроя (<span class="mono">.gge</span> РИМ/БИМ 783/пр), «Гранд-Смета», Excel <span class="mono">.xlsx</span> и <span class="mono">CSV</span> из 1С, единицы (<span class="mono">100 м3 ↔ м³</span>), индексы, НДС и сторно — без вызовов LLM и галлюцинаций.</p>
           </div>
           <div class="box">
             <div class="hero-num">30%</div>
             <h3>Шаг 2 · Изолированный ИИ</h3>
-            <p>Локальная модель читает сканы договоров, допсоглашений и уставов. <strong>Права на действия и платежи физически отключены</strong> — промпт-инъекция внутри PDF блокируется архитектурно.</p>
+            <p>Локальная модель читает сканы договоров и допсоглашений. <strong>Права менять реквизиты и одобрять платежи физически отключены</strong> — скрытая манипуляция внутри PDF блокируется архитектурно.</p>
           </div>
           <div class="box box-navy">
-            <div class="hero-num light">99.1%</div>
-            <h3>Шаг 3 · Карточка и архив SHA-256</h3>
-            <p>Код сверяет выводы ИИ с первоисточником, 90–95% чистых актов закрываются автоматически, а <strong>5–10% спорных</strong> идут контролёру: <em>цитата ↔ строка сметы ↔ рубли</em>.</p>
+            <div class="hero-num light">5–10%</div>
+            <h3>Шаг 3 · Протокол в 1С и архив SHA-256</h3>
+            <p>90–95% чистых актов закрываются автоматически, контролёру идут только <strong>5–10% спорных</strong>: <em>строка сметы ↔ акт КС-2 ↔ рубли</em>, плюс подписанный протокол в 1С (<span class="mono">HMAC-SHA256</span>).</p>
           </div>
         </div>
         <div class="box" style="display:flex; justify-content:space-between; align-items:center; padding:14px 24px;">
-          <strong style="font-size:16.5px;">Проверено на 1 050 автотестах в CI: 0 пропущенных ошибок · 0.12 мс на пакет · 200/200 отражённых атак</strong>
-          <span style="font-size:17px; font-weight:800; color:var(--emerald-dark);">Расчётная модель 15 шагов: 46.3% → 99.1% · калибровка в пилотах H1 2027</span>
+          <strong style="font-size:16px;">Внутренний синтетический тест-стенд (52 автотеста + 1 050 кейсов в CI): 0 пропущенных дефектов · 0.12 мс на пакет</strong>
+          <span style="font-size:16px; font-weight:800; color:var(--emerald-dark);">Цель 12 недель: полевая калибровка на 2–3 живых пилотах</span>
         </div>
       </div>
       <div class="slide-foot">
@@ -501,10 +501,10 @@
     <!-- SLIDE 4 -->
     <section class="slide" data-slide="4">
       <div class="slide-top">
-        <span class="kicker">Продукт в действии · Проверо MVK v0.1 + «Режим жюри»</span>
+        <span class="kicker">Продукт в действии · Рабочий MVP «Проверо.Строй» + «Режим жюри»</span>
         <span class="slide-num-pill">04 / 12</span>
       </div>
-      <h2 class="slide-title">За 2 минуты «Проверо» находит переплату 1 850 000 ₽ в КС-2 и блокирует скрытую атаку в PDF</h2>
+      <h2 class="slide-title">За 2 минуты «Проверо» находит переплату 1 850 000 ₽ в КС-2 и блокирует скрытую подмену реквизитов в PDF</h2>
       <div class="slide-body">
         <div class="row-hero">
           <div style="display:flex; flex-direction:column; gap:14px;">
@@ -513,20 +513,20 @@
                 <strong>6 типовых актов КС-2 против сметы .gge</strong>
                 <span class="tag">VERIFIED · 1.2 сек · 0 LLM</span>
               </div>
-              <p style="margin-top:6px;">Автоматическое подтверждение точным кодом по обязательным XML-схемам Минстроя.</p>
+              <p style="margin-top:6px;">Автоматическое подтверждение точным кодом по XML-схемам Минстроя, «Гранд-Смете» и 1С CSV/Excel.</p>
             </div>
 
             <div class="box box-red" style="padding:16px 20px;">
               <div style="display:flex; justify-content:space-between; align-items:center;">
-                <strong style="color:var(--crimson); font-size:18px;">Акт КС-2 № 7 — переплата 1 850 000 ₽</strong>
-                <span class="tag tag-red">БЛОКИРОВКА ОПЛАТЫ</span>
+                <strong style="color:var(--crimson); font-size:18px;">Акт КС-2 № 7 — 1 850 000 ₽ заблокировано</strong>
+                <span class="tag tag-red">ЗАПРЕТ ОПЛАТЫ В 1С</span>
               </div>
-              <p style="margin-top:6px;">Двойное актирование 420 м³ бетона В25 (+1 365 000 ₽) и подмена арматуры А500С на А400 (+485 000 ₽) с прямой ссылкой на строки <span class="mono">.gge #142, #219</span>.</p>
+              <p style="margin-top:6px;"><strong>1 365 000 ₽</strong> подтверждённого двойного актирования бетона В25 (420 м³) + <strong>485 000 ₽</strong> оценочного риска подмены арматуры А500С → А400 с прямой ссылкой на строки <span class="mono">.gge #142, #219</span>.</p>
             </div>
 
             <div class="box box-navy" style="padding:16px 20px;">
-              <strong style="color:#34d399;">Блокировка промпт-инъекции в PDF (OWASP ASI01)</strong>
-              <p style="margin-top:6px;">Скрытая инструкция подмены расчётного счёта в допсоглашении заблокирована политикой Cedar; 1 спорный пункт выведен контролёру с хэшем <span class="mono">SHA-256</span>.</p>
+              <strong style="color:#34d399;">Остановлена скрытая подмена расчётного счёта в PDF</strong>
+              <p style="margin-top:6px;">Скрытая инструкция в тексте допсоглашения заблокирована изолированным контуром (у ИИ физически нет прав менять реквизиты или одобрять платёж); в 1С уходит подписанный протокол с хэшем <span class="mono">SHA-256</span>.</p>
             </div>
           </div>
 
@@ -578,10 +578,10 @@
             </ul>
           </div>
           <div class="box box-navy">
-            <span class="tag" style="background:rgba(16,185,129,0.2); color:#34d399; border-color:rgba(52,211,153,0.4);">ШАГ 2 · ГОТОВЫЙ UPSELL (TRL 4, CAC ≈ 0)</span>
+            <span class="tag" style="background:rgba(16,185,129,0.2); color:#34d399; border-color:rgba(52,211,153,0.4);">ФАЗА 2 · РАСШИРЕНИЕ В БАНКЕ (CAC В 2–3× НИЖЕ)</span>
             <h3 style="margin-top:10px;">Проверо.Мандат — +18.0 млн ₽ ARR</h3>
             <ul class="clean">
-              <li>Внутри <strong>тех же банков 214-ФЗ</strong> подключается готовый модуль на 39 правил (уставы PDF + протоколы + МЧД + ЕГРЮЛ под ЦБ 716-П).</li>
+              <li>Внутри <strong>уже пройденного контура ИБ банка 214-ФЗ</strong> подключается проверка 40-стр. уставов и лимитов сделок поверх операторов МЧД/УКЭП (ФНС, Контур, СБИС).</li>
               <li><strong>Итого с одного банка: 7.8 → 25.8 млн ₽ ARR</strong> (до 45–55 млн ₽ на 3 процессах).</li>
             </ul>
           </div>
@@ -854,7 +854,7 @@
 
           <div style="display:flex; flex-direction:column; gap:12px;">
             <div class="box box-green" style="padding:14px 18px;">
-              <strong>provero/ MVK + 1C Bridge + Reliability Lab (CI)</strong> — исполняемое Python-ядро (включая иерархию Минстроя <span class="mono">.gge</span> РИМ/БИМ и <span class="mono">onec_bridge.py</span>), <span class="mono">Dockerfile</span>, <strong>52 автотеста</strong> и <strong>1 050 кейсов в GitHub Actions</strong> (<span class="mono">0.00% FAR</span>, <span class="mono">p95 0.07–0.12 мс</span>, Merkle tamper detection 100%).
+              <strong>provero/ MVP + 1C Bridge + тест-стенд (CI)</strong> — исполняемое Python-ядро (Минстрой <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV, подписанный протокол <span class="mono">onec_bridge.py</span>), read-only <span class="mono">Dockerfile</span>, <strong>52 автотеста</strong>, <span class="mono">ruff/mypy/bandit</span> и <strong>1 050 синтетических кейсов в CI</strong> (0 пропусков, <span class="mono">p95 0.12 мс</span>).
             </div>
             <div class="box box-green" style="padding:14px 18px;">
               <strong>AeroBIM + Vesta v4.8.4 (MIT)</strong> — строительный верификатор (ISO-19650, React UI) и event-sourced серверное ядро (PostgreSQL + Outbox + шлюз агента).
@@ -945,7 +945,7 @@
           c1t: "1. Грант на интеграцию с экосистемой 1С (до 10 млн ₽)",
           c1p: "Разработка сертифицированного коннектора «Проверо ↔ 1С:ERP / 1С:УСО» для автоматической сверки КС-2 против .gge и выгрузки актов расхождений до оплаты.",
           c2t: "2. Дополнение 1С:РПД на многодокументном слое",
-          c2p: "1С:РПД закрывает ввод первички; «Проверо» добавляет детерминированный контроль связки сметы .gge, КС-6а, договора и 14 допсоглашений (0.00% FAR в CI).",
+          c2p: "1С:РПД закрывает ввод первички; «Проверо» добавляет детерминированный контроль связки сметы .gge, КС-6а, Excel/CSV и допсоглашений (52 автотеста + 1 050 синтетических кейсов в CI).",
           c3t: "3. Пилоты на 2–3 строительных клиентах 1С",
           c3p: "Быстрый вход через 48-часовой офлайн Shadow Audit без изменения боевой базы 1С заказчика с переходом на подписку 7.8 млн ₽ ARR.",
           c4t: "4. Резидентство «Сколково» и технологический суверенитет",
@@ -960,9 +960,9 @@
           c2t: "2. Контроль траншей проектного финансирования 214-ФЗ",
           c2p: "Автоматическая сверка каждого КС-2 против обязательной сметы .gge до выдачи транша — критично при снижении покрытия эскроу до 65% (ЦБ РФ).",
           c3t: "3. Встроенный upsell в банках-кредиторах (7.8 → 25.8 млн ₽)",
-          c3p: "Подключение готового модуля «Проверо.Мандат» (уставы, протоколы, МЧД) внутри тех же банков проектного финансирования при околонулевом CAC.",
+          c3p: "На Фазе 2 внутри уже пройденного контура ИБ банка подключается модуль «Проверо.Мандат» поверх операторов МЧД (уставы и лимиты крупных сделок, CAC в 2–3× ниже).",
           c4t: "4. Договорная гарантия точности (Verification SLA)",
-          c4p: "Детерминированный контур (.gge/КС-2/КС-6а) подтверждён на 1 050 тестах в CI и подкреплён финансовой ответственностью в пределах подписки.",
+          c4p: "Детерминированный контур (.gge/КС-2/КС-6а) проверен на 52 автотестах и 1 050 синтетических кейсах в CI и подкреплён финансовой ответственностью в пределах подписки.",
           foot: "Проверо (Provero) · Трек Build UP / ДОМ.РФ и девелопмент"
         },
         corp: {
@@ -982,7 +982,7 @@
           kicker: "Запрос в 11-й поток «Академии инноваторов» МИК (февраль — май 2027)",
           title: "За 12 недель выйдем на 2–4 платных аудита (1.3–2.0 млн ₽), пилот на площадке Москвы и Топ-10 Демо-дня",
           c1t: "1. Трекер МИК и первые 1.3–2.0 млн ₽ выручки",
-          c1p: "Еженедельная калибровка воронки 48-часового Shadow Audit (2–4 платные диагностики) и 1-й годовой контракт на 7.8 млн ₽ ARR.",
+          c1p: "Еженедельная работа с трекером МИК: полевая калибровка на 2–3 живых пилотах, 2–4 платные 48ч диагностики (1.3–2.0 млн ₽) и 1-й годовой контракт на 7.8 млн ₽ ARR.",
           c2t: "2. Программа пилотного тестирования МИК (>200 площадок)",
           c2p: "Бесплатный пилот на площадке стройкомплекса, программы реновации Москвы, девелопера, банка или ИЦ «Сколково» + подача на грант МИК (до 2 млн ₽) после рег. ПО и TRL 6.",
           c3t: "3. Неразмываемый стек 2027 (8–10+ млн ₽, 0% доли)",
