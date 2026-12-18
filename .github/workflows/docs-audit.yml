@@ -143,6 +143,7 @@ jobs:
               "provero/tabular_io.py",
               "examples/moscow_minstroy_rim_301.gge.xml",
               "examples/grand_smeta_export.xml",
+              "examples/grand_smeta_2026_vat22.xml",
               "examples/ks2_from_1c.csv",
               "examples/sample_shadow_audit_report.md",
               "reliability_lab/runner.py",

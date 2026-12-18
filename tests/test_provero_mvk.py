@@ -1540,6 +1540,34 @@ def test_f14_reliability_lab_zero_regex_structural_evasions_and_real_formats() -
     assert r_res["escape_rate"] == 0.0
 
 
+def test_ext03_425fz_2026_vat_22_and_transitional_20_mismatch() -> None:
+    """Federal Law 425-FZ raises Russian baseline VAT from 20% to 22% starting 2026-01-01."""
+    est_22 = (ROOT / "examples" / "grand_smeta_2026_vat22.xml").read_text(encoding="utf-8")
+
+    # 1. Clean 2026 KS-2 with correct 22% VAT (100 m3 * 3250 = 325,000; 22% VAT = 71,500)
+    ok_22_act = (
+        '<KS2Act actId="KS2-2026-OK22" vatTotal="71500.00">'
+        '<Line lineNo="1" section="1" code="ГЭСН 06-01-001-01" unit="м3" grade="B25" qty="100" unitPrice="3250.00" total="325000.00"/>'
+        "</KS2Act>"
+    )
+    res_ok = audit_construction_package(est_22, [ok_22_act])
+    assert res_ok.verdict == "VERIFIED"
+    assert res_ok.vat_rate_pct == Decimal("22")
+    assert res_ok.total_claimed_vat_rub == Decimal("71500.00")
+    assert res_ok.total_claimed_gross_rub == Decimal("396500.00")
+
+    # 2. Transitional 2025->2026 mistake: contractor mistakenly bills old 20% VAT (65,000 instead of 71,500)
+    wrong_20_act = (
+        '<KS2Act actId="KS2-2026-OLD20" vatTotal="65000.00">'
+        '<Line lineNo="1" section="1" code="ГЭСН 06-01-001-01" unit="м3" grade="B25" qty="100" unitPrice="3250.00" total="325000.00"/>'
+        "</KS2Act>"
+    )
+    res_bad = audit_construction_package(est_22, [wrong_20_act])
+    assert res_bad.verdict == "BLOCKED_OVERPAYMENT"
+    assert any(f.finding_type == "VAT_MISMATCH" for f in res_bad.findings)
+
+
+
 
 
 

@@ -56,7 +56,7 @@
             </div>
             <div class="hero-meta">
               <span class="pill pill-green">On-Premise Docker · 0 байт во внешние облака</span>
-              <span class="pill">Тест-стенд в CI: 54 pytest + 1 050 синтетических кейсов</span>
+              <span class="pill">Тест-стенд в CI: 55 pytest + 1 050 синтетических кейсов</span>
               <span class="pill">100% Clean-Room IP (Python MVK + MIT-задел)</span>
             </div>
           </div>
@@ -83,20 +83,20 @@
 
         <div class="kpi-band">
           <div class="kpi-card">
-            <div class="kpi-value green">70% код</div>
-            <div class="kpi-label">XML-сметы .gge и реестры без галлюцинаций (<1.5 сек)</div>
+            <div class="kpi-value green">0 LLM</div>
+            <div class="kpi-label">Детерминированный движок .gge / Excel / CSV и НДС 20%/22% (425-ФЗ)</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-value">48 часов</div>
-            <div class="kpi-label">Офлайн Shadow Audit архива без доступа к 1С и АБС</div>
+            <div class="kpi-label">Офлайн Shadow Audit архива без доступа к 1С (от 200 тыс. ₽)</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-value green">ROI 4×–8×</div>
-            <div class="kpi-label">Экономия ФОТ 9.1 млн ₽ > подписки 7.8 млн ₽ + 20–50 млн ₽ кэша</div>
+            <div class="kpi-value green">3.0–7.8 млн ₽</div>
+            <div class="kpi-label">Два тарифа подписки Проверо.Строй (маржа ПО 75–80%)</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-value">7.8 → 25.8 млн ₽</div>
-            <div class="kpi-label">Утроение ARR с одного банка 214-ФЗ модулем Проверо.Мандат</div>
+            <div class="kpi-value">10–20 млрд ₽</div>
+            <div class="kpi-label">Целевой SAM РФ (~2 500 застройщиков, техзаказчиков и банков 214-ФЗ)</div>
           </div>
         </div>
       </div>
@@ -123,14 +123,14 @@
             <p>Новые выдачи за 9М 2026 — 4.7 трлн ₽, а покрытие долга эскроу упало до <strong>65% (−4.4 п.п.)</strong>: каждый лишний рубль бьёт по залогу банка.</p>
           </div>
           <div class="card">
-            <div class="metric-big green">&gt;1.4 трлн ₽</div>
-            <h3>Бюджет реновации Москвы</h3>
-            <p>Заложено на 2026–2028 гг.; ввод недвижимости в столице за 1П 2026 вырос на ~30% (&gt;6.6 млн м²). Экономия 1–3% — миллиарды рублей.</p>
+            <div class="metric-big green">1.43 трлн ₽</div>
+            <h3>Реновация Москвы и НДС 22%</h3>
+            <p>Бюджет реновации на 2026–2028 гг. плюс повышение НДС с 20% до <strong>22% с 01.01.2026 (425-ФЗ)</strong> — волна ошибок в переходных КС-2.</p>
           </div>
           <div class="card">
-            <div class="metric-big">24–60 млрд ₽</div>
-            <h3>Суверенный SAM РФ/СНГ</h3>
-            <p>Ушедшие аналоги (Trimble/Document Crunch, Trunk Tools $40M) не работают в РФ и не поддерживают КС-2, XML .gge и ЦБ 716-П.</p>
+            <div class="metric-big">10–20 млрд ₽</div>
+            <h3>Целевой SAM РФ</h3>
+            <p>На базе стройки РФ <strong>18.82 трлн ₽</strong> (Росстат, 2025). Мировые аналоги (Trimble/Document Crunch, Trunk Tools $40M) недоступны в РФ.</p>
           </div>
         </div>
       </div>
@@ -140,26 +140,26 @@
     <section id="product" class="section section-alt">
       <div class="container">
         <div class="section-head">
-          <div class="section-kicker">Трёхшаговая механика проверки перед оплатой в 1С</div>
-          <h2>Точный код проверяет цифры, изолированный ИИ читает сканы — человек разбирает только 5–10% расхождений</h2>
-          <p>Контейнер разворачивается полностью в закрытом контуре заказчика (Docker, 0 байт во внешние сети) и работает поверх 1С, «Гранд-Сметы» и любых локальных LLM.</p>
+          <div class="section-kicker">Честная граница: работающий MVP v0.1 vs этап пилотов v0.2</div>
+          <h2>Точная математика проверяет сметы и КС-2 уже сегодня — локальный OCR для сканов добавляется в v0.2</h2>
+          <p>Контейнер разворачивается полностью в закрытом контуре заказчика (<span class="mono">--read-only --network none</span> Docker, 0 сторонних runtime-пакетов) поверх 1С, «Гранд-Сметы» и любых СОД.</p>
         </div>
 
         <div class="grid-3">
           <div class="card">
             <div class="step-num green">1</div>
-            <h3>Детерминированный код (70% потока)</h3>
-            <p>Обязательные с 11.01.2025 XML-сметы Минстроя и Главгосэкспертизы (<span class="mono">.gge</span> ВОР/ЛСР 421/пр), таблицы «Гранд-Сметы», XML МЧД и ЕГРЮЛ проверяются точным кодом за &lt;1.5 сек — 0 галлюцинаций и −65% затрат на вычисления.</p>
+            <h3>Работает в v0.1 · Сметный движок</h3>
+            <p>XML-сметы Минстроя (<span class="mono">.gge</span> 783/пр — обязательный XML ВОР для госэкспертизы с 11.01.2025), «Гранд-Смета», Excel <span class="mono">.xlsx</span> и <span class="mono">CSV</span> из 1С проверяются на <span class="mono">Decimal</span> (единицы, индексы, сторно, <strong>НДС 20%/22%</strong>) без вызова LLM.</p>
           </div>
           <div class="card">
             <div class="step-num">2</div>
-            <h3>Изолированный ИИ для сканов (30%)</h3>
-            <p>Локальная on-prem модель читает сканы договоров, допсоглашений и 40-страничных уставов. Права вызова инструментов и одобрения платежей физически отключены — промпт-инъекция внутри PDF не срабатывает конструктивно.</p>
+            <h3>Работает в v0.1 · Отчёт CFO и 1С</h3>
+            <p>Ядро разделяет подтверждённую переплату и оценочный риск подмены материала, формирует отчёт CFO (Markdown/HTML), подписанный протокол для 1С (<span class="mono">HMAC-SHA256</span>) и журнал <span class="mono">RFC 6962 SHA-256</span>.</p>
           </div>
           <div class="card">
             <div class="step-num">3</div>
-            <h3>Карточка расхождений и архив SHA-256</h3>
-            <p>Программа кодом сверяет выводы ИИ с первоисточником, закрывает 90–95% чистых актов автоматически и выдаёт контролёру 5–10% спорных случаев в виде точной пары «цитата ↔ строка сметы ↔ рубли» с неизменяемым архивом.</p>
+            <h3>Этап v0.2 · Локальный OCR и .cfe</h3>
+            <p>На пилотах H1 2027 добавляются локальный OCR/VLM-контур для неструктурированных PDF-сканов (с изоляцией ИИ от платежей), штатное расширение <span class="mono">1С (.cfe)</span> и WORM (<span class="mono">S3 Object Lock</span>).</p>
           </div>
         </div>
       </div>
@@ -194,7 +194,7 @@
 
             <label class="toggle-row">
               <input id="in-bank" type="checkbox">
-              <span>Добавить модуль «Проверо.Мандат» (банк 214-ФЗ: 5 000 проверок уставов/МЧД в мес.)</span>
+              <span>Добавить опцию Фазы 2 (2028+) «Проверо.Мандат» в банке 214-ФЗ поверх операторов МЧД</span>
             </label>
 
             <p style="margin-top:14px; font-size:0.84rem; color:var(--muted);">
@@ -230,7 +230,7 @@
         <div class="section-head">
           <div class="section-kicker">Воспроизводимый внутренний тест-стенд · Provero Reliability Lab (CI)</div>
           <h2>Чёткая граница между проверенным на тест-стенде и задачами живых пилотов</h2>
-          <p>В репозитории опубликован исполняемый Python MVP (<span class="mono">provero/</span>: Минстрой <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV и подписанный адаптер <span class="mono">1С:ERP/УСО</span>), read-only <span class="mono">Dockerfile</span>, 54 автотеста <span class="mono">pytest</span>, статический контроль (<span class="mono">ruff/mypy/bandit</span>) и внутренний синтетический тест-стенд <span class="mono">Reliability Lab</span> (1 050 кейсов в CI). Полевая обкатка на реальных архивах заказчиков — ключевая цель пилотов H1 2027.</p>
+          <p>В репозитории опубликован исполняемый Python MVP (<span class="mono">provero/</span>: Минстрой <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV, НДС 20%/22%, подписанный протокол для <span class="mono">1С:ERP/УСО</span> и отчёты CFO), pinned read-only <span class="mono">Dockerfile</span>, 55 автотестов <span class="mono">pytest</span>, статический контроль (<span class="mono">ruff/mypy/bandit</span>) и внутренний синтетический тест-стенд <span class="mono">Reliability Lab</span> (1 050 кейсов в CI). Полевая обкатка на реальных архивах заказчиков — ключевая цель пилотов H1 2027.</p>
         </div>
 
         <div class="grid-4" style="margin-bottom:24px;">
@@ -268,7 +268,7 @@
             <tbody>
               <tr class="row-highlight">
                 <td><strong>1. Реализовано и проверяется в CI</strong></td>
-                <td>Python MVP (<span class="mono">provero/</span>), Минстрой <span class="mono">.gge</span> (РИМ/БИМ), Гранд-Смета, Excel/CSV, подписанный адаптер 1С (<span class="mono">onec_bridge.py</span>), отчёты CFO (<span class="mono">report_generator.py</span>), структурная защита <span class="mono">CaMeL</span>, <span class="mono">RFC 6962 Merkle Ledger</span>, pinned read-only <span class="mono">Dockerfile</span>, 54 теста <span class="mono">pytest</span>, <span class="mono">ruff/mypy/bandit</span> и 1 050 кейсов тест-стенда</td>
+                <td>Python MVP (<span class="mono">provero/</span>), Минстрой <span class="mono">.gge</span> (РИМ/БИМ), Гранд-Смета, Excel/CSV, НДС 20%/22%, подписанный JSON-протокол 1С (<span class="mono">onec_bridge.py</span>), отчёты CFO (<span class="mono">report_generator.py</span>), структурная защита <span class="mono">CaMeL</span>, <span class="mono">RFC 6962 Merkle Ledger</span>, pinned read-only <span class="mono">Dockerfile</span>, 55 тестов <span class="mono">pytest</span>, <span class="mono">ruff/mypy/bandit</span> и 1 050 кейсов тест-стенда</td>
                 <td><a href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener" class="mono" style="color:var(--emerald-dark); font-weight:700;">BENCHMARK_REPORT.md →</a></td>
               </tr>
               <tr>
@@ -293,7 +293,7 @@
         <div class="section-head">
           <div class="section-kicker">Подтверждённый инженерный задел TRL 4 (100% Clean-Room IP)</div>
           <h2>Открытые MIT-модули основателя Дмитрия Конькова (<span class="mono">github.com/KonkovDV</span>)</h2>
-          <p>29 публичных репозиториев с CI, CodeQL и OpenSSF Scorecard (28 базовых инженерных проектов + Provero) — коммерческое ядро «Проверо» опирается на действующий проверенный код без копилефт-зависимостей.</p>
+          <p>Открытый код на GitHub с культурой CI, автотестов и статического анализа безопасности — коммерческое ядро «Проверо.Строй» строится на чистом Clean-Room коде без копилефт-зависимостей.</p>
         </div>
 
         <div class="grid-4">
@@ -356,7 +356,7 @@
           </a>
           <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener">
             <strong>Отчёт Provero Reliability Lab (1 050 кейсов)</strong>
-            <span>Внутренний синтетический тест-стенд в CI: 54 автотеста + 1 050 кейсов (вкл. 50/50 обходов без regex), 0 пропусков и 100% детекция подмены архива.</span>
+            <span>Внутренний синтетический тест-стенд в CI: 55 автотестов + 1 050 кейсов (вкл. 50/50 обходов без regex), 0 пропусков и 100% детекция подмены архива.</span>
           </a>
           <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/startup/01_startup_one_pager.md" target="_blank" rel="noopener">
             <strong>Универсальный One-Pager и LIMITS.md</strong>
@@ -367,8 +367,8 @@
             <span>Дорожная карта корпоративных пилотов (МТС, 1С/Сколково, Build UP/ДОМ.РФ, МИК, ФСИ, ФРИИ, Sber500).</span>
           </a>
           <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/docs/09_vc_investment_memo.md" target="_blank" rel="noopener">
-            <strong>Инвестиционный меморандум и VC Data Room</strong>
-            <span>Модель 2027–2031 (до 2.87 млрд ₽ ARR), защитный ров 7 Powers, юнит-экономика и аудит активов `docs/01–18`.</span>
+            <strong>Инвестиционный меморандум и Data Room</strong>
+            <span>Реалистичный план 2027–2028 (15–25 → 70–110 млн ₽ ARR), SAM 10–20 млрд ₽, юнит-экономика и аудит активов `docs/01–18`.</span>
           </a>
         </div>
       </div>
