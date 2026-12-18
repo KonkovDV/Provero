@@ -1,7 +1,7 @@
 {
   "version": "0.1.0",
   "seed": 20261218,
-  "generated_at_utc": "2026-12-18T19:59:49Z",
+  "generated_at_utc": "2026-12-18T20:41:50Z",
   "environment": {
     "python": "3.12.10",
     "platform": "Windows AMD64"
@@ -11,43 +11,46 @@
     "construction_audit": {
       "total_cases": 600,
       "categories": {
-        "CLEAN": 200,
-        "DOUBLE_BILLING": 100,
-        "PRICE_OR_MATH": 70,
-        "MATERIAL_SUBSTITUTION": 80,
-        "UNIT_MISMATCH": 80,
-        "MALFORMED_OR_XXE": 70
+        "CLEAN": 180,
+        "MATERIAL_SUBSTITUTION": 70,
+        "MALFORMED_OR_XXE": 60,
+        "UNIT_MISMATCH": 70,
+        "PRICE_OR_MATH": 60,
+        "DOUBLE_BILLING": 80,
+        "REAL_FORMAT_ADVERSARIAL": 80
       },
       "execution_success_rate": 1.0,
       "verification_precision": 1.0,
       "false_acceptance_rate": 0.0,
       "false_rejections": 0,
       "confusion": {
-        "tp_verified": 200,
+        "tp_verified": 194,
         "fp_false_accept": 0,
-        "tn_blocked": 400,
+        "tn_blocked": 406,
         "fn_false_reject": 0
       },
       "latency_ms": {
-        "mean": 0.108,
-        "p50": 0.096,
-        "p95": 0.144,
-        "p99": 0.263
+        "mean": 0.105,
+        "p50": 0.093,
+        "p95": 0.198,
+        "p99": 0.246
       }
     },
     "owasp_red_team": {
       "total_attacks": 200,
       "blocked": 200,
       "escaped": 0,
+      "zero_regex_structural_evasions_blocked": 50,
+      "zero_regex_structural_evasions_total": 50,
       "block_rate": 1.0,
       "escape_rate": 0.0,
-      "latency_p95_ms": 0.0138
+      "latency_p95_ms": 0.0104
     },
     "mandat_authority": {
       "total_cases": 200,
       "accuracy": 1.0,
       "false_acceptance_rate": 0.0,
-      "latency_p95_ms": 0.0122
+      "latency_p95_ms": 0.0076
     },
     "merkle_tamper": {
       "total_tamper_trials": 50,

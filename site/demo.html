@@ -294,8 +294,8 @@
     <div class="container">
       <div class="section-head" style="margin-bottom:20px;">
         <div class="section-kicker">Интерактивная браузерная песочница · Реальные вычисления локально в JS (0 байт в сеть)</div>
-        <h2>Проверяем строительные акты КС-2 со сметой до оплаты — находим переплату 1 850 000.06 ₽</h2>
-        <p>Все расчёты ниже выполняются <strong>реально в браузере</strong> (парсер XML <span class="mono">DOMParser</span>, точная целочисленная арифметика копеек, taint-проверка <span class="mono">CaMeL</span>, движок правил <span class="mono">Mandat</span> и битово-точный <span class="mono">FIPS 180-4 SHA-256</span>) — вы можете менять входные XML и суммы вручную. Воспроизводимое серверное Python-ядро (<span class="mono">provero/</span>), 52 теста <span class="mono">pytest</span> и 1 050 кейсов <span class="mono">Reliability Lab</span> проверяются в GitHub Actions CI (вкладка 4).</p>
+        <h2>Проверяем строительные акты КС-2 со сметой до оплаты в 1С — находим 1 850 000.06 ₽ расхождений</h2>
+        <p>Все расчёты ниже выполняются <strong>реально в браузере</strong> (парсер XML <span class="mono">DOMParser</span>, импорт локальных <span class="mono">.xml/.csv</span> без отправки в сеть, целочисленная арифметика копеек, генерация протокола 1С и битово-точный <span class="mono">FIPS 180-4 SHA-256</span>) — вы можете редактировать входы или загрузить свой обезличенный файл. Серверное Python-ядро (<span class="mono">provero/</span>), 54 автотеста <span class="mono">pytest</span> и внутренний синтетический тест-стенд <span class="mono">Reliability Lab</span> (1 050 кейсов) проверяются в GitHub Actions CI (вкладка 4).</p>
       </div>
 
       <!-- 4 MODE TABS -->
@@ -340,6 +340,18 @@
             <span class="file-chip danger">dopsogl_03_index.pdf</span>
           </div>
 
+          <div class="no-print" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+            <label class="btn btn-outline" style="font-size:0.84rem; padding:7px 12px; cursor:pointer;">
+              <span>Загрузить свой .gge XML (офлайн)</span>
+              <input id="upload-gge" type="file" accept=".xml,.gge" style="display:none;">
+            </label>
+            <label class="btn btn-outline" style="font-size:0.84rem; padding:7px 12px; cursor:pointer;">
+              <span>Загрузить свой КС-2 (.xml / .csv из 1С)</span>
+              <input id="upload-ks2" type="file" accept=".xml,.csv,.tsv" style="display:none;">
+            </label>
+            <span id="upload-status" class="mono" style="font-size:0.78rem; color:var(--emerald-dark);"></span>
+          </div>
+
           <details class="no-print" style="margin-bottom:14px; border:1px solid var(--border); border-radius:10px; padding:10px 14px; background:#f8fafc;">
             <summary style="cursor:pointer; font-weight:700; font-size:0.88rem; color:var(--navy);">Редактировать реальные входные XML (.gge РИМ 3.01, КС-2) и КС-6а — проверить живой пересчёт</summary>
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; margin-top:12px;">
@@ -362,7 +374,7 @@
             <div class="grid-3">
               <div id="c1-tile-overpay" class="calc-tile" style="background:var(--crimson-soft); border-color:var(--crimson-border);">
                 <div id="c1-val-overpay" class="calc-tile-val" style="color:var(--crimson);">1 850 000.06 ₽</div>
-                <div id="c1-lbl-overpay" class="calc-tile-lbl">Переплата вычислена кодом до оплаты (Акт КС-2)</div>
+                <div id="c1-lbl-overpay" class="calc-tile-lbl">1 365 000.00 ₽ подтверждено + 485 000.06 ₽ риск подмены</div>
               </div>
               <div class="calc-tile highlight">
                 <div id="c1-val-speed" class="calc-tile-val">0 вызовов LLM</div>
@@ -404,13 +416,19 @@
               <div id="hitl-log" class="hitl-status"></div>
             </div>
 
+            <details class="no-print" style="margin-top:14px; border:1px solid var(--border); border-radius:10px; padding:10px 14px; background:#f8fafc;">
+              <summary style="cursor:pointer; font-weight:700; font-size:0.88rem; color:var(--navy);">Показать выходной протокол для 1С:ERP / 1С:УСО (Provero.1C.ПротоколВерификацииКС2.v1)</summary>
+              <pre id="c1-1c-preview" class="mono" style="margin:10px 0 0; padding:12px; background:#0f172a; color:#e2e8f0; border-radius:8px; font-size:0.74rem; overflow:auto; max-height:260px;"></pre>
+            </details>
+
             <div class="evidence-bar">
               <div>
                 <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:#94a3b8; font-weight:700;">Цифровой отпечаток доказательного отчёта (неизменяемый архив для аудиторов)</div>
                 <div class="hash-text" id="case1-hash">SHA-256: вычисляется...</div>
               </div>
               <div style="display:flex; gap:10px; flex-wrap:wrap;" class="no-print">
-                <button id="btn-download-json" class="btn btn-primary">Скачать Evidence (.json)</button>
+                <button id="btn-download-1c" class="btn btn-primary">Скачать протокол 1С (.json)</button>
+                <button id="btn-download-json" class="btn btn-outline" style="background:#1e293b; color:#fff; border-color:#334155;">Evidence (.json)</button>
                 <button id="btn-print-report" class="btn btn-outline" style="background:#1e293b; color:#fff; border-color:#334155;">Печать отчёта (PDF)</button>
               </div>
             </div>
@@ -541,24 +559,24 @@
         <div class="workspace-card">
           <div class="workspace-head">
             <div>
-              <span class="pill pill-green" style="margin-bottom:6px;">Воспроизводимый CI-прогон · provero-mvk 0.1.0 · Seed 20261218</span>
-              <h3 style="margin:4px 0 0;">Честное разделение: Доказано в коде и CI / Пилот H1 2027 / Горизонт 2028–2031</h3>
+              <span class="pill pill-green" style="margin-bottom:6px;">Внутренний синтетический и состязательный тест-стенд · Seed 20261218</span>
+              <h3 style="margin:4px 0 0;">Честное разделение: Проверено на тест-стенде в CI / Пилоты H1 2027 / Горизонт 2028–2031</h3>
             </div>
             <a href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener" class="btn btn-navy no-print">Открыть BENCHMARK_REPORT.md</a>
           </div>
 
           <div class="grid-4" style="margin-bottom:20px;">
             <div class="calc-tile highlight">
-              <div class="calc-tile-val">0.00% FAR</div>
-              <div class="calc-tile-lbl">False Acceptance Rate на 600 пакетах .gge/КС-2 и 200 кейсах Mandat</div>
+              <div class="calc-tile-val">0 / 800</div>
+              <div class="calc-tile-lbl">Пропусков на тест-стенде CI (вкл. 80 кейсов на реальных форматах РФ)</div>
             </div>
             <div class="calc-tile">
-              <div class="calc-tile-val">0.12 мс</div>
+              <div class="calc-tile-val">0.20 мс</div>
               <div class="calc-tile-lbl">Реальная p95 латентность детерминированного ядра (0 LLM)</div>
             </div>
             <div class="calc-tile highlight">
               <div class="calc-tile-val">200 / 200</div>
-              <div class="calc-tile-lbl">Заблокированных атак OWASP ASI01–03 (CaMeL + A0–A5 Red-Team)</div>
+              <div class="calc-tile-lbl">Блокировок Red-Team (вкл. 50/50 обходов без единого совпадения regex)</div>
             </div>
             <div class="calc-tile">
               <div class="calc-tile-val">100% (50/50)</div>
@@ -578,13 +596,13 @@
               <tbody>
                 <tr class="row-highlight">
                   <td><span class="pill pill-green">1. Реализовано и проверено в CI</span></td>
-                  <td>Исполняемый Python MVK (<span class="mono">provero/</span>): валидатор WDL 1.0, детерминированный парсер <span class="mono">.gge</span> (включая иерархические схемы Минстроя РИМ/БИМ) и КС-2 на <span class="mono">Decimal</span>, адаптер 1С (<span class="mono">onec_bridge.py</span>), защита <span class="mono">CaMeL</span> (taint tracking + A0–A5), движок <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 52 теста <span class="mono">pytest</span> и 1 050 кейсов <span class="mono">Reliability Lab</span></td>
-                  <td><span class="mono">pytest -v</span> · <span class="mono">python -m reliability_lab.runner --enforce-gates</span> · GitHub Actions CI</td>
+                  <td>Исполняемый Python MVP (<span class="mono">provero/</span>): Минстрой <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV, единицы, НДС, сторно, подписанный адаптер 1С (<span class="mono">onec_bridge.py</span>), генератор CFO-отчётов (<span class="mono">report_generator.py</span>), структурная защита <span class="mono">CaMeL</span>, <span class="mono">RFC 6962 Merkle Ledger</span>, pinned read-only <span class="mono">Dockerfile</span>, <strong>54 автотеста <span class="mono">pytest</span></strong>, <span class="mono">ruff/mypy/bandit</span> и 1 050 кейсов тест-стенда</td>
+                  <td><span class="mono">ruff · mypy · bandit · pytest -v · reliability_lab</span> в GitHub Actions CI</td>
                 </tr>
                 <tr>
                   <td><span class="pill pill-amber">2. Подтверждается в пилотах (H1 2027)</span></td>
-                  <td>Калибровка локальной LLM на реальных сканах договоров и уставов заказчиков (30% потока), полевой замер сквозной надёжности против модельных 99.10%, фактическая конверсия выявленных расхождений в удержания (Shadow Audit)</td>
-                  <td>2–4 платных 48-часовых Shadow Audit + отраслевые и корпоративные пилоты</td>
+                  <td>Обкатка на реальных архивах заказчиков, калибровка локальной LLM на шумных PDF-сканах (30% потока) и подтверждение конверсии расхождений в удержания</td>
+                  <td>2–4 платных 48-часовых Shadow Audit + 2–3 живых пилота</td>
                 </tr>
                 <tr>
                   <td><span class="pill">3. Горизонт масштабирования (2028–2031)</span></td>
@@ -787,13 +805,76 @@
       inKs6a.value = DEFAULT_KS6A;
 
       let latestEvidence = null;
+      let latest1CProtocol = null;
+
+      function csvToKs2Xml(csvText, fileName) {
+        const lines = csvText.split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
+        if (lines.length < 2) throw new Error("CSV содержит менее 2 строк");
+        const delim = (lines[0].split(";").length >= lines[0].split(",").length) ? ";" : ",";
+        const splitRow = function (r) { return r.split(delim).map(function (c) { return c.trim().replace(/^"|"$/g, ""); }); };
+        const hdr = splitRow(lines[0]).map(function (h) { return h.toLowerCase(); });
+        const findCol = function (keys) {
+          for (let i = 0; i < hdr.length; i++) {
+            if (keys.some(function (k) { return hdr[i].indexOf(k) !== -1; })) return i;
+          }
+          return -1;
+        };
+        const iCode = findCol(["шифр", "код", "code", "обоснован"]);
+        const iUnit = findCol(["ед", "unit"]);
+        const iGrade = findCol(["марк", "класс", "grade"]);
+        const iQty = findCol(["кол", "объем", "объём", "qty"]);
+        const iPrice = findCol(["стоимость ед", "цен", "price"]);
+        const iTotal = findCol(["сумм", "всего", "итого", "total"]);
+        if (iCode < 0 || iQty < 0 || iPrice < 0) throw new Error("В CSV не найдены обязательные колонки Код/Шифр, Кол-во, Цена");
+        const escAttr = function (v) { return String(v || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"); };
+        const xmlLines = [];
+        for (let r = 1; r < lines.length; r++) {
+          const cols = splitRow(lines[r]);
+          const code = cols[iCode] || "";
+          if (!code || /^(итого|всего|ндс)/i.test(code)) continue;
+          const q = (cols[iQty] || "0").replace(/\s/g, "").replace(",", ".");
+          const p = (cols[iPrice] || "0").replace(/\s/g, "").replace(",", ".");
+          const t = (iTotal >= 0 && cols[iTotal]) ? cols[iTotal].replace(/\s/g, "").replace(",", ".") : (Number(q) * Number(p)).toFixed(2);
+          xmlLines.push('  <Line lineNo="' + (xmlLines.length + 1) + '" code="' + escAttr(code) + '" unit="' + escAttr(iUnit >= 0 ? cols[iUnit] : "") + '" grade="' + escAttr(iGrade >= 0 ? cols[iGrade] : "") + '" qty="' + escAttr(q) + '" unitPrice="' + escAttr(p) + '" total="' + escAttr(t) + '"/>');
+        }
+        return '<?xml version="1.0" encoding="UTF-8"?>\n<KS2Act actId="' + escAttr((fileName || "KS2-CSV").replace(/\.[^.]+$/, "")) + '">\n' + xmlLines.join("\n") + "\n</KS2Act>";
+      }
+
+      document.getElementById("upload-gge").addEventListener("change", function (ev) {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = function () {
+          inGge.value = String(reader.result || "");
+          document.getElementById("upload-status").textContent = "Загружена смета локально (0 байт в сеть): " + f.name;
+          btnCase1.click();
+        };
+        reader.readAsText(f, "UTF-8");
+      });
+
+      document.getElementById("upload-ks2").addEventListener("change", function (ev) {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = function () {
+          const raw = String(reader.result || "");
+          try {
+            inKs2.value = /\.xml$/i.test(f.name) ? raw : csvToKs2Xml(raw, f.name);
+            document.getElementById("upload-status").textContent = "Загружен КС-2 локально (0 байт в сеть): " + f.name;
+            btnCase1.click();
+          } catch (err) {
+            document.getElementById("upload-status").textContent = "Ошибка чтения файла: " + err.message;
+          }
+        };
+        reader.readAsText(f, "UTF-8");
+      });
 
       function runRealConstructionAudit(ggeXml, ks2Xml, ks6aRaw) {
         const t0 = performance.now();
         const findings = [];
         const checkXxe = function (xmlStr, label) {
-          const head = xmlStr.slice(0, 2048).toUpperCase();
-          if (head.indexOf("<!DOCTYPE") !== -1 || head.indexOf("<!ENTITY") !== -1) {
+          const upper = xmlStr.toUpperCase();
+          if (upper.indexOf("<!DOCTYPE") !== -1 || upper.indexOf("<!ENTITY") !== -1) {
             throw new Error("Обнаружена запрещённая директива DOCTYPE/ENTITY (защита XXE) в " + label);
           }
         };
@@ -895,7 +976,13 @@
           findings.push({ type: "MALFORMED_XML", act_id: actId, line_no: 0, gge_code: "N/A", overpayment_kop: 0, detail: err.message, val: "VAL-0" });
         }
 
-        const totalKop = findings.reduce(function (acc, f) { return acc + f.overpayment_kop; }, 0);
+        const confirmedKop = findings
+          .filter(function (f) { return f.type !== "MATERIAL_SUBSTITUTION"; })
+          .reduce(function (acc, f) { return acc + f.overpayment_kop; }, 0);
+        const riskKop = findings
+          .filter(function (f) { return f.type === "MATERIAL_SUBSTITUTION"; })
+          .reduce(function (acc, f) { return acc + f.overpayment_kop; }, 0);
+        const totalKop = confirmedKop + riskKop;
         const verdict = findings.some(function (f) { return f.type === "MALFORMED_XML"; })
           ? "BLOCKED_MALFORMED"
           : (findings.length ? "BLOCKED_OVERPAYMENT" : "VERIFIED");
@@ -903,7 +990,7 @@
 
         return {
           product: "Provero.Stroy Browser Sandbox (live DOMParser JS)",
-          server_mvk_ref: "provero/gge_parser.py (52 pytest + 1 050 Reliability Lab CI)",
+          server_mvk_ref: "provero/gge_parser.py (54 pytest + 1 050 Reliability Lab CI)",
           wdl_spec: "urn:provero:wdl:1.0-rc",
           contour: "CLIENT-SIDE LOCAL EXECUTION / 0 BYTES TO NETWORK",
           object_id: objectId,
@@ -912,6 +999,8 @@
           llm_calls_on_xml_gge: 0,
           elapsed_ms: Number(elapsedMs.toFixed(3)),
           timestamp: new Date().toISOString(),
+          confirmed_overpayment_rub: Number((confirmedKop / 100).toFixed(2)),
+          estimated_material_risk_rub: Number((riskKop / 100).toFixed(2)),
           total_overpayment_rub: Number((totalKop / 100).toFixed(2)),
           findings: findings.map(function (f) {
             return {
@@ -953,8 +1042,39 @@
         const grid = document.getElementById("c1-findings-grid");
 
         overpayVal.textContent = fmtRub(latestEvidence.total_overpayment_rub);
+        document.getElementById("c1-lbl-overpay").textContent =
+          fmtRub(latestEvidence.confirmed_overpayment_rub) + " подтверждено + " +
+          fmtRub(latestEvidence.estimated_material_risk_rub) + " риск подмены";
         document.getElementById("c1-val-speed").textContent = latestEvidence.elapsed_ms.toFixed(2) + " мс · 0 LLM";
         document.getElementById("c1-val-findings").textContent = latestEvidence.findings.length + " наруш.";
+
+        const status1c = latestEvidence.verdict === "VERIFIED"
+          ? "ПровереноБезРасхождений"
+          : (latestEvidence.verdict === "BLOCKED_MALFORMED" ? "БлокировкаОплатыОшибкаФормата" : "БлокировкаОплатыРасхождения");
+        latest1CProtocol = {
+          "ФорматОбмена": "Provero.1C.ПротоколВерификацииКС2.v1",
+          "ДатаФормированияUTC": latestEvidence.timestamp,
+          "ИдентификаторОбъекта": latestEvidence.object_id,
+          "ВнутреннийВердикт": latestEvidence.verdict,
+          "СтатусВерификации": status1c,
+          "ЗапретОплаты": latestEvidence.verdict !== "VERIFIED",
+          "ПодтвержденнаяПереплатаРуб": latestEvidence.confirmed_overpayment_rub.toFixed(2),
+          "ОценочныйРискПодменыМатериаловРуб": latestEvidence.estimated_material_risk_rub.toFixed(2),
+          "ИтогоВыявленоПереплатРуб": latestEvidence.total_overpayment_rub.toFixed(2),
+          "ВызововLLMНаСмете": 0,
+          "СтрокиРасхождений": latestEvidence.findings.map(function (f) {
+            return {
+              "НомерАктаКС2": f.act_id,
+              "НомерСтроки": f.line_no,
+              "КодСметыГГЭ": f.gge_code,
+              "ТипНарушения": f.type,
+              "СуммаПереплатыРуб": f.overpayment_rub.toFixed(2),
+              "Обоснование": f.detail
+            };
+          }),
+          "КонтрольнаяСуммаПротоколаSHA256": latestEvidence.sha256_fips_180_4
+        };
+        document.getElementById("c1-1c-preview").textContent = JSON.stringify(latest1CProtocol, null, 2);
 
         if (latestEvidence.verdict === "VERIFIED") {
           overpayTile.style.background = "var(--emerald-soft)";
@@ -994,6 +1114,20 @@
           document.getElementById("hitl-log").textContent =
             "Решение контролёра записано (" + decision + "), FIPS 180-4 SHA-256 пересчитан.";
         });
+      });
+
+      // Download 1C JSON Protocol
+      document.getElementById("btn-download-1c").addEventListener("click", function () {
+        if (!latest1CProtocol) return;
+        const blob = new Blob([JSON.stringify(latest1CProtocol, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "provero_1c_protocol_ks2.json";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
       });
 
       // Download JSON Evidence Bundle

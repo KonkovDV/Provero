@@ -57,7 +57,9 @@ jobs:
             --ks2 examples/ks2_07_overpayment.xml \
             --ks6a examples/ks6a_prior.json \
             --format 1c-json \
-            --out /tmp/cli_1c.json
+            --out /tmp/cli_1c.json \
+            --report-md /tmp/cli_cfo.md \
+            --report-html /tmp/cli_cfo.html
           EXIT_1C=$?
           python -m provero.cli audit \
             --gge examples/grand_smeta_export.xml \
@@ -136,11 +138,13 @@ jobs:
               "provero/mandat_engine.py",
               "provero/evidence_ledger.py",
               "provero/onec_bridge.py",
+              "provero/report_generator.py",
               "provero/unit_normalizer.py",
               "provero/tabular_io.py",
               "examples/moscow_minstroy_rim_301.gge.xml",
               "examples/grand_smeta_export.xml",
               "examples/ks2_from_1c.csv",
+              "examples/sample_shadow_audit_report.md",
               "reliability_lab/runner.py",
               "reliability_lab/reports/BENCHMARK_REPORT.md",
               "reliability_lab/reports/latest_benchmark.json",

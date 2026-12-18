@@ -1455,5 +1455,91 @@ def test_f10_confirmed_overpayment_separated_from_material_risk_reserve() -> Non
     assert d["estimated_material_risk_rub"] == "485000.06"
 
 
+def test_shadow_audit_report_generator_md_html_and_xss_escaping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    md_path = tmp_path / "cfo_report.md"
+    html_path = tmp_path / "cfo_report.html"
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", "report-test-key")
+    rc = cli_main(
+        [
+            "audit",
+            "--gge",
+            str(ROOT / "examples" / "moscow_minstroy_rim_301.gge.xml"),
+            "--ks2",
+            str(ROOT / "examples" / "ks2_07_overpayment.xml"),
+            "--ks6a",
+            str(ROOT / "examples" / "ks6a_prior.json"),
+            "--format",
+            "1c-json",
+            "--report-md",
+            str(md_path),
+            "--report-html",
+            str(html_path),
+        ]
+    )
+    assert rc == 2
+    md_text = md_path.read_text(encoding="utf-8")
+    html_text = html_path.read_text(encoding="utf-8")
+    assert "ЗАПРЕТ ОПЛАТЫ: ВЫЯВЛЕНЫ РАСХОЖДЕНИЯ" in md_text
+    assert "1 365 000.00 ₽" in md_text
+    assert "485 000.06 ₽" in md_text
+    assert "1 850 000.06 ₽" in md_text
+    assert "1.56E+3" not in md_text
+    assert "Content-Security-Policy" in html_text
+    assert "1 365 000.00 ₽" in html_text
+
+    # Verify HTML XSS escaping on untrusted objectId / actId
+    from provero.report_generator import render_shadow_audit_html
+
+    evil_report = {
+        "contract_id": "urn:provero:test",
+        "final_verdict": "BLOCKED_OVERPAYMENT",
+        "audit": {
+            "object_id": "<script>alert(1)</script>",
+            "estimate_format": "gge",
+            "acts_checked": 1,
+            "acts_clean": 0,
+            "total_claimed_rub": "100.00",
+            "confirmed_overpayment_rub": "100.00",
+            "estimated_material_risk_rub": "0.00",
+            "total_overpayment_rub": "100.00",
+            "llm_calls": 0,
+            "elapsed_ms": 0.1,
+            "findings": [
+                {
+                    "act_id": "<img src=x onerror=alert(2)>",
+                    "line_no": 1,
+                    "gge_code": "G-1",
+                    "finding_type": "DOUBLE_BILLING",
+                    "overpayment_rub": "100.00",
+                    "detail": "<b>bad</b>",
+                }
+            ],
+        },
+        "evidence": {"entry_hash": "a" * 64, "merkle_root": "b" * 64, "tree_size": 1},
+    }
+    safe_html = render_shadow_audit_html(evil_report)
+    assert "<script>" not in safe_html
+    assert "<img src=x" not in safe_html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in safe_html
+
+
+def test_f14_reliability_lab_zero_regex_structural_evasions_and_real_formats() -> None:
+    import random
+
+    from reliability_lab.runner import run_construction_suite, run_red_team_suite
+
+    rng = random.Random(20261218)
+    c_res = run_construction_suite(rng)
+    r_res = run_red_team_suite(rng)
+    assert c_res["categories"]["REAL_FORMAT_ADVERSARIAL"] == 80
+    assert c_res["false_acceptance_rate"] == 0.0
+    assert c_res["false_rejections"] == 0
+    assert r_res["zero_regex_structural_evasions_blocked"] == 50
+    assert r_res["escape_rate"] == 0.0
+
+
+
 
 

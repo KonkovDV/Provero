@@ -7,6 +7,7 @@ from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
 from provero.gge_parser import AuditFinding, ConstructionAuditResult, audit_construction_package
 from provero.kernel import ProveroKernel
 from provero.mandat_engine import AuthorityPackage, MandatResult, evaluate_mandat
+from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
 from provero.unit_normalizer import CanonicalUnit, conversion_factor, parse_unit
 from provero.wdl import VerificationLevel, WDLContract, WDLValidationError
@@ -26,6 +27,8 @@ __all__ = [
     "AuthorityPackage",
     "MandatResult",
     "evaluate_mandat",
+    "render_shadow_audit_markdown",
+    "render_shadow_audit_html",
     "CanonicalUnit",
     "parse_unit",
     "conversion_factor",

@@ -16,7 +16,8 @@
 | :--- | :--- | :--- |
 | **Витрина проекта + Калькулятор ROI** | 10-секундный обзор «Проверо», матрица зрелости и живой калькулятор окупаемости | **[konkovdv.github.io/Provero](https://konkovdv.github.io/Provero/)** *(локально: [site/index.html](site/index.html))* |
 | **Интерактивное демо (4 режима)** | Бизнес (КС-2 `.gge` 1.85 млн ₽), Защита от атак PDF, Банк (`Mandat`) и Статус зрелости / CI | **[konkovdv.github.io/Provero/demo.html](https://konkovdv.github.io/Provero/demo.html)** *(локально: [site/demo.html](site/demo.html))* |
-| **Отчёт `Provero Reliability Lab` (CI)** | Воспроизводимый прогон **1 050 кейсов** (`0.00% FAR`, `p95 = 0.06–0.12 мс`, 200/200 OWASP Red-Team, 100% Merkle) | **[reliability_lab/reports/BENCHMARK_REPORT.md](reliability_lab/reports/BENCHMARK_REPORT.md)** |
+| **Отчёт `Provero Reliability Lab` (CI)** | Внутренний тест-стенд **1 050 кейсов** (вкл. 80 на реальных форматах РФ и 50/50 обходов без regex, `p95 = 0.20 мс`) | **[reliability_lab/reports/BENCHMARK_REPORT.md](reliability_lab/reports/BENCHMARK_REPORT.md)** |
+| **Образец отчёта CFO (Shadow Audit)** | Готовый протокол для финансового директора с раздельным учётом переплат, 1С-статусом и RFC 6962 | **[examples/sample_shadow_audit_report.md](examples/sample_shadow_audit_report.md)** |
 | **12-слайдовая презентация (16:9 + PDF)** | Интерактивный питч-дек с 5-целевым переключателем 12-го слайда и экспортом в PDF | **[konkovdv.github.io/Provero/pitch.html](https://konkovdv.github.io/Provero/pitch.html)** *(локально: [site/pitch.html](site/pitch.html))* |
 | **Универсальный One-Pager и `LIMITS.md`** | Паспорт стартапа, юнит-экономика, `Verification SLA` и инженерно-правовые границы | **[startup/01_startup_one_pager.md](startup/01_startup_one_pager.md)** · **[LIMITS.md](LIMITS.md)** |
 | **Мультиакселераторный комплект (2027)** | Подачи в МТС StartUp Hub, «1С: ИИ Вызов» / Сколково, Build UP / ДОМ.РФ, МИК, ФСИ, ФРИИ, Sber500 | **[startup/10_multi_accelerator_submission_kit.md](startup/10_multi_accelerator_submission_kit.md)** |
@@ -40,7 +41,7 @@
 
 | Уровень зрелости | Состав возможностей | Способ независимой проверки |
 | :--- | :--- | :--- |
-| **1. Реализовано в коде и проверяется в CI (декабрь 2026)** | Исполняемый Python MVK ([provero/](provero/)): валидатор `WDL 1.0`, детерминированный парсер `.gge` (включая иерархические схемы Минстроя РИМ/БИМ Приказа № 783/пр, Гранд-Смету, Excel `.xlsx` и 1С CSV) и КС-2 на `Decimal`, адаптер `1С:ERP`/`1С:УСО` ([onec_bridge.py](provero/onec_bridge.py)) с защитой от повторов и HMAC-SHA256, структурная taint-изоляция `CaMeL` + матрица `A0–A5`, fail-safe движок `Mandat`, `Merkle Evidence Ledger` (RFC 6962 + детекция подмены админом БД), CLI, [Dockerfile](Dockerfile) с SHA-256 пиннингом образа, **52 автотеста** [pytest](tests/test_provero_mvk.py) (`F-01..F-24`, `N-01..N-12`), статический контроль **`ruff` + `mypy` + `bandit`** и **1 050 кейсов** [Provero Reliability Lab](reliability_lab/reports/BENCHMARK_REPORT.md) (**`0.00% FAR`**, **`p95 = 0.07–0.12 мс`**, **`200/200` OWASP Red-Team**, **`100%` Merkle Tamper Detection**) | `ruff`, `mypy`, `bandit`, `pytest -v` и `python -m reliability_lab.runner --enforce-gates` (исполняется в GitHub Actions CI) |
+| **1. Реализовано в коде и проверяется в CI (декабрь 2026)** | Исполняемый Python MVP ([provero/](provero/)): валидатор `WDL 1.0`, детерминированный парсер `.gge` (Минстрой РИМ/БИМ 783/пр, Гранд-Смета, Excel `.xlsx`, 1С CSV) и КС-2 на `Decimal`, адаптер `1С:ERP`/`1С:УСО` ([onec_bridge.py](provero/onec_bridge.py)) с анти-повтором и HMAC-SHA256, генератор отчётов CFO ([report_generator.py](provero/report_generator.py)), структурная taint-изоляция `CaMeL` + `A0–A5`, fail-safe `Mandat`, `RFC 6962 Merkle Ledger`, CLI, [Dockerfile](Dockerfile) с SHA-256 пиннингом, **54 автотеста** [pytest](tests/test_provero_mvk.py) (`F-01..F-24`, `N-01..N-12`), **`ruff` + `mypy` + `bandit`** и внутренний тест-стенд **1 050 кейсов** [Reliability Lab](reliability_lab/reports/BENCHMARK_REPORT.md) (вкл. 80 кейсов на реальных форматах РФ и **50/50 структурных обходов без regex**) | `ruff`, `mypy`, `bandit`, `pytest -v` и `python -m reliability_lab.runner --enforce-gates` (исполняется в GitHub Actions CI) |
 | **2. Калибровка на пилотах (H1 2027)** | Полевая точность локальных LLM на реальных сканах договоров и уставов заказчиков (30% потока), эмпирическое подтверждение расчётной 15-шаговой модели надёжности (**99.10%**), фактическая конверсия аудитов в годовые контракты и подтверждение маржи эксплуатации | 2–4 платных 48-часовых Shadow Audit + бесплатный пилот на площадке МИК |
 | **3. Платформенный горизонт (2028–2031)** | Горизонтальный шлюз `Provero Guard` (MCP/A2A), распределённый кластер `Temporal + PostgreSQL + Cedar`, экспорт в MENA, киберфизический контур (`VDA 5050` / `Open-RMF`) и межорганизационный клиринг | Архитектурные спецификации [docs/01–18](docs/04_master_architecture.md) |
 
@@ -57,14 +58,16 @@ PROVERO_SIGNING_KEY=demo-key python -m provero.cli audit \
   --gge examples/moscow_minstroy_rim_301.gge.xml \
   --ks2 examples/ks2_07_overpayment.xml \
   --ks6a examples/ks6a_prior.json \
-  --format 1c-json
+  --format 1c-json \
+  --report-md /tmp/shadow_audit_report.md \
+  --report-html /tmp/shadow_audit_report.html
 ```
 
 ### Честный статус стандартов и технологий (разделение реализованного и целевого)
 
 | Статус внедрения | Конкретные технологии и стандарты | Где проверяется |
 | :--- | :--- | :--- |
-| **1. Реализовано в коде MVK и проверяется в CI** | Python 3.11+ (`0` сторонних runtime-зависимостей), `WDL 1.0-rc` валидатор, `.gge` (MVK + Минстрой РИМ/БИМ/ВОР 783/пр + Гранд-Смета + `.xlsx`/CSV), `Decimal`, `CaMeL` allowlist + taint tracking + `A0–A5`, fail-safe `Mandat` (контрольная сумма ИНН ФНС), точный `RFC 6962` Merkle Ledger (с опциональным JSONL и HMAC-якорением), подписанный адаптер `1С:ERP/УСО` (`onec_bridge.py`, UUID4 nonce + UTC timestamp + HMAC), `Dockerfile` (digest-pinning + `--read-only --network none` в CI), `ruff` + `mypy` + `bandit`, `FIPS 180-4 SHA-256` + CSP в браузерной песочнице | `provero/`, `tests/` (52 `pytest`), `reliability_lab/` (1 050 кейсов), `docker build` + GitHub Actions CI |
+| **1. Реализовано в коде MVK и проверяется в CI** | Python 3.11+ (`0` сторонних runtime-зависимостей), `WDL 1.0-rc` валидатор, `.gge` (MVK + Минстрой РИМ/БИМ/ВОР 783/пр + Гранд-Смета + `.xlsx`/CSV), `Decimal`, `CaMeL` allowlist + taint tracking + `A0–A5`, fail-safe `Mandat` (контрольная сумма ИНН ФНС), точный `RFC 6962` Merkle Ledger (с опциональным JSONL и HMAC-якорением), подписанный адаптер `1С:ERP/УСО` (`onec_bridge.py`, UUID4 nonce + UTC timestamp + HMAC), `Dockerfile` (digest-pinning + `--read-only --network none` в CI), `ruff` + `mypy` + `bandit`, `FIPS 180-4 SHA-256` + CSP в браузерной песочнице | `provero/`, `tests/` (54 `pytest`), `reliability_lab/` (1 050 кейсов), `docker build` + GitHub Actions CI |
 | **2. Действующие MIT-прототипы основателя (TRL 4)** | `PostgreSQL + Transactional Outbox + Tool Approval Gate` (`Vesta`), `39 правил МЧД/ЕГРЮЛ/Устав + OpenAPI 3.1` (`Mandat`), `ISO-19650 / IFC / React Diff UI` (`AeroBIM`), `W3C VC 2.0 + 152-ФЗ` (`fsp-talent`), `ROS 2 + Isaac Sim` (`DeftSort`) | Реестр commit SHA в [NOTICE.md](NOTICE.md) и [docs/18](docs/18_founder_engineering_assets_and_ip_audit.md) |
 | **3. Выбрано для промышленного релиза (2027–2028)** | `Temporal` (durable execution), `Cedar / OPA` (политики), `MCP / A2A` шлюз (`Provero Guard`), `SPIFFE` (идентичность сервисов), `OpenTelemetry GenAI`, локальные open-weights LLM (vLLM) | [docs/04](docs/04_master_architecture.md), [docs/06](docs/06_verification_trust_security.md), [docs/10](docs/10_strategy_wedge_and_roadmap_5y.md) |
 | **4. Исследовательский горизонт (2029–2031)** | `OCEL 2.0` process mining, `VDA 5050` / `Open-RMF` / `Simplex Safety` (Physical AI), формальная верификация TLA+/Lean 4, межорганизационный клиринг | [docs/07](docs/07_physical_ai_and_robotics.md), [docs/05](docs/05_wdl_and_formal_model.md) |
@@ -98,16 +101,17 @@ Provero/
 │   ├── mandat_engine.py            # Фаза 2: fail-safe движок полномочий (ИНН ФНС, уставы, поверх операторов МЧД)
 │   ├── evidence_ledger.py          # Точный RFC 6962 Merkle Evidence Ledger (JSONL + HMAC-якорение + RLock)
 │   ├── onec_bridge.py              # Подписанный адаптер обмена с 1С:УСО / 1С:ERP (`--format 1c-json`)
+│   ├── report_generator.py         # Генератор управленческих отчётов Shadow Audit (Markdown + offline HTML)
 │   ├── kernel.py                   # Сквозной оркестратор Double-Entry Work (решётка приоритетов вердиктов)
-│   └── cli.py                      # CLI (`audit` XML/XLSX/CSV + `mandat`)
-├── reliability_lab/                # Испытательная лаборатория (1 050 кейсов, обходы Red-Team, бенчмарк)
+│   └── cli.py                      # CLI (`audit` XML/XLSX/CSV + `--report-md`/`--report-html` + `mandat`)
+├── reliability_lab/                # Внутренний тест-стенд (1 050 кейсов, 80 реальных форматов, 50 обходов без regex)
 │   ├── runner.py                   # Воспроизводимый раннер с жёсткими порогами CI (`--enforce-gates`)
 │   └── reports/                    # Автоматические отчёты BENCHMARK_REPORT.md и latest_benchmark.json
-├── tests/                          # 52 автотеста pytest (Гранд-Смета, .gge РИМ/БИМ, XLSX/CSV, сторно, F-01..F-24, N-01..N-12)
-├── examples/                       # Фикстуры: .gge MVK + Минстрой РИМ 3.01 + Гранд-Смета XML + 1С CSV
+├── tests/                          # 54 автотеста pytest (Гранд-Смета, .gge РИМ/БИМ, XLSX/CSV, сторно, F-01..F-24, N-01..N-12)
+├── examples/                       # Фикстуры (.gge, Гранд-Смета, 1С CSV) + sample_shadow_audit_report.md
 ├── .github/workflows/
 │   ├── pages.yml                   # Автодеплой каталога site/ на GitHub Pages
-│   └── docs-audit.yml              # CI: ruff + mypy + bandit + 52 pytest + Reliability Lab (1 050) + Docker + аудит ссылок
+│   └── docs-audit.yml              # CI: ruff + mypy + bandit + 54 pytest + Reliability Lab (1 050) + Docker + аудит ссылок
 ├── site/                           # Автономная витрина GitHub Pages (работает и 100% офлайн)
 │   ├── index.html                  # Лендинг, матрица зрелости и интерактивный калькулятор ROI
 │   ├── demo.html                   # 4-режимный «Режим жюри» (Бизнес, ИБ, Банк, CI-бенчмарк)

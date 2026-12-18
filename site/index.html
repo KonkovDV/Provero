@@ -56,7 +56,7 @@
             </div>
             <div class="hero-meta">
               <span class="pill pill-green">On-Premise Docker · 0 байт во внешние облака</span>
-              <span class="pill">Тест-стенд в CI: 52 pytest + 1 050 синтетических кейсов</span>
+              <span class="pill">Тест-стенд в CI: 54 pytest + 1 050 синтетических кейсов</span>
               <span class="pill">100% Clean-Room IP (Python MVK + MIT-задел)</span>
             </div>
           </div>
@@ -230,7 +230,7 @@
         <div class="section-head">
           <div class="section-kicker">Воспроизводимый внутренний тест-стенд · Provero Reliability Lab (CI)</div>
           <h2>Чёткая граница между проверенным на тест-стенде и задачами живых пилотов</h2>
-          <p>В репозитории опубликован исполняемый Python MVP (<span class="mono">provero/</span>: Минстрой <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV и подписанный адаптер <span class="mono">1С:ERP/УСО</span>), read-only <span class="mono">Dockerfile</span>, 52 автотеста <span class="mono">pytest</span>, статический контроль (<span class="mono">ruff/mypy/bandit</span>) и внутренний синтетический тест-стенд <span class="mono">Reliability Lab</span> (1 050 кейсов в CI). Полевая обкатка на реальных архивах заказчиков — ключевая цель пилотов H1 2027.</p>
+          <p>В репозитории опубликован исполняемый Python MVP (<span class="mono">provero/</span>: Минстрой <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV и подписанный адаптер <span class="mono">1С:ERP/УСО</span>), read-only <span class="mono">Dockerfile</span>, 54 автотеста <span class="mono">pytest</span>, статический контроль (<span class="mono">ruff/mypy/bandit</span>) и внутренний синтетический тест-стенд <span class="mono">Reliability Lab</span> (1 050 кейсов в CI). Полевая обкатка на реальных архивах заказчиков — ключевая цель пилотов H1 2027.</p>
         </div>
 
         <div class="grid-4" style="margin-bottom:24px;">
@@ -268,7 +268,7 @@
             <tbody>
               <tr class="row-highlight">
                 <td><strong>1. Реализовано и проверяется в CI</strong></td>
-                <td>Python MVK (<span class="mono">provero/</span>), парсер <span class="mono">.gge</span> (РИМ/БИМ) и КС-2, адаптер 1С (<span class="mono">onec_bridge.py</span>), <span class="mono">CaMeL</span> taint tracking, <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 52 теста <span class="mono">pytest</span> и 1 050 тест-кейсов</td>
+                <td>Python MVP (<span class="mono">provero/</span>), Минстрой <span class="mono">.gge</span> (РИМ/БИМ), Гранд-Смета, Excel/CSV, подписанный адаптер 1С (<span class="mono">onec_bridge.py</span>), отчёты CFO (<span class="mono">report_generator.py</span>), структурная защита <span class="mono">CaMeL</span>, <span class="mono">RFC 6962 Merkle Ledger</span>, pinned read-only <span class="mono">Dockerfile</span>, 54 теста <span class="mono">pytest</span>, <span class="mono">ruff/mypy/bandit</span> и 1 050 кейсов тест-стенда</td>
                 <td><a href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener" class="mono" style="color:var(--emerald-dark); font-weight:700;">BENCHMARK_REPORT.md →</a></td>
               </tr>
               <tr>
@@ -356,7 +356,7 @@
           </a>
           <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener">
             <strong>Отчёт Provero Reliability Lab (1 050 кейсов)</strong>
-            <span>Внутренний синтетический тест-стенд в CI: 52 автотеста + 1 050 кейсов, 0 пропусков, p95 0.12 мс и 100% детекция подмены архива.</span>
+            <span>Внутренний синтетический тест-стенд в CI: 54 автотеста + 1 050 кейсов (вкл. 50/50 обходов без regex), 0 пропусков и 100% детекция подмены архива.</span>
           </a>
           <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/startup/01_startup_one_pager.md" target="_blank" rel="noopener">
             <strong>Универсальный One-Pager и LIMITS.md</strong>

@@ -26,6 +26,7 @@ from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.kernel import ProveroKernel
 from provero.mandat_engine import AuthorityPackage
 from provero.onec_bridge import to_1c_protocol
+from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
 from provero.wdl import VerificationLevel, WDLContract
 
@@ -149,6 +150,18 @@ def main(argv: list[str] | None = None) -> int:
         default="provero-json",
         help="Output schema: native provero-json or 1C:USO/ERP exchange protocol (1c-json)",
     )
+    p_audit.add_argument(
+        "--report-md",
+        type=Path,
+        default=None,
+        help="Optional path to write an executive Russian Shadow Audit report in Markdown",
+    )
+    p_audit.add_argument(
+        "--report-html",
+        type=Path,
+        default=None,
+        help="Optional path to write a standalone printable offline HTML Shadow Audit report",
+    )
 
     # Subcommand 2: Provero.Mandat authority check
     p_mandat = sub.add_parser(
@@ -236,14 +249,19 @@ def main(argv: list[str] | None = None) -> int:
                 known_prior_act_ids=set(args.known_acts) if args.known_acts else None,
             )
 
-            output_obj = (
-                to_1c_protocol(report, signing_key=sign_key)
-                if args.format == "1c-json"
-                else report
-            )
+            proto_1c = to_1c_protocol(report, signing_key=sign_key)
+            output_obj = proto_1c if args.format == "1c-json" else report
             rendered = json.dumps(output_obj, indent=2, ensure_ascii=False)
             if args.out:
                 args.out.write_text(rendered + "\n", encoding="utf-8")
+            if args.report_md:
+                args.report_md.write_text(
+                    render_shadow_audit_markdown(report, proto_1c), encoding="utf-8"
+                )
+            if args.report_html:
+                args.report_html.write_text(
+                    render_shadow_audit_html(report, proto_1c), encoding="utf-8"
+                )
             print(rendered)
             return 0 if report["final_verdict"] == "VERIFIED" else 2
 

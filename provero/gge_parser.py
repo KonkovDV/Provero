@@ -877,8 +877,8 @@ def audit_construction_package(
                             gge_code=line.code,
                             overpayment_rub=double_pay,
                             detail=(
-                                f"Cumulative billed {new_qty.normalize()} {ref.unit} exceeds approved "
-                                f"estimate limit {ref.approved_qty} {ref.unit} by +{excess_qty.normalize()}"
+                                f"Cumulative billed {format(new_qty.normalize(), 'f')} {ref.unit} exceeds approved "
+                                f"estimate limit {format(ref.approved_qty.normalize(), 'f')} {ref.unit} by +{format(excess_qty.normalize(), 'f')}"
                             ),
                             val_level="VAL-2",
                         ),
