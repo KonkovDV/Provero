@@ -1,6 +1,6 @@
 # Air-gapped on-premise container for Provero MVK v0.2 (zero external runtime dependencies)
 # Pinned by immutable multi-arch SHA-256 manifest digest (python:3.12-slim)
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
