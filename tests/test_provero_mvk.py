@@ -22,6 +22,7 @@ from provero import (
     evaluate_mandat,
 )
 from provero.cli import main as cli_main
+from provero.onec_bridge import to_1c_protocol
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -318,3 +319,54 @@ def test_kernel_end_to_end_and_cli_execution(tmp_path: Path) -> None:
     )
     assert mres["final_verdict"] == "APPROVE"
     assert kernel.ledger.verify_integrity() == (True, "OK")
+
+
+def test_1c_bridge_protocol_export_via_cli(tmp_path: Path) -> None:
+    out_1c = tmp_path / "protocol_1c.json"
+    code = cli_main(
+        [
+            "audit",
+            "--gge",
+            str(ROOT / "examples" / "moscow_zhk_estimate.gge.xml"),
+            "--ks2",
+            str(ROOT / "examples" / "ks2_07_overpayment.xml"),
+            "--ks6a",
+            str(ROOT / "examples" / "ks6a_prior.json"),
+            "--format",
+            "1c-json",
+            "--out",
+            str(out_1c),
+        ]
+    )
+    assert code == 2
+    payload = json.loads(out_1c.read_text(encoding="utf-8"))
+    assert payload["ФорматОбмена"] == "Provero.1C.ПротоколВерификацииКС2.v1"
+    assert payload["ЗапретОплаты"] is True
+    assert payload["ИтогоВыявленоПереплатРуб"] == "1850000.06"
+    assert len(payload["СтрокиРасхождений"]) == 2
+    assert len(payload["РегистрДоказательств"]["КореньМерклаRFC6962"]) == 64
+
+    # Direct unit verification on clean payload
+    clean_proto = to_1c_protocol(
+        {
+            "contract_id": "urn:provero:test:1c",
+            "final_verdict": "VERIFIED",
+            "audit": {
+                "object_id": "OBJ-1",
+                "acts_checked": 1,
+                "acts_clean": 1,
+                "total_overpayment_rub": "0.00",
+                "llm_calls": 0,
+                "elapsed_ms": 0.1,
+                "findings": [],
+            },
+            "evidence": {
+                "index": 0,
+                "entry_hash": "a" * 64,
+                "merkle_root": "b" * 64,
+                "tree_size": 1,
+            },
+        }
+    )
+    assert clean_proto["ЗапретОплаты"] is False
+    assert clean_proto["СтатусВерификации"] == "ПровереноБезРасхождений"

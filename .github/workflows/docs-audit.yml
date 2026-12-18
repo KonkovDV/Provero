@@ -35,7 +35,7 @@ jobs:
       - name: Run Provero Reliability Lab (1,050 cases + strict CI gates)
         run: python -m reliability_lab.runner --enforce-gates --out-dir /tmp/provero-bench
 
-      - name: CLI smoke test on Moscow .gge / KS-2 fixtures
+      - name: CLI smoke test on Moscow .gge / KS-2 fixtures (native + 1C JSON)
         run: |
           set +e
           python -m provero.cli audit \
@@ -44,9 +44,17 @@ jobs:
             --ks6a examples/ks6a_prior.json \
             --out /tmp/cli_evidence.json
           EXIT_CODE=$?
+          python -m provero.cli audit \
+            --gge examples/moscow_zhk_estimate.gge.xml \
+            --ks2 examples/ks2_07_overpayment.xml \
+            --ks6a examples/ks6a_prior.json \
+            --format 1c-json \
+            --out /tmp/cli_1c.json
+          EXIT_1C=$?
           set -e
           test "$EXIT_CODE" -eq 2
-          python -c "import json; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; print('CLI smoke test verified:', d['audit']['total_overpayment_rub'], 'RUB')"
+          test "$EXIT_1C" -eq 2
+          python -c "import json; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; c=json.load(open('/tmp/cli_1c.json')); assert c['ЗапретОплаты'] is True; assert c['ИтогоВыявленоПереплатРуб']=='1850000.06'; print('CLI native + 1C smoke tests verified:', c['ИтогоВыявленоПереплатРуб'], 'RUB')"
 
   docs-and-site-audit:
     name: Docs, Brand & GitHub Pages Integrity
@@ -98,6 +106,7 @@ jobs:
               "provero/camel_guard.py",
               "provero/mandat_engine.py",
               "provero/evidence_ledger.py",
+              "provero/onec_bridge.py",
               "reliability_lab/runner.py",
               "reliability_lab/reports/BENCHMARK_REPORT.md",
               "reliability_lab/reports/latest_benchmark.json",

@@ -10,6 +10,7 @@ import sys
 
 from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.kernel import ProveroKernel
+from provero.onec_bridge import to_1c_protocol
 from provero.wdl import VerificationLevel, WDLContract
 
 
@@ -50,6 +51,12 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional path to write JSON Evidence Bundle",
     )
+    p_audit.add_argument(
+        "--format",
+        choices=("provero-json", "1c-json"),
+        default="provero-json",
+        help="Output schema: native provero-json or 1C:USO/ERP exchange protocol (1c-json)",
+    )
 
     args = parser.parse_args(argv)
 
@@ -85,7 +92,8 @@ def main(argv: list[str] | None = None) -> int:
             payment_amount_rub=Decimal("500000"),
         )
 
-        rendered = json.dumps(report, indent=2, ensure_ascii=False)
+        output_obj = to_1c_protocol(report) if args.format == "1c-json" else report
+        rendered = json.dumps(output_obj, indent=2, ensure_ascii=False)
         if args.out:
             args.out.write_text(rendered + "\n", encoding="utf-8")
         print(rendered)

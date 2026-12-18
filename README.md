@@ -78,6 +78,7 @@ Provero/
 │   ├── camel_guard.py              # Структурная taint-изоляция CaMeL + матрица автономности A0–A5
 │   ├── mandat_engine.py            # Fail-safe движок корпоративных полномочий (ЕГРЮЛ/МЧД/устав)
 │   ├── evidence_ledger.py          # Криптографический Merkle Evidence Ledger (RFC 6962 + tamper check)
+│   ├── onec_bridge.py              # Адаптер обмена с 1С:УСО / 1С:ERP (`--format 1c-json`)
 │   ├── kernel.py                   # Сквозной оркестратор Double-Entry Work
 │   └── cli.py                      # CLI-утилита запуска аудита (`python -m provero.cli audit`)
 ├── reliability_lab/                # Испытательная лаборатория (1 050 кейсов, Red-Team, бенчмарк)
@@ -115,7 +116,9 @@ Provero/
 | **S4** | [04_pitch_script_and_qa.md](startup/04_pitch_script_and_qa.md) | **Скрипты выступления (1 мин и 3 мин) + 20 ответов на острые вопросы** (экономика, 1С, команда, `Verification SLA`, ИБ и Pre-Seed) | Подготовка к защитам, корпоративным встречам и Демо-дням |
 | **S6** | [06_vc_data_room_and_investor_prep.md](startup/06_vc_data_room_and_investor_prep.md) | **Комплект к венчурным фондам:** структура VC Data Room (12 разделов), Partner Meeting, 3-сценарная финмодель, каптейбл и 15 пунктов DD | Подготовка к Pre-Seed (35–60 млн ₽) |
 | **S7** | [07_custdev_loi_and_cto_kit.md](startup/07_custdev_loi_and_cto_kit.md) | **Операционный комплект:** карта ЛПР, скрипты CustDev, шаблон LoI, шаблон эдвайзера, 3-ролевой план команды, **`Verification SLA`** и чек-лист ФСИ | Продажи Shadow Audit, команда и подача в ФСИ «Старт-ИИ-1» |
-| **S10** | [10_multi_accelerator_submission_kit.md](startup/10_multi_accelerator_submission_kit.md) | **Мультиакселераторный комплект (Дек 2026 — Q2 2027):** календарь 3 волн (МТС StartUp Hub, «1С: ИИ Вызов» / Сколково, Build UP / ДОМ.РФ, Yandex Cloud Boost, ФРИИ «Спринт», Sber500, ФСИ, МИК), готовые питчи и матрица совместимости грантов | Параллельная подача в ведущие акселераторы и гранты |
+| **S10** | [10_multi_accelerator_submission_kit.md](startup/10_multi_accelerator_submission_kit.md) | **Мультиакселераторный комплект (Дек 2026 — Q2 2027):** календарь 3 волн (МТС StartUp Hub, «1С: ИИ Вызов» / Сколково, Build UP / ДОМ.РФ, Yandex Cloud Boost, ФРИИ «Спринт», Sber500, ФСИ, МИК) и матрица совместимости грантов | Параллельная подача в ведущие акселераторы и гранты |
+| **S11** | [11_1c_ai_challenge_and_skolkovo_application.md](startup/11_1c_ai_challenge_and_skolkovo_application.md) | **Готовые заявки: «1С: ИИ Вызов» (до 24.01.2027, до 10 млн ₽) и Резидентство «Сколково» (ФЗ-244):** треки «Данные, безопасность и доверие» + «Отраслевые сценарии», интеграция `onec_bridge.py`, 4 критерия коллегии и чек-лист ОКВЭД 72 / Устава | Подача в «1С: ИИ Вызов» и коллегию Сколково |
+| **S12** | [12_mts_startup_hub_and_buildup_application.md](startup/12_mts_startup_hub_and_buildup_application.md) | **Готовые заявки: МТС StartUp Hub («МТС КорпТех»), Build UP (ДОМ.РФ) и Yandex Cloud Boost:** 2 сценария синергии с МТС, таблица KPI 48ч пилота, пакет под 214-ФЗ девелоперов и обоснование GPU-гранта | Немедленная подача в МТС (дек 2026), Build UP и YC Boost |
 | **S2 / S5 / S8 / S9** | [S2](startup/02_ai_cohort11_application.md) · [S5](startup/05_action_plan_to_jan25.md) · [S8](startup/08_top10_demo_day_playbook.md) · [S9](startup/09_jury_scoring_mastery_and_demo_spec.md) | **Профильный трек «Академии инноваторов» МИК (11 поток, до 25.01.2027):** анкета и Мотивационное письмо (`S2`), 38-дневный календарь (`S5`), плейбук 5 ворот Топ-10 (`S8`) и матрица готовности (`S9`) | Специализированный комплект под портал `i.moscow/academy` |
 
 ---

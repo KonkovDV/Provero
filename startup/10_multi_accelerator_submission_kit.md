@@ -87,6 +87,8 @@
 ---
 
 ### Связанные документы
+* Готовые заявки в «1С: ИИ Вызов» (до 24.01) и Резидентство «Сколково»: [11_1c_ai_challenge_and_skolkovo_application.md](11_1c_ai_challenge_and_skolkovo_application.md)
+* Готовые заявки в МТС StartUp Hub, Build UP (ДОМ.РФ) и Yandex Cloud Boost: [12_mts_startup_hub_and_buildup_application.md](12_mts_startup_hub_and_buildup_application.md)
 * Универсальный паспорт стартапа (One-Pager): [01_startup_one_pager.md](01_startup_one_pager.md)
 * Профильная заявка в 11-й поток МИК и Мотивационное письмо: [02_ai_cohort11_application.md](02_ai_cohort11_application.md)
 * Питч-дек на 12 слайдов (с адаптером 12-го слайда): [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md)
