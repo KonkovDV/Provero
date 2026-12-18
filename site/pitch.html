@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Питч-дек «Проверо» (Provero) — 12 слайдов · 11-й поток «Академии инноваторов» МИК</title>
-  <meta name="description" content="12-слайдовая презентация стартапа Проверо для отбора в 11-й поток Академии инноваторов МИК и Pre-Seed инвесторов. Поддерживает экспорт в чистый PDF 16:9.">
+  <title>Питч-дек «Проверо» (Provero) — 12 слайдов · Автономный Deep-Tech стартап</title>
+  <meta name="description" content="12-слайдовая презентация стартапа Проверо для инвесторов, корпоративных пилотов и акселераторов. Поддерживает выбор целевого 12-го слайда и экспорт в чистый PDF 16:9.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F172A'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='%2310B981' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
   <style>
     :root {
@@ -368,8 +368,15 @@
       <button id="btn-fs" class="bar-btn">Полный экран (F)</button>
     </div>
     <div class="bar-group">
-      <a href="demo.html" class="bar-btn">Режим жюри</a>
-      <button id="btn-pdf" class="bar-btn emerald">Сохранить в PDF (для i.moscow)</button>
+      <select id="deck-target" class="bar-btn" aria-label="Адаптация 12-го слайда под аудиторию">
+        <option value="universal">Слайд 12: Универсальный (Инвесторы / Пилоты)</option>
+        <option value="1c_skolkovo">Слайд 12: «1С: ИИ Вызов» / Сколково</option>
+        <option value="buildup">Слайд 12: Build UP / ДОМ.РФ / Девелоперы</option>
+        <option value="corp">Слайд 12: МТС / ФРИИ «Спринт» / Sber500</option>
+        <option value="mik">Слайд 12: Академия инноваторов МИК (11 поток)</option>
+      </select>
+      <a href="demo.html" class="bar-btn">Демо</a>
+      <button id="btn-pdf" class="bar-btn emerald">Сохранить в PDF (16:9)</button>
     </div>
   </div>
 
@@ -378,7 +385,7 @@
     <!-- SLIDE 1 -->
     <section class="slide slide-dark active" data-slide="1">
       <div class="slide-top">
-        <span class="kicker">11-й поток «Академии инноваторов» МИК · Январь 2027</span>
+        <span class="kicker">Автономный Deep-Tech стартап · On-Premise AI Audit · 2027</span>
         <span class="slide-num-pill">01 / 12</span>
       </div>
       <div class="slide-body">
@@ -523,13 +530,13 @@
           </div>
 
           <div class="box" style="text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;">
-            <span class="tag tag-navy">1-КЛИКОВЫЙ «РЕЖИМ ЖЮРИ»</span>
+            <span class="tag tag-navy">ИНТЕРАКТИВНЫЙ СТЕНД · 4 РЕЖИМА</span>
             <div class="hero-num red" style="font-size:40px; margin:0;">1 850 000 ₽</div>
-            <p style="font-size:14.5px;">Запустите живой стенд без регистрации прямо в браузере (3 кейса + экспорт отчёта PDF/JSON):</p>
+            <p style="font-size:14.5px;">Запустите живой стенд без регистрации прямо в браузере (Бизнес, ИБ, Банк, CI-бенчмарк):</p>
             <div style="padding:12px 16px; background:#fff; border:2px solid var(--navy); border-radius:12px; font-family:var(--font-mono); font-size:14px; font-weight:700; color:var(--navy);">
               konkovdv.github.io/Provero/demo.html
             </div>
-            <p style="font-size:13px; color:var(--muted);">Работает онлайн по ссылке и 100% локально офлайн на стенде Выставки Топ-30.</p>
+            <p style="font-size:13px; color:var(--muted);">Работает онлайн по ссылке и 100% локально офлайн без интернета.</p>
           </div>
         </div>
       </div>
@@ -763,12 +770,12 @@
         <span class="kicker">Дорожная карта и прогноз ARR (2027–2031)</span>
         <span class="slide-num-pill">10 / 12</span>
       </div>
-      <h2 class="slide-title">Дисциплинированный рост: живые деньги за 12 недель в МИК → 2.87 млрд ₽ ARR и экспорт в MENA к 2031 г.</h2>
+      <h2 class="slide-title">Дисциплинированный рост: первые продажи и пилоты в H1 2027 → 2.87 млрд ₽ ARR и экспорт в MENA к 2031 г.</h2>
       <div class="slide-body">
         <div class="row-hero">
           <div style="display:flex; flex-direction:column; gap:10px;">
             <div class="box box-green" style="padding:12px 16px;">
-              <strong>Фев–Май 2027 (11-й поток АИ):</strong> ООО + Роспатент, <strong>2–4 платных аудита (1.3–2.0 млн ₽)</strong>, пилот на площадке МИК, ФСИ «Старт-ИИ-1» (5 млн ₽) → <strong>Топ-10 и Pre-Seed 35–60 млн ₽</strong>.
+              <strong>H1 2027 (Первые деньги и пилоты):</strong> ООО + Роспатент, <strong>2–4 платных аудита (1.3–2.0 млн ₽)</strong>, корпоративные пилоты, грантовый стек (ФСИ / Сколково / МИК) → <strong>Pre-Seed 35–60 млн ₽</strong>.
             </div>
             <div class="box" style="padding:12px 16px;">
               <strong>H2 2027 (42 млн ₽ ARR):</strong> 5 клиентов Проверо.Строй + 1 банковский пилот Проверо.Мандат.
@@ -831,8 +838,8 @@
             <ul class="clean" style="margin-top:10px;">
               <li>Инженер-архитектор полного цикла (Python, TS/Node.js, React, Rust, C#/.NET, PostgreSQL, Docker).</li>
               <li><strong>28 открытых репозиториев</strong> с CI, CodeQL и OpenSSF Scorecard; опыт задач стройконтроля Москвы и банковского комплаенса.</li>
-              <li><strong>Отраслевой эдвайзер (подключение до 20 янв):</strong> эксперт строймониторинга / КРУ / 214-ФЗ.</li>
-              <li><strong>Добор в 11-м потоке:</strong> B2B Commercial Co-Founder + Lead Backend Engineer (критерий ФСИ 2–7 чел.).</li>
+              <li><strong>Отраслевой эдвайзер (H1 2027):</strong> эксперт строймониторинга / КРУ / 214-ФЗ.</li>
+              <li><strong>План расширения (3 ключевые роли на гранты и Pre-Seed):</strong> Go-to-Market лидер + Lead Backend/Security Engineer + Инженер внедрения пилотов.</li>
             </ul>
           </div>
 
@@ -858,30 +865,30 @@
       </div>
     </section>
 
-    <!-- SLIDE 12 -->
+    <!-- SLIDE 12 (DYNAMIC 5-TARGET ADAPTER) -->
     <section class="slide slide-dark" data-slide="12">
       <div class="slide-top">
-        <span class="kicker">Запрос к 11-му потоку «Академии инноваторов» МИК (февраль — май 2027)</span>
+        <span id="s12-kicker" class="kicker">План на H1 2027 и запрос к партнёрам / инвесторам</span>
         <span class="slide-num-pill">12 / 12</span>
       </div>
-      <h2 class="slide-title">За 12 недель выйдем на 2–4 платных аудита (1.3–2.0 млн ₽), пилот на площадке Москвы и Топ-10 Демо-дня</h2>
+      <h2 id="s12-title" class="slide-title">За H1 2027 выйдем на 2–4 платных аудита (1.3–2.0 млн ₽), 1–2 корпоративных пилота и раунд Pre-Seed</h2>
       <div class="slide-body">
         <div class="row-2">
           <div style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); border-radius:14px; padding:18px 20px;">
-            <strong style="color:#34d399; font-size:17px;">1. Трекер МИК и первые 1.3–2.0 млн ₽ выручки</strong>
-            <p style="margin:6px 0 0; color:#e2e8f0; font-size:15px;">Еженедельная калибровка воронки 48-часового Shadow Audit (2–4 платные диагностики) и 1-й годовой контракт на 7.8 млн ₽ ARR.</p>
+            <strong id="s12-c1-t" style="color:#34d399; font-size:17px;">1. Первые 1.3–2.0 млн ₽ выручки на Shadow Audit</strong>
+            <p id="s12-c1-p" style="margin:6px 0 0; color:#e2e8f0; font-size:15px;">2–4 платные 48-часовые диагностики архивов КС-2/.gge без подключения к 1С и конверсия в 1-й годовой контракт на 7.8 млн ₽ ARR с договорным Verification SLA.</p>
           </div>
           <div style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); border-radius:14px; padding:18px 20px;">
-            <strong style="color:#34d399; font-size:17px;">2. Программа пилотного тестирования МИК (&gt;200 площадок)</strong>
-            <p style="margin:6px 0 0; color:#e2e8f0; font-size:15px;">Бесплатный пилот в стройкомплексе, девелопменте, банках или ИЦ «Сколково» + подача на грант МИК (до 2 млн ₽, 50% авансом) после рег. ПО и TRL 6.</p>
+            <strong id="s12-c2-t" style="color:#34d399; font-size:17px;">2. Корпоративные и отраслевые пилоты</strong>
+            <p id="s12-c2-p" style="margin:6px 0 0; color:#e2e8f0; font-size:15px;">Запуск 1–2 пилотов у девелоперов, банков проектного финансирования 214-ФЗ или крупных инфраструктурных заказчиков + регистрация ПО в Роспатенте и Реестре ПО.</p>
           </div>
           <div style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); border-radius:14px; padding:18px 20px;">
-            <strong style="color:#34d399; font-size:17px;">3. Неразмываемый стек 2027 (8–10+ млн ₽, 0% доли)</strong>
-            <p style="margin:6px 0 0; color:#e2e8f0; font-size:15px;">ФСИ «Старт-ИИ-1» (до 5 млн ₽) + грант МИК (до 2 млн ₽) + Yandex Cloud (~485 тыс. ₽) + призовой фонд МВФ (до 1 млн ₽).</p>
+            <strong id="s12-c3-t" style="color:#34d399; font-size:17px;">3. Неразмываемый ресурс и 3 ключевые роли (0% доли)</strong>
+            <p id="s12-c3-p" style="margin:6px 0 0; color:#e2e8f0; font-size:15px;">Грантовый стек 8–10+ млн ₽ (ФСИ «Старт-ИИ-1», Сколково / «1С: ИИ Вызов», пилотные гранты, Yandex Cloud) для закрытия ролей GTM-лидера, Lead Backend и инженера внедрения.</p>
           </div>
           <div style="background:rgba(16,185,129,0.16); border:1px solid rgba(52,211,153,0.45); border-radius:14px; padding:18px 20px;">
-            <strong style="color:#ffffff; font-size:17px;">4. Финал Топ-10 Демо-дня (май 2027) и Pre-Seed</strong>
-            <p style="margin:6px 0 0; color:#e2e8f0; font-size:15px;">Выход к венчурным фондам и бизнес-ангелам с живой выручкой и пилотными метриками под раунд <strong>Pre-Seed 35–60 млн ₽</strong>.</p>
+            <strong id="s12-c4-t" style="color:#ffffff; font-size:17px;">4. Раунд Pre-Seed (35–60 млн ₽, Q2–Q3 2027)</strong>
+            <p id="s12-c4-p" style="margin:6px 0 0; color:#e2e8f0; font-size:15px;">Выход к венчурным фондам и бизнес-ангелам с живой выручкой, подтверждённой экономикой пилотов и масштабированием на 20 клиентов (240 млн ₽ ARR в 2028 г.).</p>
           </div>
         </div>
 
@@ -891,8 +898,8 @@
         </div>
       </div>
       <div class="slide-foot">
-        <span>Проверо (Provero) · 11-й поток «Академии инноваторов»</span>
-        <span>Спасибо за внимание · Готов ответить на вопросы жюри</span>
+        <span id="s12-foot">Проверо (Provero) · Автономный Deep-Tech стартап</span>
+        <span>Спасибо за внимание · Готов ответить на вопросы</span>
       </div>
     </section>
 
@@ -907,6 +914,99 @@
       const btnMode = document.getElementById("btn-mode");
       const btnFs = document.getElementById("btn-fs");
       const btnPdf = document.getElementById("btn-pdf");
+      const selTarget = document.getElementById("deck-target");
+
+      const TARGETS = {
+        universal: {
+          kicker: "План на H1 2027 и запрос к партнёрам / инвесторам",
+          title: "За H1 2027 выйдем на 2–4 платных аудита (1.3–2.0 млн ₽), 1–2 корпоративных пилота и раунд Pre-Seed",
+          c1t: "1. Первые 1.3–2.0 млн ₽ выручки на Shadow Audit",
+          c1p: "2–4 платные 48-часовые диагностики архивов КС-2/.gge без подключения к 1С и конверсия в 1-й годовой контракт на 7.8 млн ₽ ARR с договорным Verification SLA.",
+          c2t: "2. Корпоративные и отраслевые пилоты",
+          c2p: "Запуск 1–2 пилотов у девелоперов, банков проектного финансирования 214-ФЗ или крупных инфраструктурных заказчиков + регистрация ПО в Роспатенте и Реестре ПО.",
+          c3t: "3. Неразмываемый ресурс и 3 ключевые роли (0% доли)",
+          c3p: "Грантовый стек 8–10+ млн ₽ (ФСИ «Старт-ИИ-1», Сколково / «1С: ИИ Вызов», пилотные гранты, Yandex Cloud) для закрытия ролей GTM-лидера, Lead Backend и инженера внедрения.",
+          c4t: "4. Раунд Pre-Seed (35–60 млн ₽, Q2–Q3 2027)",
+          c4p: "Выход к венчурным фондам и бизнес-ангелам с живой выручкой, подтверждённой экономикой пилотов и масштабированием на 20 клиентов (240 млн ₽ ARR в 2028 г.).",
+          foot: "Проверо (Provero) · Автономный Deep-Tech стартап"
+        },
+        "1c_skolkovo": {
+          kicker: "Запрос в «1С: ИИ Вызов» (Сколково × Группа 1С) · Январь 2027",
+          title: "Создадим независимый ИИ-ревизор КС-2 и смет .gge поверх 1С:УСО / 1С:ERP без конкуренции с 1С:РПД",
+          c1t: "1. Грант на интеграцию с экосистемой 1С (до 10 млн ₽)",
+          c1p: "Разработка сертифицированного коннектора «Проверо ↔ 1С:ERP / 1С:УСО» для автоматической сверки КС-2 против .gge и выгрузки актов расхождений до оплаты.",
+          c2t: "2. Дополнение 1С:РПД на многодокументном слое",
+          c2p: "1С:РПД закрывает ввод первички; «Проверо» добавляет детерминированный контроль связки сметы .gge, КС-6а, договора и 14 допсоглашений (0.00% FAR в CI).",
+          c3t: "3. Пилоты на 2–3 строительных клиентах 1С",
+          c3p: "Быстрый вход через 48-часовой офлайн Shadow Audit без изменения боевой базы 1С заказчика с переходом на подписку 7.8 млн ₽ ARR.",
+          c4t: "4. Резидентство «Сколково» и технологический суверенитет",
+          c4p: "100% Clean-Room IP, регистрация ПО в Роспатенте, включение в Реестр российского ПО Минцифры и тиражирование через партнёрскую сеть 1С.",
+          foot: "Проверо (Provero) · Трек «1С: ИИ Вызов» / Фонд «Сколково»"
+        },
+        buildup: {
+          kicker: "Запрос в Build UP (Сколково × ДОМ.РФ) · PropTech / ConTech 2027",
+          title: "Защитим 3–12% бюджета строек девелоперов и качество залога 214-ФЗ за 48 часов без подключения к 1С",
+          c1t: "1. Бесплатный 48-часовой пилот на объектах партнёров",
+          c1p: "Прогон архива 1 завершённого объекта девелопера в read-only Docker-контейнере с отчётом о двойном актировании и подменах материалов в рублях.",
+          c2t: "2. Контроль траншей проектного финансирования 214-ФЗ",
+          c2p: "Автоматическая сверка каждого КС-2 против обязательной сметы .gge до выдачи транша — критично при снижении покрытия эскроу до 65% (ЦБ РФ).",
+          c3t: "3. Встроенный upsell в банках-кредиторах (7.8 → 25.8 млн ₽)",
+          c3p: "Подключение готового модуля «Проверо.Мандат» (уставы, протоколы, МЧД) внутри тех же банков проектного финансирования при околонулевом CAC.",
+          c4t: "4. Договорная гарантия точности (Verification SLA)",
+          c4p: "Детерминированный контур (.gge/КС-2/КС-6а) подтверждён на 1 050 тестах в CI и подкреплён финансовой ответственностью в пределах подписки.",
+          foot: "Проверо (Provero) · Трек Build UP / ДОМ.РФ и девелопмент"
+        },
+        corp: {
+          kicker: "Запрос в корпоративные акселераторы (МТС StartUp Hub / ФРИИ «Спринт» / Sber500)",
+          title: "Запустим 48-часовой Shadow Audit в капстрое, закупках и ОЦО без изменения корпоративной ERP",
+          c1t: "1. Неинвазивный корпоративный пилот за 48 часов",
+          c1p: "Офлайн Docker-контейнер (0 байт во внешние облака) проверяет архив капстроя или рамочных договоров и за двое суток выдаёт доказательный отчёт расхождений.",
+          c2t: "2. Масштабирование B2B-продаж и трекинг",
+          c2p: "Доступ к корпоративным заказчикам (телеком, ритейл, промышленность, банки), донастройка воронки до 20 клиентов и 240 млн ₽ ARR в 2028 году.",
+          c3t: "3. Вендор-нейтральность и совместимость со стеком",
+          c3p: "Ядро работает поверх любых локальных LLM (включая GigaChat и открытые веса), MWS/частных облаков и закрытых контуров ИБ.",
+          c4t: "4. Масштабирование в Provero Guard и выход в MENA",
+          c4p: "Расширение из отраслевого аудита в горизонтальный шлюз безопасности корпоративных ИИ-агентов (OWASP Agentic 2026) с экспортом на рынки Ближнего Востока.",
+          foot: "Проверо (Provero) · Корпоративные пилоты и B2B-акселерация"
+        },
+        mik: {
+          kicker: "Запрос в 11-й поток «Академии инноваторов» МИК (февраль — май 2027)",
+          title: "За 12 недель выйдем на 2–4 платных аудита (1.3–2.0 млн ₽), пилот на площадке Москвы и Топ-10 Демо-дня",
+          c1t: "1. Трекер МИК и первые 1.3–2.0 млн ₽ выручки",
+          c1p: "Еженедельная калибровка воронки 48-часового Shadow Audit (2–4 платные диагностики) и 1-й годовой контракт на 7.8 млн ₽ ARR.",
+          c2t: "2. Программа пилотного тестирования МИК (>200 площадок)",
+          c2p: "Бесплатный пилот на площадке стройкомплекса, программы реновации Москвы, девелопера, банка или ИЦ «Сколково» + подача на грант МИК (до 2 млн ₽) после рег. ПО и TRL 6.",
+          c3t: "3. Неразмываемый стек 2027 (8–10+ млн ₽, 0% доли)",
+          c3p: "ФСИ «Старт-ИИ-1» (до 5 млн ₽) + грант МИК (до 2 млн ₽) + Yandex Cloud (~485 тыс. ₽) + призовой фонд МВФ на Демо-дне (до 1 млн ₽).",
+          c4t: "4. Финал Топ-10 Демо-дня (май 2027) и Pre-Seed",
+          c4p: "Усиление команды через комьюнити МИК (3 ключевые роли) и выход к фондам и ангелам с живой выручкой под Pre-Seed 35–60 млн ₽.",
+          foot: "Проверо (Provero) · 11-й поток «Академии инноваторов» МИК"
+        }
+      };
+
+      function applyTarget(key) {
+        const cfg = TARGETS[key] || TARGETS.universal;
+        document.getElementById("s12-kicker").textContent = cfg.kicker;
+        document.getElementById("s12-title").textContent = cfg.title;
+        document.getElementById("s12-c1-t").textContent = cfg.c1t;
+        document.getElementById("s12-c1-p").textContent = cfg.c1p;
+        document.getElementById("s12-c2-t").textContent = cfg.c2t;
+        document.getElementById("s12-c2-p").textContent = cfg.c2p;
+        document.getElementById("s12-c3-t").textContent = cfg.c3t;
+        document.getElementById("s12-c3-p").textContent = cfg.c3p;
+        document.getElementById("s12-c4-t").textContent = cfg.c4t;
+        document.getElementById("s12-c4-p").textContent = cfg.c4p;
+        document.getElementById("s12-foot").textContent = cfg.foot;
+      }
+
+      selTarget.addEventListener("change", function () { applyTarget(selTarget.value); });
+      const initialTarget = new URLSearchParams(window.location.search).get("target");
+      if (initialTarget && TARGETS[initialTarget]) {
+        selTarget.value = initialTarget;
+        applyTarget(initialTarget);
+      } else {
+        applyTarget("universal");
+      }
 
       let current = 0;
 
