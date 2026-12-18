@@ -370,3 +370,78 @@ def test_1c_bridge_protocol_export_via_cli(tmp_path: Path) -> None:
     )
     assert clean_proto["ЗапретОплаты"] is False
     assert clean_proto["СтатусВерификации"] == "ПровереноБезРасхождений"
+
+
+# ---------------------------------------------------------------------------
+# 7. Official Hierarchical Minstroy .gge Schemas (RIM 3.01 / BIM / XXE)
+# ---------------------------------------------------------------------------
+
+
+def test_minstroy_rim_301_hierarchical_gge_parsing_and_audit(tmp_path: Path) -> None:
+    out_1c = tmp_path / "rim_1c.json"
+    code = cli_main(
+        [
+            "audit",
+            "--gge",
+            str(ROOT / "examples" / "moscow_minstroy_rim_301.gge.xml"),
+            "--ks2",
+            str(ROOT / "examples" / "ks2_07_overpayment.xml"),
+            "--ks6a",
+            str(ROOT / "examples" / "ks6a_prior.json"),
+            "--format",
+            "1c-json",
+            "--out",
+            str(out_1c),
+        ]
+    )
+    assert code == 2
+    payload = json.loads(out_1c.read_text(encoding="utf-8"))
+    assert payload["ИдентификаторОбъекта"] == "MOSCOW-ZHK-214FZ-014"
+    assert payload["ЗапретОплаты"] is True
+    assert payload["ИтогоВыявленоПереплатРуб"] == "1850000.06"
+    assert payload["ВызововLLMНаСмете"] == 0
+
+
+def test_minstroy_bim_cost_derived_unit_price() -> None:
+    bim_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <Construction xmlns="http://minstroyrf.gov.ru/gge/LocalEstimateBaseIndexMethod/3_01">
+      <Object>
+        <ObjectCode>BIM-OBJ-77</ObjectCode>
+        <LocalEstimateBaseIndexMethod>
+          <Sections>
+            <Section>
+              <Items>
+                <Item>
+                  <Justification>FER-06-01-001</Justification>
+                  <Name>Бетонирование перекрытий</Name>
+                  <Measure>м3</Measure>
+                  <Quantity>200,00</Quantity>
+                  <Cost>
+                    <Total>800 000,00</Total>
+                  </Cost>
+                </Item>
+              </Items>
+            </Section>
+          </Sections>
+        </LocalEstimateBaseIndexMethod>
+      </Object>
+    </Construction>
+    """
+    ks2_ok = """<KS2Act actId="KS2-BIM-01">
+      <Line lineNo="1" code="FER-06-01-001" unit="м3" qty="50" unitPrice="4000.00" total="200000.00"/>
+    </KS2Act>"""
+    res = audit_construction_package(bim_xml, [ks2_ok], prior_ks6a_cumulative={})
+    assert res.object_id == "BIM-OBJ-77"
+    assert res.verdict == "VERIFIED"
+    assert res.total_overpayment_rub == Decimal("0.00")
+
+
+def test_minstroy_nested_xxe_rejected() -> None:
+    malicious = """<?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE Construction [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+    <Construction><Object><ObjectCode>&xxe;</ObjectCode></Object></Construction>
+    """
+    res = audit_construction_package(malicious, ["<KS2Act actId='A1'><Line code='X' unit='м3' qty='1' unitPrice='1' total='1'/></KS2Act>"])
+    assert res.verdict == "BLOCKED_MALFORMED"
+    assert res.findings[0].finding_type == "MALFORMED_XML"
+

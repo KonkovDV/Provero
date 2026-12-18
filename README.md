@@ -36,7 +36,7 @@
 
 | Уровень зрелости | Состав возможностей | Способ независимой проверки |
 | :--- | :--- | :--- |
-| **1. Реализовано в коде и проверяется в CI (декабрь 2026)** | Исполняемый Python MVK ([provero/](provero/)): валидатор `WDL 1.0`, детерминированный парсер `.gge`/КС-2 на `Decimal`, структурная taint-изоляция `CaMeL` + матрица `A0–A5`, fail-safe движок `Mandat`, `Merkle Evidence Ledger` (RFC 6962 + детекция подмены админом БД), CLI, [Dockerfile](Dockerfile), 14 автотестов [pytest](tests/test_provero_mvk.py) и **1 050 кейсов** [Provero Reliability Lab](reliability_lab/reports/BENCHMARK_REPORT.md) (**`0.00% FAR`**, **`p95 = 0.12 мс`**, **`200/200` OWASP Red-Team**, **`100%` Merkle Tamper Detection**) | `pytest -v` и `python -m reliability_lab.runner --enforce-gates` (исполняется в GitHub Actions CI) |
+| **1. Реализовано в коде и проверяется в CI (декабрь 2026)** | Исполняемый Python MVK ([provero/](provero/)): валидатор `WDL 1.0`, детерминированный парсер `.gge` (включая иерархические схемы Минстроя РИМ/БИМ Приказа № 783/пр) и КС-2 на `Decimal`, адаптер `1С:ERP`/`1С:УСО` ([onec_bridge.py](provero/onec_bridge.py)), структурная taint-изоляция `CaMeL` + матрица `A0–A5`, fail-safe движок `Mandat`, `Merkle Evidence Ledger` (RFC 6962 + детекция подмены админом БД), CLI, [Dockerfile](Dockerfile), **18 автотестов** [pytest](tests/test_provero_mvk.py) и **1 050 кейсов** [Provero Reliability Lab](reliability_lab/reports/BENCHMARK_REPORT.md) (**`0.00% FAR`**, **`p95 = 0.07–0.12 мс`**, **`200/200` OWASP Red-Team**, **`100%` Merkle Tamper Detection**) | `pytest -v` и `python -m reliability_lab.runner --enforce-gates` (исполняется в GitHub Actions CI) |
 | **2. Калибровка на пилотах (H1 2027)** | Полевая точность локальных LLM на реальных сканах договоров и уставов заказчиков (30% потока), эмпирическое подтверждение расчётной 15-шаговой модели надёжности (**99.10%**), фактическая конверсия аудитов в годовые контракты и подтверждение маржи эксплуатации | 2–4 платных 48-часовых Shadow Audit + бесплатный пилот на площадке МИК |
 | **3. Платформенный горизонт (2028–2031)** | Горизонтальный шлюз `Provero Guard` (MCP/A2A), распределённый кластер `Temporal + PostgreSQL + Cedar`, экспорт в MENA, киберфизический контур (`VDA 5050` / `Open-RMF`) и межорганизационный клиринг | Архитектурные спецификации [docs/01–18](docs/04_master_architecture.md) |
 
@@ -47,9 +47,10 @@ pip install -e ".[dev]"
 pytest -v
 python -m reliability_lab.runner --enforce-gates
 python -m provero.cli audit \
-  --gge examples/moscow_zhk_estimate.gge.xml \
+  --gge examples/moscow_minstroy_rim_301.gge.xml \
   --ks2 examples/ks2_07_overpayment.xml \
-  --ks6a examples/ks6a_prior.json
+  --ks6a examples/ks6a_prior.json \
+  --format 1c-json
 ```
 
 ### Научно-архитектурный фундамент (*Double-Entry Work*)
@@ -74,7 +75,7 @@ Provero/
 ├── pyproject.toml                  # Метаданные Python-пакета provero-mvk и настройки pytest
 ├── provero/                        # Исполняемый Minimal Viable Kernel (Clean-Room Python 3.11+)
 │   ├── wdl.py                      # Исполняемый валидатор инвариантов WDL 1.0 и шкалы VAL 0–4
-│   ├── gge_parser.py               # Детерминированный парсер .gge / КС-2 / КС-6а (Decimal, XXE-защита)
+│   ├── gge_parser.py               # Детерминированный парсер .gge (MVK + Минстрой РИМ/БИМ) / КС-2 / КС-6а
 │   ├── camel_guard.py              # Структурная taint-изоляция CaMeL + матрица автономности A0–A5
 │   ├── mandat_engine.py            # Fail-safe движок корпоративных полномочий (ЕГРЮЛ/МЧД/устав)
 │   ├── evidence_ledger.py          # Криптографический Merkle Evidence Ledger (RFC 6962 + tamper check)
@@ -84,8 +85,8 @@ Provero/
 ├── reliability_lab/                # Испытательная лаборатория (1 050 кейсов, Red-Team, бенчмарк)
 │   ├── runner.py                   # Воспроизводимый раннер с жёсткими порогами CI (`--enforce-gates`)
 │   └── reports/                    # Автоматические отчёты BENCHMARK_REPORT.md и latest_benchmark.json
-├── tests/                          # Автотесты pytest (WDL, .gge/КС-2, CaMeL, Mandat, Merkle, CLI)
-├── examples/                       # Воспроизводимые XML/JSON-фиксуры московского объекта (1.85 млн ₽)
+├── tests/                          # 18 автотестов pytest (WDL, .gge РИМ/БИМ, КС-2, CaMeL, Mandat, Merkle, 1С)
+├── examples/                       # Воспроизводимые XML/JSON-фиксуры (MVK + Минстрой РИМ 3.01, 1.85 млн ₽)
 ├── .github/workflows/
 │   ├── pages.yml                   # Автодеплой каталога site/ на GitHub Pages
 │   └── docs-audit.yml              # CI: pytest + Reliability Lab (1 050 кейсов) + аудит ссылок и бренда
@@ -168,7 +169,7 @@ flowchart TB
 | **05** | [05_wdl_and_formal_model.md](docs/05_wdl_and_formal_model.md) | Формальная онтология (10 сущностей), 4 теоремы корректности (решётка Denning / Myers–Liskov), спецификация `WDL 1.0` (примеры КС-2/КС-6а и Банк KYB), конечные автоматы и `OCEL 2.0` | Формальные методы / Архитектор |
 | **06** | [06_verification_trust_security.md](docs/06_verification_trust_security.md) | Шкала `VAL 0–4`, байесовский оптимальный порог эскалации $\tau^*$, защита `CaMeL`, Zero-Trust (`SPIFFE`, `Cedar`, `RFC 6962 Transparency Log`), `Anti-Rubber-Stamp HITL`, детекция дрейфа `CUSUM` | CISO / Безопасность ИИ |
 | **07** | [07_physical_ai_and_robotics.md](docs/07_physical_ai_and_robotics.md) | Киберфизический контур (2028–2031): `Simplex Architecture` (Л. Ша) и CBF, изоляция от Safety PLC (`ISO 10218:2025`), `Leased Autonomy`, `VDA 5050 v3.0`, `Open-RMF`, `VLA` и `World-Model Divergence` | Архитектор робототехники / COO |
-| **08** | [08_market_competitors_cases.md](docs/08_market_competitors_cases.md) | Мировые исследования (`MIT NANDA`, `Gartner`, `McKinsey`, `CMU`), корпоративные кейсы, конкуренты (включая `1С:РПД` и `MCP Security`: `Check Point/Lakera`, `Arcade.dev`), Bottom-Up TAM/SAM/SOM | Рыночный аналитик / VC |
+| **08** | [08_market_competitors_cases.md](docs/08_market_competitors_cases.md) | Мировые исследования (`MIT NANDA`, `Gartner`, `McKinsey`, `CMU`), корпоративные кейсы, конкуренты (включая `1С:РПД`, `ЦУС`/`Exon`/`Tangl`/`Larix`/`КПСР ГГЭ`, `m4d.nalog.gov.ru`/`Контур`/`СБИС` и `Check Point/Lakera`, `Palo Alto/Protect AI`), Bottom-Up TAM/SAM/SOM | Рыночный аналитик / VC |
 | **09** | [09_vc_investment_memo.md](docs/09_vc_investment_memo.md) | Инвестиционный меморандум: защитный ров **7 Powers**, риск-взвешенная юнит-экономика (`CVaR`), механизм-дизайн (IR/IC), траектория раундов и ответы на 10 вопросов инвесткомитета | Партнёр VC / CFO |
 | **10** | [10_strategy_wedge_and_roadmap_5y.md](docs/10_strategy_wedge_and_roadmap_5y.md) | Стратегия клиньев, интеграция с 11-м потоком АИ, 5-летняя дорожная карта (2027–2031) с `Gate 0–5`, экспорт в MENA и 7 правил управления продуктом | CEO / Основатель |
 | **11** | [11_glossary_and_references.md](docs/11_glossary_and_references.md) | Единый глоссарий и библиография научных публикаций, отраслевых отчётов, протоколов и нормативных актов | Справочник |
@@ -177,8 +178,8 @@ flowchart TB
 | **14** | [14_global_megatrends_ai_insurance_and_vc_comps.md](docs/14_global_megatrends_ai_insurance_and_vc_comps.md) | Мегатренды 2026–2031: Sequoia *Services-as-Software* (\$6+ трлн), Директива ЕС 2024/2853, страхование ИИ (`Armilla AI`, `Munich Re`), венчурные аналоги (`Temporal $12.55B`, `Sierra $30B`, `Harvey $15.5B`, `Glean $7.2B`) | Партнёр VC / Стратег |
 | **15** | [15_factcheck_operations_and_branding.md](docs/15_factcheck_operations_and_branding.md) | Реестр верифицированных фактов, точная марковская формула надёжности, `Fast/Deep-Path`, 48-часовой Shadow Audit, `ФСИ «Старт-ИИ-1»` и брендовая стратегия «Проверо» | CEO / Операционное управление |
 | **16** | [16_strategic_synthesis_and_dual_track_gtm.md](docs/16_strategic_synthesis_and_dual_track_gtm.md) | Системный синтез стратегии: отстройка от `1С:РПД` (3.50 ₽/стр.), карта `MCP Security`, двухконтурный выход и 5 приоритетных действий до 25 января | Основатель / Руководство |
-| **17** | [17_academy_cohorts_8_9_10_and_global_benchmarks.md](docs/17_academy_cohorts_8_9_10_and_global_benchmarks.md) | Эмпирический разбор награждений 8–10 потоков АИ (все 9 лауреатов МВФ), макроданные ЦБ РФ и Москвы (2026), пилоты и гранты МИК, мировые сделки 2026 (`Trimble/Document Crunch`, `Trunk Tools`) и стандарты (`OWASP Agentic 2026`, `NIST`) | Основатель / Отбор МИК / VC |
-| **18** | [18_founder_engineering_assets_and_ip_audit.md](docs/18_founder_engineering_assets_and_ip_audit.md) | Аудит 28 репозиториев основателя (`KonkovDV`), готовые MIT-модули TRL 4 (`Vesta`, `Mandat`, `AeroBIM`, `SynAPS`, `fsp-talent`, `DeftSort`) и строгий Clean-Room IP Firewall | Основатель / Юрист IP / VC |
+| **17** | [17_academy_cohorts_8_9_10_and_global_benchmarks.md](docs/17_academy_cohorts_8_9_10_and_global_benchmarks.md) | Эмпирический разбор награждений 8–10 потоков АИ (все 9 лауреатов МВФ), макроданные ЦБ РФ и Москвы (2026), пилоты и гранты МИК, мировые сделки 2025–2026 (`Trimble/Document Crunch`, `Trunk Tools`, `Check Point/Lakera`, `Palo Alto/Protect AI`) и стандарты (`OWASP Agentic 2026`, `NIST`) | Основатель / Отбор МИК / VC |
+| **18** | [18_founder_engineering_assets_and_ip_audit.md](docs/18_founder_engineering_assets_and_ip_audit.md) | Аудит 29 публичных репозиториев основателя (`KonkovDV`), готовые MIT-модули TRL 4 (`Vesta`, `Mandat`, `AeroBIM`, `SynAPS`, `fsp-talent`, `DeftSort`), Clean-Room IP Firewall и OSINT-проверка бренда | Основатель / Юрист IP / VC |
 
 ---
 

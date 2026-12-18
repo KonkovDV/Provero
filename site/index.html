@@ -229,7 +229,7 @@
         <div class="section-head">
           <div class="section-kicker">Воспроизводимые доказательства · Provero Reliability Lab (CI)</div>
           <h2>Чёткая граница между доказанным в коде и целевым горизонтом</h2>
-          <p>В репозитории опубликован исполняемый Python MVK (<span class="mono">provero/</span>), <span class="mono">Dockerfile</span>, 14 автотестов <span class="mono">pytest</span> и испытательный стенд <span class="mono">Reliability Lab</span> (1 050 кейсов, запускается в GitHub Actions CI на каждом коммите).</p>
+          <p>В репозитории опубликован исполняемый Python MVK (<span class="mono">provero/</span>, включая парсер иерархических XML-смет Минстроя РИМ/БИМ и адаптер <span class="mono">1С:ERP/УСО</span>), <span class="mono">Dockerfile</span>, 18 автотестов <span class="mono">pytest</span> и испытательный стенд <span class="mono">Reliability Lab</span> (1 050 кейсов, запускается в GitHub Actions CI на каждом коммите).</p>
         </div>
 
         <div class="grid-4" style="margin-bottom:24px;">
@@ -267,7 +267,7 @@
             <tbody>
               <tr class="row-highlight">
                 <td><strong>1. Реализовано и проверяется в CI</strong></td>
-                <td>Python MVK (<span class="mono">provero/</span>), парсер <span class="mono">.gge</span>/КС-2, <span class="mono">CaMeL</span> taint tracking, <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 1 050 тест-кейсов</td>
+                <td>Python MVK (<span class="mono">provero/</span>), парсер <span class="mono">.gge</span> (РИМ/БИМ) и КС-2, адаптер 1С (<span class="mono">onec_bridge.py</span>), <span class="mono">CaMeL</span> taint tracking, <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 18 тестов <span class="mono">pytest</span> и 1 050 тест-кейсов</td>
                 <td><a href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener" class="mono" style="color:var(--emerald-dark); font-weight:700;">BENCHMARK_REPORT.md →</a></td>
               </tr>
               <tr>
@@ -292,7 +292,7 @@
         <div class="section-head">
           <div class="section-kicker">Подтверждённый инженерный задел TRL 4 (100% Clean-Room IP)</div>
           <h2>Открытые MIT-модули основателя Дмитрия Конькова (<span class="mono">github.com/KonkovDV</span>)</h2>
-          <p>28 публичных репозиториев с CI, CodeQL и OpenSSF Scorecard — коммерческое ядро «Проверо» опирается на действующий проверенный код без копилефт-зависимостей.</p>
+          <p>29 публичных репозиториев с CI, CodeQL и OpenSSF Scorecard (28 базовых инженерных проектов + Provero) — коммерческое ядро «Проверо» опирается на действующий проверенный код без копилефт-зависимостей.</p>
         </div>
 
         <div class="grid-4">

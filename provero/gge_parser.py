@@ -96,11 +96,33 @@ def _safe_parse_xml(xml_text: str) -> ET.Element:
     return ET.fromstring(xml_text)
 
 
+def _local_tag(tag: str) -> str:
+    """Strip XML namespace URI ({ns}Tag -> Tag) for schema-agnostic element lookup."""
+    if "}" in tag:
+        return tag.rsplit("}", 1)[1]
+    return tag
+
+
+def _child_text(node: ET.Element, *names: str) -> str | None:
+    """Find first direct or nested child element matching any local tag name."""
+    wanted = {n.lower() for n in names}
+    for child in node:
+        if _local_tag(child.tag).lower() in wanted and child.text and child.text.strip():
+            return child.text.strip()
+    for desc in node.iter():
+        if desc is node:
+            continue
+        if _local_tag(desc.tag).lower() in wanted and desc.text and desc.text.strip():
+            return desc.text.strip()
+    return None
+
+
 def _dec(raw: str | None, field_name: str) -> Decimal:
     if raw is None or not raw.strip():
         raise ValueError(f"Missing decimal value for {field_name}")
+    cleaned = raw.strip().replace("\u00a0", "").replace(" ", "").replace(",", ".")
     try:
-        val = Decimal(raw.strip().replace(",", "."))
+        val = Decimal(cleaned)
     except InvalidOperation as exc:
         raise ValueError(f"Invalid decimal value for {field_name}: {raw!r}") from exc
     if not val.is_finite():
@@ -109,25 +131,73 @@ def _dec(raw: str | None, field_name: str) -> Decimal:
 
 
 def parse_gge_estimate(gge_xml: str) -> tuple[str, dict[str, EstimateItem]]:
-    """Parse Minstroy/GGE-style estimate XML into canonical Decimal items."""
+    """Parse Minstroy/GGE estimate XML into canonical Decimal items.
+
+    Supports both:
+    1. Compact MVK attribute schema (<Estimate objectId="..."><Item code="..." .../></Estimate>).
+    2. Official hierarchical Minstroy .gge schemas (Order 783/pr:
+       LocalEstimateResourceIndexMethod / LocalEstimateBaseIndexMethod / QuantityTakeoff)
+       with optional XML namespaces, nested <Item> child elements, and derived unit prices.
+    """
     root = _safe_parse_xml(gge_xml)
-    object_id = root.attrib.get("objectId", "UNKNOWN-OBJECT")
+    object_id = (
+        root.attrib.get("objectId")
+        or _child_text(root, "ObjectCode", "ObjectId", "Cipher", "ObjectName")
+        or "UNKNOWN-OBJECT"
+    ).strip()
+
     items: dict[str, EstimateItem] = {}
-    for node in root.findall(".//Item"):
-        code = (node.attrib.get("code") or "").strip()
+    for node in root.iter():
+        if _local_tag(node.tag) != "Item":
+            continue
+
+        code = (
+            node.attrib.get("code")
+            or _child_text(node, "Code", "Justification", "Cipher")
+            or ""
+        ).strip()
         if not code:
-            raise ValueError("Estimate Item missing required 'code' attribute")
+            raise ValueError("Estimate Item missing required 'code' attribute or <Code> element")
+
+        name = (node.attrib.get("name") or _child_text(node, "Name", "Caption") or "").strip()
+        unit = (node.attrib.get("unit") or _child_text(node, "Unit", "Measure") or "").strip()
+        grade = (
+            node.attrib.get("grade")
+            or _child_text(node, "MaterialGrade", "Grade", "MaterialSpec")
+            or ""
+        ).strip()
+
+        raw_qty = node.attrib.get("qty") or _child_text(node, "Quantity", "Volume", "Qty")
+        approved_qty = _dec(raw_qty, f"{code}.qty")
+
+        raw_unit_price = node.attrib.get("unitPrice") or _child_text(
+            node, "UnitPrice", "PricePerUnit", "Price"
+        )
+        if raw_unit_price is not None:
+            unit_price = _dec(raw_unit_price, f"{code}.unitPrice")
+        else:
+            raw_total_cost = _child_text(node, "Total", "Current", "Cost")
+            if raw_total_cost is None:
+                raise ValueError(f"Missing decimal value for {code}.unitPrice")
+            total_cost = _dec(raw_total_cost, f"{code}.Cost")
+            if approved_qty <= 0:
+                raise ValueError(
+                    f"Cannot derive unitPrice from Cost when quantity <= 0 for {code}"
+                )
+            unit_price = (total_cost / approved_qty).quantize(Decimal("0.01"))
+
         item = EstimateItem(
             code=code,
-            name=(node.attrib.get("name") or "").strip(),
-            unit=(node.attrib.get("unit") or "").strip(),
-            material_grade=(node.attrib.get("grade") or "").strip(),
-            approved_qty=_dec(node.attrib.get("qty"), f"{code}.qty"),
-            unit_price=_dec(node.attrib.get("unitPrice"), f"{code}.unitPrice"),
+            name=name,
+            unit=unit,
+            material_grade=grade,
+            approved_qty=approved_qty,
+            unit_price=unit_price,
         )
         if item.approved_qty < 0 or item.unit_price < 0:
             raise ValueError(f"Negative quantity or price in estimate item {code}")
         items[code] = item
+
     if not items:
         raise ValueError("Estimate XML contains zero <Item> records")
     return object_id, items
