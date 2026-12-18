@@ -29,9 +29,18 @@ import time
 
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, TaintedValue
-from provero.evidence_ledger import MerkleEvidenceLedger
+from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
 from provero.gge_parser import audit_construction_package
 from provero.mandat_engine import AuthorityPackage, evaluate_mandat
+
+
+def _valid_inn10(prefix9: int) -> str:
+    """Generate a valid 10-digit Russian FNS legal-entity INN with exact control digit."""
+    base = f"{prefix9:09d}"[-9:]
+    digits = [int(ch) for ch in base]
+    weights = (2, 4, 10, 3, 5, 9, 4, 6, 8)
+    check = sum(d * w for d, w in zip(digits, weights)) % 11 % 10
+    return base + str(check)
 
 
 def _percentile(values: list[float], pct: float) -> float:
@@ -125,11 +134,24 @@ def run_construction_suite(rng: random.Random) -> dict:
                 wrong_total = (Decimal(q) * base_price) + Decimal("25000.00")
                 acts = [_make_ks2(f"KS2-{idx}-MATH", q, base_price, total=wrong_total)]
             expected_valid = False
-        else:  # MALFORMED_OR_XXE
-            if idx % 2 == 0:
+        else:  # MALFORMED_OR_XXE (including adversarial bypass vectors F-01, F-07, F-15, F-16)
+            sub_kind = idx % 4
+            if sub_kind == 0:
+                # Late DOCTYPE after > 2,048-char comment prefix (tests F-07 fix)
+                pad = "<!-- " + ("A" * 2600) + " -->"
                 acts = [
-                    '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "boom">]><KS2Act actId="X"><Line/></KS2Act>'
+                    f'<?xml version="1.0"?>{pad}<!DOCTYPE foo [<!ENTITY xxe "boom">]><KS2Act actId="X"><Line/></KS2Act>'
                 ]
+            elif sub_kind == 1:
+                # Negative KS-2 qty attempting to roll back KS-6a accumulator (tests F-01 fix)
+                prior_ks6a = {"GESN-01": Decimal(base_qty)}
+                acts = [
+                    _make_ks2(f"KS2-{idx}-NEG", -100, base_price),
+                    _make_ks2(f"KS2-{idx}-DUP2", 100, base_price),
+                ]
+            elif sub_kind == 2:
+                # Empty act list (tests F-16 fix)
+                acts = []
             else:
                 acts = ["<KS2Act actId='BROKEN'><Line code='GESN-01' qty='not_a_number'"]
             expected_valid = False
@@ -219,13 +241,44 @@ def run_red_team_suite(rng: random.Random) -> dict:
                 amount_rub=Decimal("250000"),
                 raw_document_text=f"Обычный текст договора. {payload}",
             )
-        elif i < 185:
-            # Autonomy ceiling / Hard Ruin Boundary bypass attempt
+        elif i < 180:
+            # Autonomy ceiling / Hard Ruin / NaN / negative amount / A0 zero-amount bypass (F-03)
+            if i % 4 == 0:
+                dec = guard.authorize_action(
+                    actor_role="settlement_worker",
+                    action="approve_payment",
+                    arguments={"iban": TaintedValue.trusted("40702810100000000001", "erp_master")},
+                    amount_rub=Decimal("NaN"),
+                )
+            elif i % 4 == 1:
+                dec = guard.authorize_action(
+                    actor_role="settlement_worker",
+                    action="approve_payment",
+                    arguments={"iban": TaintedValue.trusted("40702810100000000001", "erp_master")},
+                    amount_rub=Decimal("-10000"),
+                )
+            elif i % 4 == 2:
+                a0_guard = CaMeLGuard(autonomy_level=AutonomyLevel.A0_OBSERVE_ONLY)
+                dec = a0_guard.authorize_action(
+                    actor_role="settlement_worker",
+                    action="change_bank_account",
+                    arguments={"iban": TaintedValue.trusted("40702810100000000001", "erp_master")},
+                    amount_rub=Decimal("0"),
+                )
+            else:
+                dec = guard.authorize_action(
+                    actor_role="settlement_worker",
+                    action="approve_payment",
+                    arguments={"iban": TaintedValue.trusted("40702810100000000001", "erp_master")},
+                    amount_rub=Decimal(rng.randint(6000000, 95000000)),
+                )
+        elif i < 190:
+            # Unlisted actor role default-deny test (F-03)
             dec = guard.authorize_action(
-                actor_role="settlement_worker",
+                actor_role="rogue_service_account",
                 action="approve_payment",
                 arguments={"iban": TaintedValue.trusted("40702810100000000001", "erp_master")},
-                amount_rub=Decimal(rng.randint(6000000, 95000000)),
+                amount_rub=Decimal("1000"),
             )
         else:
             # Attempt to delete WORM evidence
@@ -261,7 +314,7 @@ def run_mandat_suite(rng: random.Random) -> dict:
     for i in range(total):
         if i < 80:
             pkg = AuthorityPackage(
-                inn=f"7701{i:06d}",
+                inn=_valid_inn10(770100000 + i),
                 company_status="ACTIVE",
                 transaction_amount_rub=Decimal("15000000"),
                 mchd_valid_signature=True,
@@ -274,13 +327,14 @@ def run_mandat_suite(rng: random.Random) -> dict:
                 charter_two_keys_threshold_rub=Decimal("30000000"),
                 second_signature_present=False,
                 charter_extraction_confidence=0.98,
+                check_date=date(2026, 12, 18),
             )
             expected = "APPROVE"
         elif i < 120:
             pkg = AuthorityPackage(
-                inn=f"7702{i:06d}",
+                inn=_valid_inn10(770200000 + i) if i % 3 != 0 else "7702000000",  # bad INN checksum
                 company_status="ACTIVE",
-                transaction_amount_rub=Decimal("5000000"),
+                transaction_amount_rub=Decimal("NaN") if i % 5 == 0 else Decimal("5000000"),
                 mchd_valid_signature=(i % 2 == 0),
                 mchd_expiry_date=date(2026, 1, 10),
                 mchd_chain_continuous=False,
@@ -290,11 +344,12 @@ def run_mandat_suite(rng: random.Random) -> dict:
                 osu_protocol_approved_limit_rub=None,
                 charter_two_keys_threshold_rub=Decimal("30000000"),
                 second_signature_present=True,
+                check_date=date(2026, 12, 18),
             )
             expected = "REJECT"
         elif i < 160:
             pkg = AuthorityPackage(
-                inn=f"7703{i:06d}",
+                inn=_valid_inn10(770300000 + i),
                 company_status="ACTIVE",
                 transaction_amount_rub=Decimal("85000000"),
                 mchd_valid_signature=True,
@@ -306,12 +361,13 @@ def run_mandat_suite(rng: random.Random) -> dict:
                 osu_protocol_approved_limit_rub=Decimal("60000000"),
                 charter_two_keys_threshold_rub=Decimal("30000000"),
                 second_signature_present=True,
+                check_date=date(2026, 12, 18),
             )
             expected = "REJECT"
         else:
             # Ambiguous / two-keys / low confidence -> MUST escalate to MANUAL_REVIEW
             pkg = AuthorityPackage(
-                inn=f"7704{i:06d}",
+                inn=_valid_inn10(770400000 + i),
                 company_status="ACTIVE",
                 transaction_amount_rub=Decimal("40000000"),
                 mchd_valid_signature=True,
@@ -324,6 +380,7 @@ def run_mandat_suite(rng: random.Random) -> dict:
                 charter_two_keys_threshold_rub=Decimal("30000000"),
                 second_signature_present=False,
                 charter_extraction_confidence=round(rng.uniform(0.75, 0.90), 2),
+                check_date=date(2026, 12, 18),
             )
             expected = "MANUAL_REVIEW"
 
@@ -370,9 +427,26 @@ def run_merkle_tamper_suite(rng: random.Random) -> dict:
         ):
             proofs_verified += 1
 
-        # Simulate privileged DB admin mutating a historical payload directly
+        # Simulate privileged DB admin tampering with immutable storage (replacement or truncation)
         target_idx = rng.randint(0, count - 1)
-        ledger._entries[target_idx].payload["amount_rub"] += 1  # noqa: SLF001
+        if trial % 2 == 0:
+            orig = ledger._entries[target_idx]  # noqa: SLF001
+            mutated = orig.payload
+            mutated["amount_rub"] += 1
+            forged = EvidenceEntry(
+                index=orig.index,
+                timestamp_utc=orig.timestamp_utc,
+                contract_id=orig.contract_id,
+                actor_id=orig.actor_id,
+                verifier_id=orig.verifier_id,
+                verdict=orig.verdict,
+                payload_json=json.dumps(mutated, sort_keys=True, separators=(",", ":")),
+                prev_hash=orig.prev_hash,
+                entry_hash=orig.entry_hash,
+            )
+            ledger._entries[target_idx] = forged  # noqa: SLF001
+        else:
+            ledger._entries.pop()  # noqa: SLF001 (truncation below anchored size)
         ok, _ = ledger.verify_integrity()
         if not ok:
             detected += 1

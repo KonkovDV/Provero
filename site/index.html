@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Проверо (Provero) — Закрытый ИИ-аудитор строительных актов КС-2 и смет ПСД</title>
   <meta name="description" content="Проверо — отечественный on-premise ИИ-аудитор строительных актов КС-2/КС-3 и смет ПСД (.gge). За 48 часов без подключения к 1С выявляет переплаты на миллионы рублей и блокирует атаки на ИИ.">
@@ -229,7 +230,7 @@
         <div class="section-head">
           <div class="section-kicker">Воспроизводимые доказательства · Provero Reliability Lab (CI)</div>
           <h2>Чёткая граница между доказанным в коде и целевым горизонтом</h2>
-          <p>В репозитории опубликован исполняемый Python MVK (<span class="mono">provero/</span>, включая парсер иерархических XML-смет Минстроя РИМ/БИМ и адаптер <span class="mono">1С:ERP/УСО</span>), <span class="mono">Dockerfile</span>, 18 автотестов <span class="mono">pytest</span> и испытательный стенд <span class="mono">Reliability Lab</span> (1 050 кейсов, запускается в GitHub Actions CI на каждом коммите).</p>
+          <p>В репозитории опубликован исполняемый Python MVK (<span class="mono">provero/</span>, включая парсер иерархических XML-смет Минстроя РИМ/БИМ и адаптер <span class="mono">1С:ERP/УСО</span>), <span class="mono">Dockerfile</span>, 28 автотестов <span class="mono">pytest</span> и испытательный стенд <span class="mono">Reliability Lab</span> (1 050 кейсов, запускается в GitHub Actions CI на каждом коммите).</p>
         </div>
 
         <div class="grid-4" style="margin-bottom:24px;">
@@ -267,7 +268,7 @@
             <tbody>
               <tr class="row-highlight">
                 <td><strong>1. Реализовано и проверяется в CI</strong></td>
-                <td>Python MVK (<span class="mono">provero/</span>), парсер <span class="mono">.gge</span> (РИМ/БИМ) и КС-2, адаптер 1С (<span class="mono">onec_bridge.py</span>), <span class="mono">CaMeL</span> taint tracking, <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 18 тестов <span class="mono">pytest</span> и 1 050 тест-кейсов</td>
+                <td>Python MVK (<span class="mono">provero/</span>), парсер <span class="mono">.gge</span> (РИМ/БИМ) и КС-2, адаптер 1С (<span class="mono">onec_bridge.py</span>), <span class="mono">CaMeL</span> taint tracking, <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 28 тестов <span class="mono">pytest</span> и 1 050 тест-кейсов</td>
                 <td><a href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener" class="mono" style="color:var(--emerald-dark); font-weight:700;">BENCHMARK_REPORT.md →</a></td>
               </tr>
               <tr>

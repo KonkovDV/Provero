@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Интерактивное демо — Проверо (Provero) · 4 режима проверки</title>
   <meta name="description" content="Интерактивное демо Проверо без регистрации: проверка КС-2 против XML-сметы .gge (1.85 млн ₽), блокировка промпт-инъекции в PDF, проверка устава/МЧД и отчёт 1 050 тестов CI.">
@@ -294,7 +295,7 @@
       <div class="section-head" style="margin-bottom:20px;">
         <div class="section-kicker">Интерактивная браузерная песочница · Реальные вычисления локально в JS (0 байт в сеть)</div>
         <h2>Проверяем строительные акты КС-2 со сметой до оплаты — находим переплату 1 850 000.06 ₽</h2>
-        <p>Все расчёты ниже выполняются <strong>реально в браузере</strong> (парсер XML <span class="mono">DOMParser</span>, точная целочисленная арифметика копеек, taint-проверка <span class="mono">CaMeL</span>, движок правил <span class="mono">Mandat</span> и битово-точный <span class="mono">FIPS 180-4 SHA-256</span>) — вы можете менять входные XML и суммы вручную. Воспроизводимое серверное Python-ядро (<span class="mono">provero/</span>), 18 тестов <span class="mono">pytest</span> и 1 050 кейсов <span class="mono">Reliability Lab</span> проверяются в GitHub Actions CI (вкладка 4).</p>
+        <p>Все расчёты ниже выполняются <strong>реально в браузере</strong> (парсер XML <span class="mono">DOMParser</span>, точная целочисленная арифметика копеек, taint-проверка <span class="mono">CaMeL</span>, движок правил <span class="mono">Mandat</span> и битово-точный <span class="mono">FIPS 180-4 SHA-256</span>) — вы можете менять входные XML и суммы вручную. Воспроизводимое серверное Python-ядро (<span class="mono">provero/</span>), 28 тестов <span class="mono">pytest</span> и 1 050 кейсов <span class="mono">Reliability Lab</span> проверяются в GitHub Actions CI (вкладка 4).</p>
       </div>
 
       <!-- 4 MODE TABS -->
@@ -577,7 +578,7 @@
               <tbody>
                 <tr class="row-highlight">
                   <td><span class="pill pill-green">1. Реализовано и проверено в CI</span></td>
-                  <td>Исполняемый Python MVK (<span class="mono">provero/</span>): валидатор WDL 1.0, детерминированный парсер <span class="mono">.gge</span> (включая иерархические схемы Минстроя РИМ/БИМ) и КС-2 на <span class="mono">Decimal</span>, адаптер 1С (<span class="mono">onec_bridge.py</span>), защита <span class="mono">CaMeL</span> (taint tracking + A0–A5), движок <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 18 тестов <span class="mono">pytest</span> и 1 050 кейсов <span class="mono">Reliability Lab</span></td>
+                  <td>Исполняемый Python MVK (<span class="mono">provero/</span>): валидатор WDL 1.0, детерминированный парсер <span class="mono">.gge</span> (включая иерархические схемы Минстроя РИМ/БИМ) и КС-2 на <span class="mono">Decimal</span>, адаптер 1С (<span class="mono">onec_bridge.py</span>), защита <span class="mono">CaMeL</span> (taint tracking + A0–A5), движок <span class="mono">Mandat</span>, <span class="mono">Merkle Evidence Ledger</span>, CLI, <span class="mono">Dockerfile</span>, 28 тестов <span class="mono">pytest</span> и 1 050 кейсов <span class="mono">Reliability Lab</span></td>
                   <td><span class="mono">pytest -v</span> · <span class="mono">python -m reliability_lab.runner --enforce-gates</span> · GitHub Actions CI</td>
                 </tr>
                 <tr>
@@ -902,7 +903,7 @@
 
         return {
           product: "Provero.Stroy Browser Sandbox (live DOMParser JS)",
-          server_mvk_ref: "provero/gge_parser.py (18 pytest + 1 050 Reliability Lab CI)",
+          server_mvk_ref: "provero/gge_parser.py (28 pytest + 1 050 Reliability Lab CI)",
           wdl_spec: "urn:provero:wdl:1.0-rc",
           contour: "CLIENT-SIDE LOCAL EXECUTION / 0 BYTES TO NETWORK",
           object_id: objectId,

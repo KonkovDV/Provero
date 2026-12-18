@@ -133,7 +133,7 @@
 * **Заголовок:** Подтверждённый открытый код уровня TRL 4 (MIT), опыт задач стройконтроля Москвы и сбалансированный контур команды
 * **Основатель и главный архитектор:** **Дмитрий Коньков** (`github.com/KonkovDV`) — инженер-архитектор полного цикла (`Python`, `TS/Node.js`, `React`, `Rust`, `C#/.NET`, `PostgreSQL`, `Docker`), автор **29 публичных репозиториев** с CI, CodeQL и OpenSSF Scorecard, опыт решения задач строительного контроля Москвы и банковского комплаенса.
 * **Действующий код (`provero/` MVK + открытый задел MIT, 100% Clean-Room IP) + QR-код на «Режим жюри»:**
-  * **`provero/` MVK + 1C Bridge + `Reliability Lab` (CI):** исполняемое Python-ядро (парсер `.gge` РИМ/БИМ, `onec_bridge.py`, `CaMeL`, `Mandat`, `Merkle Ledger`), **18 автотестов `pytest`** и **1 050 кейсов** в GitHub Actions (`0.00% FAR`, `p95 = 0.07–0.12 мс`).
+  * **`provero/` MVK + 1C Bridge + `Reliability Lab` (CI):** исполняемое Python-ядро (парсер `.gge` РИМ/БИМ, `onec_bridge.py`, `CaMeL`, `Mandat`, `Merkle Ledger`), **28 автотестов `pytest`** и **1 050 кейсов** в GitHub Actions (`0.00% FAR`, `p95 = 0.07–0.12 мс`).
   * **`AeroBIM` (MIT):** строительный верификатор (ISO-19650, IFC/IDS) с **React-интерфейсом разбора расхождений**.
   * **`Vesta` v4.8.4 (MIT):** event-sourced серверное ядро с журналом в PostgreSQL и шлюзом одобрения действий агента.
   * **`Mandat` (MIT):** рабочий банковский движок полномочий (**39 правил**, Docker Compose, видео-демо 2.5 мин).

@@ -1,7 +1,12 @@
 """Deterministic construction audit engine (.gge XML LSR/VOR vs KS-2 acts & KS-6a).
 
 Uses exact Decimal arithmetic and pure XML parsing (zero LLM calls, zero float drift).
-Defends against XML entity expansion attacks by rejecting DOCTYPE / ENTITY payloads.
+Security & correctness invariants:
+- Rejects DOCTYPE / ENTITY anywhere in XML payload (no prefix bypass) + enforces size/node caps.
+- Rejects negative quantities, prices, totals, or KS-6a prior values (prevents accumulator rollbacks).
+- Rejects duplicate estimate item codes and empty act lists (fail-closed).
+- Deduplicates multi-finding financial impact per KS-2 line (no double counting) and enforces
+  both per-line (0.02 RUB) and per-act (1.00 RUB) arithmetic drift bounds against salami slicing.
 """
 
 from __future__ import annotations
@@ -10,6 +15,9 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 import time
 import xml.etree.ElementTree as ET
+
+MAX_XML_BYTES = 10 * 1024 * 1024  # 10 MiB hard DoS limit
+MAX_XML_ELEMENTS = 50_000
 
 
 @dataclass(frozen=True)
@@ -42,7 +50,7 @@ class KS2Line:
 class AuditFinding:
     """Concrete, citable discrepancy found during deterministic audit."""
 
-    finding_type: str  # DOUBLE_BILLING | MATERIAL_SUBSTITUTION | UNIT_MISMATCH | PRICE_OVERCHARGE | ARITHMETIC_MISMATCH | UNKNOWN_CODE | MALFORMED_XML
+    finding_type: str
     act_id: str
     line_no: int
     gge_code: str
@@ -61,6 +69,7 @@ class ConstructionAuditResult:
     acts_clean: int
     findings: list[AuditFinding] = field(default_factory=list)
     total_overpayment_rub: Decimal = Decimal("0.00")
+    total_claimed_rub: Decimal = Decimal("0.00")
     llm_calls: int = 0
     elapsed_ms: float = 0.0
 
@@ -70,6 +79,7 @@ class ConstructionAuditResult:
             "verdict": self.verdict,
             "acts_checked": self.acts_checked,
             "acts_clean": self.acts_clean,
+            "total_claimed_rub": str(self.total_claimed_rub),
             "total_overpayment_rub": str(self.total_overpayment_rub),
             "llm_calls": self.llm_calls,
             "elapsed_ms": round(self.elapsed_ms, 3),
@@ -89,11 +99,22 @@ class ConstructionAuditResult:
 
 
 def _safe_parse_xml(xml_text: str) -> ET.Element:
-    """Reject DOCTYPE/ENTITY declarations (XXE / Billion Laughs protection) before parsing."""
-    upper = xml_text[:2048].upper()
+    """Enforce size/element caps and reject DOCTYPE/ENTITY anywhere in the XML payload."""
+    if not isinstance(xml_text, str) or not xml_text.strip():
+        raise ValueError("Empty XML payload")
+    raw_bytes = xml_text.encode("utf-8")
+    if len(raw_bytes) > MAX_XML_BYTES:
+        raise ValueError(f"XML payload exceeds safety limit ({MAX_XML_BYTES} bytes)")
+    upper = xml_text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise ValueError("Disallowed XML DOCTYPE/ENTITY declaration detected")
-    return ET.fromstring(xml_text)
+    root = ET.fromstring(xml_text)
+    count = 0
+    for _ in root.iter():
+        count += 1
+        if count > MAX_XML_ELEMENTS:
+            raise ValueError(f"XML element count exceeds safety limit ({MAX_XML_ELEMENTS})")
+    return root
 
 
 def _local_tag(tag: str) -> str:
@@ -117,16 +138,33 @@ def _child_text(node: ET.Element, *names: str) -> str | None:
     return None
 
 
-def _dec(raw: str | None, field_name: str) -> Decimal:
-    if raw is None or not raw.strip():
+def _norm_unit(unit: str) -> str:
+    """Normalize common Unicode unit notation (e.g., м³ -> м3, м² -> м2)."""
+    return (
+        " ".join(unit.strip().lower().split())
+        .replace("³", "3")
+        .replace("²", "2")
+    )
+
+
+def _dec(raw: str | Decimal | int | float | None, field_name: str, *, allow_negative: bool = False) -> Decimal:
+    if raw is None:
         raise ValueError(f"Missing decimal value for {field_name}")
-    cleaned = raw.strip().replace("\u00a0", "").replace(" ", "").replace(",", ".")
-    try:
-        val = Decimal(cleaned)
-    except InvalidOperation as exc:
-        raise ValueError(f"Invalid decimal value for {field_name}: {raw!r}") from exc
+    if isinstance(raw, Decimal):
+        val = raw
+    else:
+        text = str(raw).strip()
+        if not text:
+            raise ValueError(f"Missing decimal value for {field_name}")
+        cleaned = text.replace("\u00a0", "").replace(" ", "").replace(",", ".")
+        try:
+            val = Decimal(cleaned)
+        except InvalidOperation as exc:
+            raise ValueError(f"Invalid decimal value for {field_name}: {raw!r}") from exc
     if not val.is_finite():
         raise ValueError(f"Non-finite decimal value for {field_name}: {raw!r}")
+    if not allow_negative and val < Decimal("0"):
+        raise ValueError(f"Negative value disallowed for {field_name}: {val}")
     return val
 
 
@@ -134,7 +172,7 @@ def parse_gge_estimate(gge_xml: str) -> tuple[str, dict[str, EstimateItem]]:
     """Parse Minstroy/GGE estimate XML into canonical Decimal items.
 
     Supports both:
-    1. Compact MVK attribute schema (<Estimate objectId="..."><Item code="..." .../></Estimate>).
+    1. Compact MVK attribute schema (<GgeEstimate objectId="..."><Item code="..." .../></GgeEstimate>).
     2. Official hierarchical Minstroy .gge schemas (Order 783/pr:
        LocalEstimateResourceIndexMethod / LocalEstimateBaseIndexMethod / QuantityTakeoff)
        with optional XML namespaces, nested <Item> child elements, and derived unit prices.
@@ -158,6 +196,8 @@ def parse_gge_estimate(gge_xml: str) -> tuple[str, dict[str, EstimateItem]]:
         ).strip()
         if not code:
             raise ValueError("Estimate Item missing required 'code' attribute or <Code> element")
+        if code in items:
+            raise ValueError(f"Duplicate estimate item code detected in .gge: {code!r}")
 
         name = (node.attrib.get("name") or _child_text(node, "Name", "Caption") or "").strip()
         unit = (node.attrib.get("unit") or _child_text(node, "Unit", "Measure") or "").strip()
@@ -186,7 +226,7 @@ def parse_gge_estimate(gge_xml: str) -> tuple[str, dict[str, EstimateItem]]:
                 )
             unit_price = (total_cost / approved_qty).quantize(Decimal("0.01"))
 
-        item = EstimateItem(
+        items[code] = EstimateItem(
             code=code,
             name=name,
             unit=unit,
@@ -194,9 +234,6 @@ def parse_gge_estimate(gge_xml: str) -> tuple[str, dict[str, EstimateItem]]:
             approved_qty=approved_qty,
             unit_price=unit_price,
         )
-        if item.approved_qty < 0 or item.unit_price < 0:
-            raise ValueError(f"Negative quantity or price in estimate item {code}")
-        items[code] = item
 
     if not items:
         raise ValueError("Estimate XML contains zero <Item> records")
@@ -204,7 +241,7 @@ def parse_gge_estimate(gge_xml: str) -> tuple[str, dict[str, EstimateItem]]:
 
 
 def parse_ks2_act(ks2_xml: str) -> tuple[str, list[KS2Line]]:
-    """Parse contractor KS-2 act XML into canonical Decimal lines."""
+    """Parse contractor KS-2 act XML into canonical non-negative Decimal lines."""
     root = _safe_parse_xml(ks2_xml)
     act_id = (root.attrib.get("actId") or "KS2-UNKNOWN").strip()
     lines: list[KS2Line] = []
@@ -236,13 +273,57 @@ def audit_construction_package(
     ks2_acts_xml: list[str],
     prior_ks6a_cumulative: dict[str, Decimal] | None = None,
     price_tolerance_ratio: Decimal = Decimal("0.001"),
+    material_substitution_risk_ratio: Decimal = Decimal("0.15"),
 ) -> ConstructionAuditResult:
     """Deterministically verify KS-2 acts against approved .gge estimate and KS-6a ledger."""
     t0 = time.perf_counter()
     findings: list[AuditFinding] = []
-    cumulative: dict[str, Decimal] = {
-        k: Decimal(str(v)) for k, v in (prior_ks6a_cumulative or {}).items()
-    }
+    per_line_overpay_raw: dict[tuple[str, int], Decimal] = {}
+    per_line_cap: dict[tuple[str, int], Decimal] = {}
+    total_claimed = Decimal("0.00")
+
+    def _record_finding(f: AuditFinding, cap: Decimal | None = None) -> None:
+        safe_overpay = max(f.overpayment_rub, Decimal("0.00")).quantize(Decimal("0.01"))
+        fixed = AuditFinding(
+            finding_type=f.finding_type,
+            act_id=f.act_id,
+            line_no=f.line_no,
+            gge_code=f.gge_code,
+            overpayment_rub=safe_overpay,
+            detail=f.detail,
+            val_level=f.val_level,
+        )
+        findings.append(fixed)
+        key = (fixed.act_id, fixed.line_no)
+        per_line_overpay_raw[key] = per_line_overpay_raw.get(key, Decimal("0.00")) + safe_overpay
+        if cap is not None:
+            per_line_cap[key] = max(per_line_cap.get(key, Decimal("0.00")), cap)
+
+    # Validate KS-6a cumulative prior values strictly (non-negative finite Decimals)
+    cumulative: dict[str, Decimal] = {}
+    try:
+        for k, v in (prior_ks6a_cumulative or {}).items():
+            cumulative[str(k)] = _dec(v, f"ks6a.{k}")
+    except ValueError as exc:
+        elapsed = (time.perf_counter() - t0) * 1000.0
+        return ConstructionAuditResult(
+            object_id="MALFORMED-KS6A",
+            verdict="BLOCKED_MALFORMED",
+            acts_checked=len(ks2_acts_xml),
+            acts_clean=0,
+            findings=[
+                AuditFinding(
+                    finding_type="MALFORMED_KS6A",
+                    act_id="KS6A",
+                    line_no=0,
+                    gge_code="N/A",
+                    overpayment_rub=Decimal("0.00"),
+                    detail=f"Invalid KS-6a ledger value: {exc}",
+                    val_level="VAL-0",
+                )
+            ],
+            elapsed_ms=elapsed,
+        )
 
     try:
         object_id, estimate = parse_gge_estimate(gge_xml)
@@ -267,13 +348,34 @@ def audit_construction_package(
             elapsed_ms=elapsed,
         )
 
+    if not ks2_acts_xml:
+        elapsed = (time.perf_counter() - t0) * 1000.0
+        return ConstructionAuditResult(
+            object_id=object_id,
+            verdict="BLOCKED_MALFORMED",
+            acts_checked=0,
+            acts_clean=0,
+            findings=[
+                AuditFinding(
+                    finding_type="EMPTY_PACKAGE",
+                    act_id="PACKAGE",
+                    line_no=0,
+                    gge_code="N/A",
+                    overpayment_rub=Decimal("0.00"),
+                    detail="No KS-2 acts supplied; empty package cannot be marked VERIFIED",
+                    val_level="VAL-0",
+                )
+            ],
+            elapsed_ms=elapsed,
+        )
+
     acts_clean = 0
     for idx, act_xml in enumerate(ks2_acts_xml, start=1):
         act_findings_before = len(findings)
         try:
             act_id, lines = parse_ks2_act(act_xml)
         except (ET.ParseError, ValueError) as exc:
-            findings.append(
+            _record_finding(
                 AuditFinding(
                     finding_type="MALFORMED_XML",
                     act_id=f"ACT-{idx}",
@@ -286,28 +388,37 @@ def audit_construction_package(
             )
             continue
 
+        act_claimed_sum = Decimal("0.00")
+        act_expected_sum = Decimal("0.00")
+
         for line in lines:
+            total_claimed += line.claimed_total
+            act_claimed_sum += line.claimed_total
+            expected_line_total = (line.billed_qty * line.unit_price).quantize(Decimal("0.01"))
+            act_expected_sum += expected_line_total
+            line_cap = max(line.claimed_total, expected_line_total)
+
             if line.code not in estimate:
-                findings.append(
+                _record_finding(
                     AuditFinding(
                         finding_type="UNKNOWN_CODE",
                         act_id=act_id,
                         line_no=line.line_no,
                         gge_code=line.code,
-                        overpayment_rub=max(line.claimed_total, Decimal("0.00")),
+                        overpayment_rub=line.claimed_total,
                         detail=f"Work code {line.code!r} is absent from approved .gge estimate",
                         val_level="VAL-2",
-                    )
+                    ),
+                    cap=line_cap,
                 )
                 continue
 
             ref = estimate[line.code]
-            expected_line_total = (line.billed_qty * line.unit_price).quantize(Decimal("0.01"))
 
-            # 1. Exact arithmetic check (VAL-1)
-            if (line.claimed_total - expected_line_total).copy_abs() > Decimal("0.50"):
+            # 1. Exact arithmetic check (VAL-1, tight 0.02 RUB per-line rounding tolerance)
+            if (line.claimed_total - expected_line_total).copy_abs() > Decimal("0.02"):
                 diff = max(line.claimed_total - expected_line_total, Decimal("0.00"))
-                findings.append(
+                _record_finding(
                     AuditFinding(
                         finding_type="ARITHMETIC_MISMATCH",
                         act_id=act_id,
@@ -318,30 +429,31 @@ def audit_construction_package(
                             f"Claimed total {line.claimed_total} != qty*price {expected_line_total}"
                         ),
                         val_level="VAL-1",
-                    )
+                    ),
+                    cap=line_cap,
                 )
 
-            # 2. Unit of measure check (VAL-2)
-            if line.unit != ref.unit:
-                findings.append(
+            # 2. Unit of measure check (VAL-2, normalized superscripts)
+            if _norm_unit(line.unit) != _norm_unit(ref.unit):
+                _record_finding(
                     AuditFinding(
                         finding_type="UNIT_MISMATCH",
                         act_id=act_id,
                         line_no=line.line_no,
                         gge_code=line.code,
-                        overpayment_rub=max(line.claimed_total, Decimal("0.00")),
+                        overpayment_rub=line.claimed_total,
                         detail=f"Unit mismatch: billed {line.unit!r} vs approved {ref.unit!r}",
                         val_level="VAL-2",
-                    )
+                    ),
+                    cap=line_cap,
                 )
 
-            # 3. Material grade substitution check (VAL-2)
+            # 3. Material grade substitution check (VAL-2; configurable estimated risk reserve)
             if ref.material_grade and line.material_grade != ref.material_grade:
-                # Conservative 15% material substitution penalty unless price already overcharged
-                sub_impact = (line.billed_qty * ref.unit_price * Decimal("0.15")).quantize(
-                    Decimal("0.01")
-                )
-                findings.append(
+                sub_impact = (
+                    line.billed_qty * ref.unit_price * material_substitution_risk_ratio
+                ).quantize(Decimal("0.01"))
+                _record_finding(
                     AuditFinding(
                         finding_type="MATERIAL_SUBSTITUTION",
                         act_id=act_id,
@@ -350,10 +462,12 @@ def audit_construction_package(
                         overpayment_rub=sub_impact,
                         detail=(
                             f"Material grade substituted: billed {line.material_grade!r} "
-                            f"vs approved .gge {ref.material_grade!r}"
+                            f"vs approved .gge {ref.material_grade!r} "
+                            f"(estimated {int(material_substitution_risk_ratio * 100)}% risk reserve)"
                         ),
                         val_level="VAL-2",
-                    )
+                    ),
+                    cap=line_cap,
                 )
 
             # 4. Unit price overcharge check (VAL-2)
@@ -362,7 +476,7 @@ def audit_construction_package(
                 price_overpay = (
                     (line.unit_price - ref.unit_price) * line.billed_qty
                 ).quantize(Decimal("0.01"))
-                findings.append(
+                _record_finding(
                     AuditFinding(
                         finding_type="PRICE_OVERCHARGE",
                         act_id=act_id,
@@ -373,7 +487,8 @@ def audit_construction_package(
                             f"Unit price {line.unit_price} exceeds approved .gge {ref.unit_price}"
                         ),
                         val_level="VAL-2",
-                    )
+                    ),
+                    cap=line_cap,
                 )
 
             # 5. Cumulative volume / double billing check against KS-6a + prior acts (VAL-2)
@@ -383,7 +498,7 @@ def audit_construction_package(
                 excess_qty = new_qty - max(prev_qty, ref.approved_qty)
                 if excess_qty > 0:
                     double_pay = (excess_qty * ref.unit_price).quantize(Decimal("0.01"))
-                    findings.append(
+                    _record_finding(
                         AuditFinding(
                             finding_type="DOUBLE_BILLING",
                             act_id=act_id,
@@ -395,15 +510,43 @@ def audit_construction_package(
                                 f".gge limit {ref.approved_qty} {ref.unit} by +{excess_qty}"
                             ),
                             val_level="VAL-2",
-                        )
+                        ),
+                        cap=line_cap,
                     )
             cumulative[line.code] = new_qty
+
+        # Act-level cumulative arithmetic drift check (anti-salami-slicing across many lines)
+        act_drift = (act_claimed_sum - act_expected_sum).copy_abs()
+        if act_drift > Decimal("1.00") and not any(
+            f.act_id == act_id and f.finding_type == "ARITHMETIC_MISMATCH" for f in findings
+        ):
+            _record_finding(
+                AuditFinding(
+                    finding_type="ACT_ARITHMETIC_DRIFT",
+                    act_id=act_id,
+                    line_no=0,
+                    gge_code="ACT-TOTAL",
+                    overpayment_rub=max(act_claimed_sum - act_expected_sum, Decimal("0.00")),
+                    detail=(
+                        f"Cumulative act arithmetic drift {act_drift} RUB exceeds 1.00 RUB "
+                        f"(claimed {act_claimed_sum} vs expected {act_expected_sum})"
+                    ),
+                    val_level="VAL-1",
+                ),
+                cap=act_drift,
+            )
 
         if len(findings) == act_findings_before:
             acts_clean += 1
 
-    total_overpay = sum((f.overpayment_rub for f in findings), Decimal("0.00"))
-    if any(f.finding_type == "MALFORMED_XML" for f in findings):
+    # Deduplicated total overpayment: each line's combined impact is capped at its line cap
+    total_overpay = Decimal("0.00")
+    for key, raw_sum in per_line_overpay_raw.items():
+        cap = per_line_cap.get(key)
+        total_overpay += min(raw_sum, cap) if cap is not None else raw_sum
+
+    malformed_types = {"MALFORMED_XML", "MALFORMED_KS6A", "EMPTY_PACKAGE"}
+    if any(f.finding_type in malformed_types for f in findings):
         verdict = "BLOCKED_MALFORMED"
     elif findings:
         verdict = "BLOCKED_OVERPAYMENT"
@@ -418,6 +561,7 @@ def audit_construction_package(
         acts_clean=acts_clean,
         findings=findings,
         total_overpayment_rub=total_overpay.quantize(Decimal("0.01")),
+        total_claimed_rub=total_claimed.quantize(Decimal("0.01")),
         llm_calls=0,
         elapsed_ms=elapsed,
     )

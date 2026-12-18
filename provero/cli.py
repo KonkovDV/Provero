@@ -1,26 +1,50 @@
-"""Command-line interface for Provero MVK v0.1 (on-premise / Docker ready)."""
+"""Command-line interface for Provero MVK v0.1 (on-premise / Docker ready).
+
+Subcommands:
+- `audit`: Deterministic KS-2 verification against Minstroy/GGE (.gge) estimate + optional CaMeL gate.
+- `mandat`: Deterministic corporate authority verification (Provero.Mandat) from normalized JSON.
+"""
 
 from __future__ import annotations
 
 import argparse
-from decimal import Decimal
+from datetime import date
+from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
 import sys
+from typing import Any
 
 from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.kernel import ProveroKernel
+from provero.mandat_engine import AuthorityPackage
 from provero.onec_bridge import to_1c_protocol
 from provero.wdl import VerificationLevel, WDLContract
+
+
+def _emit_error(message: str, code: str = "CLI_INPUT_ERROR") -> int:
+    print(json.dumps({"error": message, "code": code}, indent=2, ensure_ascii=False))
+    return 1
+
+
+def _parse_optional_decimal(raw: Any, field_name: str) -> Decimal | None:
+    if raw is None:
+        return None
+    try:
+        val = Decimal(str(raw))
+    except InvalidOperation as exc:
+        raise ValueError(f"Invalid decimal for {field_name}: {raw!r}") from exc
+    return val
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="provero",
-        description="Provero MVK v0.1 — Deterministic construction audit & Merkle evidence CLI",
+        description="Provero MVK v0.1 — Deterministic construction & authority audit CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    # Subcommand 1: Provero.Stroy construction audit
     p_audit = sub.add_parser(
         "audit",
         help="Verify KS-2 XML acts against an approved Minstroy/GGE (.gge) estimate",
@@ -46,10 +70,39 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional untrusted supplement text file to scan for OWASP ASI01 injections",
     )
     p_audit.add_argument(
+        "--iban",
+        type=str,
+        default=None,
+        help="Optional payment account (IBAN / R/s) to authorize through CaMeL guard",
+    )
+    p_audit.add_argument(
+        "--iban-source",
+        type=str,
+        default="erp_master",
+        help="Provenance source label for --iban (e.g. erp_master or contractor_pdf)",
+    )
+    p_audit.add_argument(
+        "--iban-untrusted",
+        action="store_true",
+        help="Mark --iban as UNTRUSTED provenance (tests CaMeL taint blocking)",
+    )
+    p_audit.add_argument(
+        "--ledger-file",
+        type=Path,
+        default=None,
+        help="Optional append-only JSONL file path for persistent Merkle ledger",
+    )
+    p_audit.add_argument(
+        "--signing-key",
+        type=str,
+        default=None,
+        help="Optional HMAC-SHA256 signing secret for 1C exchange protocol & anchor sealing",
+    )
+    p_audit.add_argument(
         "--out",
         type=Path,
         default=None,
-        help="Optional path to write JSON Evidence Bundle",
+        help="Optional path to write JSON Evidence Bundle or 1C protocol",
     )
     p_audit.add_argument(
         "--format",
@@ -58,46 +111,158 @@ def main(argv: list[str] | None = None) -> int:
         help="Output schema: native provero-json or 1C:USO/ERP exchange protocol (1c-json)",
     )
 
+    # Subcommand 2: Provero.Mandat authority check
+    p_mandat = sub.add_parser(
+        "mandat",
+        help="Evaluate corporate authority rules (Provero.Mandat) from a JSON package",
+    )
+    p_mandat.add_argument(
+        "--package",
+        required=True,
+        type=Path,
+        help="Path to JSON authority package file",
+    )
+    p_mandat.add_argument(
+        "--ledger-file",
+        type=Path,
+        default=None,
+        help="Optional append-only JSONL file path for persistent Merkle ledger",
+    )
+    p_mandat.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Optional path to write JSON Mandat verdict",
+    )
+
     args = parser.parse_args(argv)
 
-    if args.command == "audit":
-        gge_xml = args.gge.read_text(encoding="utf-8")
-        ks2_list = [p.read_text(encoding="utf-8") for p in args.ks2]
-        prior_ks6a = None
-        if args.ks6a:
-            raw = json.loads(args.ks6a.read_text(encoding="utf-8"))
-            prior_ks6a = {k: Decimal(str(v)) for k, v in raw.items()}
+    try:
+        if args.command == "audit":
+            gge_xml = args.gge.read_text(encoding="utf-8")
+            ks2_list = [p.read_text(encoding="utf-8") for p in args.ks2]
+            prior_ks6a: dict[str, Decimal] | None = None
+            if args.ks6a:
+                raw = json.loads(args.ks6a.read_text(encoding="utf-8"))
+                if not isinstance(raw, dict):
+                    raise ValueError("--ks6a JSON must be a flat object mapping code -> quantity")
+                prior_ks6a = {}
+                for k, v in raw.items():
+                    dec = _parse_optional_decimal(v, f"ks6a.{k}")
+                    if dec is None or not dec.is_finite() or dec < Decimal("0"):
+                        raise ValueError(f"Invalid KS-6a quantity for {k!r}: {v!r}")
+                    prior_ks6a[str(k)] = dec
 
-        supp_text = args.supplement.read_text(encoding="utf-8") if args.supplement else ""
+            supp_text = args.supplement.read_text(encoding="utf-8") if args.supplement else ""
+            proposed_iban: TaintedValue | None = None
+            if args.iban is not None:
+                if args.iban_untrusted:
+                    proposed_iban = TaintedValue.untrusted(args.iban, args.iban_source)
+                else:
+                    proposed_iban = TaintedValue.trusted(args.iban, args.iban_source)
 
-        contract = WDLContract(
-            contract_id="urn:provero:construction:ks2-audit:v1",
-            intent="Deterministic KS-2 verification against Minstroy .gge estimate",
-            executor_id="contractor_submission_intake",
-            verifier_id="provero_deterministic_verifier_v1",
-            min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
-            autonomy_level="A3",
-            hard_ruin_limit_rub=Decimal("5000000"),
-        )
-        kernel = ProveroKernel(autonomy_level=AutonomyLevel.A3_BOUNDED_FINANCE)
-        report = kernel.run_construction_audit(
-            contract=contract,
-            gge_xml=gge_xml,
-            ks2_acts_xml=ks2_list,
-            prior_ks6a_cumulative=prior_ks6a,
-            untrusted_supplement_text=supp_text,
-            proposed_payment_iban=TaintedValue.trusted("40702810100000012345", "erp_master")
-            if supp_text
-            else None,
-            payment_amount_rub=Decimal("500000"),
-        )
+            sign_key = args.signing_key.encode("utf-8") if args.signing_key else None
+            contract = WDLContract(
+                contract_id="urn:provero:construction:ks2-audit:v1",
+                intent="Deterministic KS-2 verification against Minstroy .gge estimate",
+                executor_id="contractor_submission_intake",
+                verifier_id="provero_deterministic_verifier_v1",
+                min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
+                autonomy_level="A3",
+                hard_ruin_limit_rub=Decimal("5000000"),
+            )
+            kernel = ProveroKernel(
+                autonomy_level=AutonomyLevel.A3_BOUNDED_FINANCE,
+                ledger_storage_path=args.ledger_file,
+                ledger_signing_key=sign_key,
+            )
+            report = kernel.run_construction_audit(
+                contract=contract,
+                gge_xml=gge_xml,
+                ks2_acts_xml=ks2_list,
+                prior_ks6a_cumulative=prior_ks6a,
+                untrusted_supplement_text=supp_text,
+                proposed_payment_iban=proposed_iban,
+                payment_amount_rub=None,  # Derived directly from actual KS-2 claimed total
+            )
 
-        output_obj = to_1c_protocol(report) if args.format == "1c-json" else report
-        rendered = json.dumps(output_obj, indent=2, ensure_ascii=False)
-        if args.out:
-            args.out.write_text(rendered + "\n", encoding="utf-8")
-        print(rendered)
-        return 0 if report["final_verdict"] == "VERIFIED" else 2
+            output_obj = (
+                to_1c_protocol(report, signing_key=sign_key)
+                if args.format == "1c-json"
+                else report
+            )
+            rendered = json.dumps(output_obj, indent=2, ensure_ascii=False)
+            if args.out:
+                args.out.write_text(rendered + "\n", encoding="utf-8")
+            print(rendered)
+            return 0 if report["final_verdict"] == "VERIFIED" else 2
+
+        if args.command == "mandat":
+            raw_pkg = json.loads(args.package.read_text(encoding="utf-8"))
+            if not isinstance(raw_pkg, dict):
+                raise ValueError("--package JSON must be an object")
+            expiry = (
+                date.fromisoformat(raw_pkg["mchd_expiry_date"])
+                if raw_pkg.get("mchd_expiry_date")
+                else None
+            )
+            check_dt = (
+                date.fromisoformat(raw_pkg["check_date"])
+                if raw_pkg.get("check_date")
+                else date.today()
+            )
+            pkg = AuthorityPackage(
+                inn=str(raw_pkg["inn"]),
+                company_status=str(raw_pkg["company_status"]),
+                transaction_amount_rub=_parse_optional_decimal(
+                    raw_pkg["transaction_amount_rub"], "transaction_amount_rub"
+                )
+                or Decimal("0"),
+                mchd_valid_signature=bool(raw_pkg["mchd_valid_signature"]),
+                mchd_expiry_date=expiry,
+                mchd_chain_continuous=bool(raw_pkg["mchd_chain_continuous"]),
+                mchd_subdelegation_used=bool(raw_pkg["mchd_subdelegation_used"]),
+                charter_allows_subdelegation=bool(raw_pkg["charter_allows_subdelegation"]),
+                charter_major_deal_limit_rub=_parse_optional_decimal(
+                    raw_pkg.get("charter_major_deal_limit_rub"), "charter_major_deal_limit_rub"
+                ),
+                osu_protocol_approved_limit_rub=_parse_optional_decimal(
+                    raw_pkg.get("osu_protocol_approved_limit_rub"),
+                    "osu_protocol_approved_limit_rub",
+                ),
+                charter_two_keys_threshold_rub=_parse_optional_decimal(
+                    raw_pkg.get("charter_two_keys_threshold_rub"),
+                    "charter_two_keys_threshold_rub",
+                ),
+                second_signature_present=bool(raw_pkg["second_signature_present"]),
+                charter_extraction_confidence=float(
+                    raw_pkg.get("charter_extraction_confidence", 1.0)
+                ),
+                check_date=check_dt,
+            )
+            contract = WDLContract(
+                contract_id="urn:provero:bank:mandat-check:v1",
+                intent="Deterministic corporate authority verification (Provero.Mandat)",
+                executor_id="bank_credit_intake",
+                verifier_id="provero_mandat_verifier_v1",
+                min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
+                autonomy_level="A5",
+                hard_ruin_limit_rub=Decimal("50000000"),
+            )
+            kernel = ProveroKernel(
+                autonomy_level=AutonomyLevel.A5_RESTRICTED,
+                hard_ruin_limit_rub=Decimal("50000000"),
+                ledger_storage_path=args.ledger_file,
+            )
+            report = kernel.run_mandat_check(contract=contract, authority_package=pkg)
+            rendered = json.dumps(report, indent=2, ensure_ascii=False)
+            if args.out:
+                args.out.write_text(rendered + "\n", encoding="utf-8")
+            print(rendered)
+            return 0 if report["final_verdict"] == "APPROVE" else 2
+
+    except (OSError, json.JSONDecodeError, ValueError, KeyError) as exc:
+        return _emit_error(str(exc))
 
     return 1
 

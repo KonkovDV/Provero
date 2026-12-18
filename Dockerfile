@@ -1,3 +1,4 @@
+# Air-gapped on-premise container for Provero MVK v0.1 (zero external runtime dependencies)
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -7,12 +8,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN groupadd -r provero && useradd -r -g provero -u 10001 provero
 
 WORKDIR /app
-COPY pyproject.toml ./
+COPY pyproject.toml README.md LICENSE NOTICE.md ./
 COPY provero ./provero
 COPY reliability_lab ./reliability_lab
 COPY examples ./examples
 
-RUN pip install --no-cache-dir --no-deps -e . && chown -R provero:provero /app
+# Install non-editable into site-packages and keep /app read-only for the runtime user
+RUN pip install --no-cache-dir --no-deps . \
+    && chown -R root:root /app \
+    && chmod -R a-w /app
 
 USER provero
 
