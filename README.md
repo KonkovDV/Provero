@@ -69,6 +69,7 @@ Provero/
 ├── LICENSE                         # All Rights Reserved + право экспертизы для МИК, ФСИ и инвесторов
 ├── NOTICE.md                       # Декларация Clean-Room IP и атрибуция MIT-модулей основателя
 ├── SECURITY.md                     # Модель безопасности (152-ФЗ, 716-П, OWASP Agentic 2026)
+├── LIMITS.md                       # Честные инженерные, математические и правовые границы системы
 ├── CITATION.cff                    # Метаданные академического цитирования
 ├── Dockerfile                      # Air-gapped on-premise контейнер (непривилегированный пользователь)
 ├── pyproject.toml                  # Метаданные Python-пакета provero-mvk и настройки pytest
@@ -185,4 +186,4 @@ flowchart TB
 
 * **Подача в «Академию инноваторов» и выход в ТОП-10 (декабрь 2026 — май 2027):** [Витрина GitHub Pages](site/index.html) $\rightarrow$ [1-кликовый «Режим жюри»](site/demo.html) $\rightarrow$ [Презентация 12 слайдов / PDF](site/pitch.html) $\rightarrow$ [S9 (Готовность к отбору и «Режим жюри»)](startup/09_jury_scoring_mastery_and_demo_spec.md) $\rightarrow$ [S8 (Плейбук ТОП-10)](startup/08_top10_demo_day_playbook.md) $\rightarrow$ [S2 (Анкета и Мотивационное письмо)](startup/02_ai_cohort11_application.md) $\rightarrow$ [S4 (Скрипт и 20 Q&A)](startup/04_pitch_script_and_qa.md).
 * **Инвестиционная оценка (VC Due Diligence):** [12 (Манифест)](docs/12_first_principles_and_reliability_theory.md) $\rightarrow$ [14 (Мегатренды и аналоги)](docs/14_global_megatrends_ai_insurance_and_vc_comps.md) $\rightarrow$ [S6 (VC Data Room)](startup/06_vc_data_room_and_investor_prep.md) $\rightarrow$ [09 (Инвестмемо и экономика)](docs/09_vc_investment_memo.md) $\rightarrow$ [18 (Аудит IP и TRL 4)](docs/18_founder_engineering_assets_and_ip_audit.md).
-* **Техническая и ИБ-экспертиза (CTO / Архитектор / CISO):** [SECURITY.md](SECURITY.md) $\rightarrow$ [04 (5-плоскостная архитектура)](docs/04_master_architecture.md) $\rightarrow$ [05 (WDL 1.0 и 4 теоремы)](docs/05_wdl_and_formal_model.md) $\rightarrow$ [06 (CaMeL, порог $\tau^*$, RFC 6962)](docs/06_verification_trust_security.md) $\rightarrow$ [07 (Simplex / Physical AI)](docs/07_physical_ai_and_robotics.md).
+* **Техническая и ИБ-экспертиза (CTO / Архитектор / CISO):** [SECURITY.md](SECURITY.md) $\rightarrow$ [LIMITS.md](LIMITS.md) $\rightarrow$ [04 (5-плоскостная архитектура)](docs/04_master_architecture.md) $\rightarrow$ [05 (WDL 1.0 и 4 теоремы)](docs/05_wdl_and_formal_model.md) $\rightarrow$ [06 (CaMeL, порог $\tau^*$, RFC 6962)](docs/06_verification_trust_security.md) $\rightarrow$ [07 (Simplex / Physical AI)](docs/07_physical_ai_and_robotics.md).

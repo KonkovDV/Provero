@@ -110,6 +110,7 @@ jobs:
               "site/pitch.html",
               "site/assets/styles.css",
               "LICENSE",
+              "LIMITS.md",
               "NOTICE.md",
               "SECURITY.md",
               "CITATION.cff",
