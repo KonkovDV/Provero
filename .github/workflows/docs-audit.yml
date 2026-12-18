@@ -1,4 +1,4 @@
-name: CI: MVK Tests, Reliability Lab & Docs Audit
+name: "CI - MVK Tests, Reliability Lab & Docs Audit"
 
 on:
   push:
