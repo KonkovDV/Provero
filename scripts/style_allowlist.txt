@@ -1,4 +1,9 @@
 # Style allowlist: one exact line per entry, right after its reason (see scripts/lint_style.py).
 
 # reason: the speaker notes list the words a speaker must not say, so the banned word stands here on purpose
-academy/1-presentation/speaker-notes.md:| «внедрено», «у нас клиенты» | пилотов, клиентов и выручки пока нет | «работающий MVP, ищем первые пилоты» |
+academy/1-presentation/speaker-notes.md:| «внедрено», «у нас клиенты» | пилотов, клиентов и выручки пока нет | «продукт готов к первым аудитам архива» |
+
+# reason: the pilot page answers the customer's IT department, which needs the exact name of the container runtime to prepare a server
+site/pilot.html:          <li>Сервер или виртуальная машина с Docker либо ноутбук службы безопасности.</li>
+# reason: the security answer links the Dockerfile itself, so the file name has to stay as it is in the repository
+site/pilot.html:      <div class="card"><h3>Что внутри образа?</h3><p>Исходный код открыт для проверки, внешних библиотек при работе {{deps}}, состав зафиксирован в SBOM, а <a href="{{repo}}/blob/main/Dockerfile">Dockerfile</a> лежит в репозитории.</p></div>

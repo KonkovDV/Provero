@@ -27,6 +27,20 @@ _EXPAT = {
     "duplicate attribute": "повторяющийся атрибут",
 }
 
+# Messages of the json module that a damaged KS-6a file produces most often.
+_JSON = {
+    "Expecting value": "ожидалось значение",
+    "Expecting property name enclosed in double quotes": "имя поля должно быть в двойных кавычках",
+    "Expecting ',' delimiter": "пропущена запятая",
+    "Expecting ':' delimiter": "пропущено двоеточие",
+    "Unterminated string starting at": "незакрытая строка",
+    "Extra data": "лишние данные после конца документа",
+    "Invalid control character at": "недопустимый управляющий символ",
+    # Python 3.13 names a trailing comma itself; older versions report the missing value.
+    "Illegal trailing comma before end of object": "лишняя запятая перед концом объекта",
+    "Illegal trailing comma before end of array": "лишняя запятая перед концом списка",
+}
+
 
 def _unquote(value: str) -> str:
     """'A400' -> «A400» (a Python repr of a str becomes Russian quotes)."""
@@ -110,9 +124,53 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"^No KS-2 acts supplied; empty package cannot be marked VERIFIED$",
             "Не передано ни одного акта КС-2: пустой пакет не может получить статус VERIFIED",
         ),
-        (r"^Invalid KS-6a ledger value: (?P<error>.+)$", "Некорректное значение в ведомости КС-6а: {error}"),
+        (r"^Invalid KS-6a ledger value: (?P<error>.+)$", "Некорректное значение в журнале КС-6а: {error}"),
         (r"^Invalid estimate XML: (?P<error>.+)$", "Некорректный XML сметы: {error}"),
         (r"^Invalid KS-2 XML: (?P<error>.+)$", "Некорректный XML акта КС-2: {error}"),
+        # Input errors the command line reports before any check runs
+        (
+            r"^(?P<name>.+?) is not a readable \.xlsx workbook \(damaged or password-protected\): .+$",
+            "{name} не открывается как книга Excel: файл повреждён или защищён паролем",
+        ),
+        (
+            r"^Could not locate KS-2 header row \(Код/Шифр, Кол-во, Цена\) in (?P<name>.+)$",
+            "в файле {name} не найдена строка заголовков акта КС-2: нужны столбцы «Код» или «Шифр», "
+            "«Кол-во» и «Цена»",
+        ),
+        (
+            r"^KS-2 table (?P<name>.+) is missing mandatory 'Сумма' / 'Total' column "
+            r"\(refusing to fabricate totals silently\)$",
+            "в таблице акта {name} нет столбца «Сумма», а досчитывать суммы за подрядчика программа не будет",
+        ),
+        (
+            r"^Incomplete KS-2 work row (?P<row>\d+) \((?P<code>.+?)\) in (?P<name>.+?): qty=.*$",
+            "в файле {name} строка {row} ({code}) заполнена не полностью: нужны объём, цена и сумма",
+        ),
+        (
+            r"^Tabular KS-2 file (?P<name>.+) contained zero valid work lines$",
+            "в файле {name} нет ни одной строки работ",
+        ),
+        (
+            r"^KS-2 file (?P<name>.+) mixes STORNO/negative and regular lines in a single act$",
+            "в файле {name} в одном акте смешаны сторно и обычные строки",
+        ),
+        (r"^Malformed JSON input: (?P<error>.+)$", "файл JSON повреждён: {error}"),
+        (
+            r"^(?P<jsonwhat>.+?): line (?P<line>\d+) column (?P<col>\d+) \(char \d+\)$",
+            "{jsonwhat}, строка {line}, позиция {col}",
+        ),
+        (
+            r"^--ks6a JSON must be a flat object mapping code -> quantity$",
+            "журнал КС-6а в JSON должен быть объектом вида «код: объём»",
+        ),
+        (
+            r"^Invalid KS-6a quantity for (?P<code>.+): (?P<value>.+)$",
+            "в журнале КС-6а неверный объём для {code}: {value}",
+        ),
+        (r"^(?P<name>.+): unknown XML encoding (?P<enc>.+)$", "{name}: неизвестная кодировка XML {enc}"),
+        (r"^(?P<name>.+): not readable as (?P<enc>.+)$", "{name}: файл не читается в кодировке {enc}"),
+        (r"^Tabular file exceeds size limit \((?P<n>\d+) bytes\)$", "таблица больше допустимых {n} байт"),
+        (r"^\[Errno 2\] No such file or directory: (?P<path>.+)$", "файл не найден: {path}"),
         # Reasons a document could not be read (the text after "Invalid ... XML: ")
         (
             r"^Disallowed XML DOCTYPE/ENTITY declaration detected$",
@@ -252,11 +310,32 @@ def _fields(groups: dict[str, str]) -> dict[str, str]:
         fields["error"] = detail_ru(groups["error"])
     if "what" in fields:
         fields["what"] = _EXPAT.get(groups["what"], groups["what"])
+    if "jsonwhat" in fields:
+        fields["jsonwhat"] = _JSON.get(groups["jsonwhat"], groups["jsonwhat"])
     if "unit" in fields:
         # "7 100 м3" in a scaled unit means 7 x 100 м3: the sign keeps it from reading as 7100 м3.
         unit = fields["unit"]
         fields["uq"] = f"× {unit}" if unit[:1].isdigit() else unit
     return fields
+
+
+# A standalone figure: not part of a code (GESN-06-01-001, KS2-07, A400), a date, a file path
+# or a negative value.
+_FIGURE = re.compile(r"(?<![\w.,/\\-])(\d+)(?:\.(\d+))?(?![\w/\\-])")
+_SQUARE_CUBE = re.compile(r"\bм([23])\b")
+
+
+def _ru_figures(text: str) -> str:
+    """Russian figures: a decimal comma, thousands split from five digits on, м² and м³."""
+
+    def one(match: re.Match[str]) -> str:
+        whole, fraction = match.group(1), match.group(2)
+        if len(whole) >= 5:
+            whole = f"{int(whole):,}".replace(",", " ")
+        return whole if fraction is None else f"{whole},{fraction}"
+
+    text = _SQUARE_CUBE.sub(lambda m: "м²" if m.group(1) == "2" else "м³", text)
+    return _FIGURE.sub(one, text)
 
 
 def detail_ru(detail: object) -> str:
@@ -265,5 +344,5 @@ def detail_ru(detail: object) -> str:
     for pattern, template in _RULES:
         match = pattern.match(text)
         if match is not None:
-            return template.format(**_fields(match.groupdict()))
+            return _ru_figures(template.format(**_fields(match.groupdict())))
     return text

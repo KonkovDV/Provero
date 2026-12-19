@@ -3,7 +3,8 @@
     python scripts/make_site_images.py
 
 Writes site/assets/apple-touch-icon.png (180), icon-192.png, icon-512.png and og.jpg (1200x630,
-the picture messengers show for a link). Needs Playwright with Chromium (make install-site).
+the picture messengers show for a link), and docs/assets/demo-report.png, the report for the finance
+director on the demo act that the README shows. Needs Playwright with Chromium (make install-site).
 Run it again after changing the logo or the title; the pictures are committed, so the site build
 itself needs no browser.
 """
@@ -20,6 +21,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from provero import __version__  # noqa: E402
+from provero.report_generator import render_shadow_audit_html  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "scripts"))
+from build_site import demo_run  # noqa: E402
 
 ASSETS = ROOT / "site" / "assets"
 
@@ -54,7 +59,7 @@ p {{ font-size: 28px; line-height: 1.4; color: #cbd5e1; margin: 22px 0 0; max-wi
 </style></head><body>
 <div class="brand">{svg}Проверо.Строй</div>
 <div><h1>Проверка акта КС-2 <em>до&nbsp;оплаты</em> в&nbsp;1С</h1>
-<p>Сверяет акт со сметой и накопительной КС-6а до копейки. Работает в закрытом контуре заказчика, деньги считает код, а не нейросеть.</p></div>
+<p>Сверяет акт со сметой и журналом КС-6а до копейки. Работает на сервере заказчика без интернета. Суммы считает программа, без нейросети.</p></div>
 <div class="foot"><span><b>konkovdv.github.io/Provero</b></span><span>Исходный код на GitHub · v{version}</span></div>
 </body></html>"""
 
@@ -81,8 +86,16 @@ def main() -> int:
         page.wait_for_function("document.fonts.status === 'loaded'")
         # JPEG keeps the preview a messenger downloads small without another dependency.
         page.screenshot(path=str(ASSETS / "og.jpg"), type="jpeg", quality=88)
+        page.close()
+        # The README picture: the real report of this commit's kernel on the demo act, at twice the
+        # pixel density so that it stays sharp on a laptop screen.
+        report, protocol = demo_run()
+        html = render_shadow_audit_html(report, protocol, generated_at_utc=protocol["ДатаФормированияUTC"])
+        page = browser.new_page(viewport={"width": 980, "height": 600}, device_scale_factor=2)
+        page.set_content(html)
+        page.screenshot(path=str(ROOT / "docs" / "assets" / "demo-report.png"), full_page=True)
         browser.close()
-    print("Wrote apple-touch-icon.png, icon-192.png, icon-512.png and og.jpg to site/assets/.")
+    print("Wrote the icons and og.jpg to site/assets/ and demo-report.png to docs/assets/.")
     return 0
 
 

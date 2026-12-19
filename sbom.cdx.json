@@ -10,7 +10,7 @@
       "bom-ref": "provero-mvk@0.1.1",
       "name": "provero-mvk",
       "version": "0.1.1",
-      "description": "Deterministic on-premise construction estimate firewall (0 third-party runtime dependencies, Python stdlib only).",
+      "description": "Checks KS-2 construction acts against the approved estimate before payment in 1C (Python standard library only, no third-party runtime dependencies).",
       "licenses": [
         {
           "license": {

@@ -55,11 +55,11 @@ def _demo_report() -> dict[str, Any]:
     [
         (
             "Cumulative billed 952 м3 exceeds approved estimate limit 659 м3 by +293",
-            "Накопленный объём 952 м3 превышает лимит сметы 659 м3 на 293 м3",
+            "Накопленный объём 952 м³ превышает лимит сметы 659 м³ на 293 м³",
         ),
         (
             "Cumulative billed 7 100 м3 exceeds approved estimate limit 6 100 м3 by +1",
-            "Накопленный объём 7 × 100 м3 превышает лимит сметы 6 × 100 м3 на 1 × 100 м3",
+            "Накопленный объём 7 × 100 м³ превышает лимит сметы 6 × 100 м³ на 1 × 100 м³",
         ),
         (
             "Material grade substituted: billed 'A400' vs approved .gge 'A500C' (estimated 15% risk reserve)",
@@ -67,11 +67,11 @@ def _demo_report() -> dict[str, Any]:
         ),
         (
             "Scaled unit price 4620.00 / 100 м3 exceeds approved estimate 3276.00 / 100 м3",
-            "Цена за единицу после пересчёта единиц 4620.00 ₽ за 100 м3 выше сметной 3276.00 ₽ за 100 м3",
+            "Цена за единицу после пересчёта единиц 4620,00 ₽ за 100 м³ выше сметной 3276,00 ₽ за 100 м³",
         ),
         (
             "Declared VAT 999999.00 RUB != expected 82000.00 RUB at 22%",
-            "НДС в акте 999999.00 ₽ не равен расчётному 82000.00 ₽ по ставке 22 %",
+            "НДС в акте 999 999,00 ₽ не равен расчётному 82 000,00 ₽ по ставке 22 %",
         ),
         (
             "Invalid KS-2 XML: Negative value disallowed for KS2-7-NEG:1.qty: -100",
@@ -83,7 +83,7 @@ def _demo_report() -> dict[str, Any]:
         ),
         (
             "Amount 6000000 RUB exceeds hard ruin boundary 5000000 RUB; mandatory human sign-off required.",
-            "Сумма 6000000 ₽ выше жёсткого лимита 5000000 ₽: обязательна подпись ответственного лица",
+            "Сумма 6 000 000 ₽ выше жёсткого лимита 5 000 000 ₽: обязательна подпись ответственного лица",
         ),
     ],
 )
@@ -112,8 +112,11 @@ def test_every_finding_of_the_reliability_lab_reads_in_russian(monkeypatch: pyte
         russian = detail_ru(detail)
         assert russian != detail, detail
         assert not ENGLISH.search(russian), russian
-        for number in re.findall(r"\d+(?:\.\d+)?", detail):
-            assert number in russian, (detail, russian)
+        # Russian figures carry a decimal comma and thousands spaces; read them back to compare values.
+        figures = re.sub(r"(?<=\d) (?=\d{3}(?!\d))", "", russian).replace(",", ".")
+        # A digit inside a word (м3, KS2) is part of a unit or a code, not a figure.
+        for number in re.findall(r"(?<!\w)\d+(?:\.\d+)?", detail):
+            assert number in figures, (detail, russian)
 
 
 def test_cfo_report_and_1c_protocol_explain_findings_in_russian() -> None:
@@ -121,7 +124,7 @@ def test_cfo_report_and_1c_protocol_explain_findings_in_russian() -> None:
     markdown = render_shadow_audit_markdown(report)
     html = render_shadow_audit_html(report)
     protocol = to_1c_protocol(report, signing_key=b"test-key", require_hmac=True)
-    assert "Накопленный объём 1560 м3 превышает лимит сметы 1140 м3 на 420 м3" in markdown
+    assert "Накопленный объём 1560 м³ превышает лимит сметы 1140 м³ на 420 м³" in markdown
     assert "Подмена марки материала: в акте «A400», в смете «A500C»" in html.replace("&laquo;", "«").replace(
         "&raquo;", "»"
     )

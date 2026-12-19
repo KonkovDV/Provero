@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "provero-mvk"
 dynamic = ["version"]  # one source: provero/__init__.py
-description = "Provero Minimal Viable Kernel: deterministic construction audit (.gge/KS-2), CaMeL taint isolation, Mandat authority engine, and Merkle Evidence Ledger."
+description = "Provero.Stroy: checks KS-2 construction acts against the approved estimate before they are paid in 1C, on the Python standard library alone."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "LicenseRef-Provero-Evaluation"

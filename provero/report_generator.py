@@ -24,6 +24,19 @@ def _fmt_ms(val: float | str) -> str:
     return f"{val} мс".replace(".", ",")
 
 
+def _fmt_when(value: str | None) -> str:
+    """19.12.2026 19:34 UTC: the moment of the check as a Russian reader writes it."""
+    if value is None:
+        return datetime.now(UTC).strftime("%d.%m.%Y %H:%M UTC")
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(UTC)
+    return moment.strftime("%d.%m.%Y %H:%M UTC")
+
+
 def _verdict_label_ru(verdict: str) -> tuple[str, str]:
     if verdict == "VERIFIED":
         return "Оплату можно провести", "verified"
@@ -55,7 +68,7 @@ def _finding_label_ru(ftype: str) -> str:
         "STORNO_MATERIAL_MISMATCH": "Подмена материала в сторно-акте",
         "DUPLICATE_ACT_ID": "Повторное предъявление номера акта",
         "MALFORMED_XML": "Некорректный или небезопасный файл",
-        "MALFORMED_KS6A": "Некорректные данные накопительной КС-6а",
+        "MALFORMED_KS6A": "Некорректные данные журнала КС-6а",
         "EMPTY_PACKAGE": "Пустой пакет актов КС-2",
     }
     return labels.get(ftype, ftype)
@@ -72,7 +85,7 @@ def render_shadow_audit_markdown(
     evidence = kernel_report["evidence"]
     verdict = kernel_report["final_verdict"]
     label_ru, _ = _verdict_label_ru(verdict)
-    ts = generated_at_utc or datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    ts = _fmt_when(generated_at_utc)
 
     confirmed = audit.get("confirmed_overpayment_rub", audit["total_overpayment_rub"])
     risk = audit.get("estimated_material_risk_rub", "0.00")
@@ -164,7 +177,7 @@ def render_shadow_audit_markdown(
         [
             "",
             "---",
-            "_Отчёт подтверждает, что акты сходятся со сметой и с накопительной ведомостью КС-6а по документам и по арифметике. Выполнены ли работы на самом деле и нет ли скрытых дефектов, проверяет строительный контроль на объекте._",
+            "_Отчёт сверяет акты со сметой и с журналом КС-6а по документам и арифметике. Выполнены ли работы на самом деле и нет ли скрытых дефектов, проверяет строительный контроль на объекте._",
             "",
         ]
     )
@@ -182,7 +195,7 @@ def render_shadow_audit_html(
     evidence = kernel_report["evidence"]
     verdict = kernel_report["final_verdict"]
     label_ru, badge_cls = _verdict_label_ru(verdict)
-    ts = generated_at_utc or datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    ts = _fmt_when(generated_at_utc)
     esc = lambda s: html.escape(str(s), quote=True)  # noqa: E731
 
     confirmed = audit.get("confirmed_overpayment_rub", audit["total_overpayment_rub"])
@@ -280,7 +293,7 @@ def render_shadow_audit_html(
     </div>
 
     <div class="kpis">
-      <div class="kpi"><div class="kpi-v">{esc(_fmt_rub(claimed))}</div><div class="kpi-l">Предъявлено по КС-2, актов: {esc(audit["acts_checked"])}</div></div>
+      <div class="kpi"><div class="kpi-v">{esc(_fmt_rub(claimed))}</div><div class="kpi-l">Предъявлено по актам КС-2</div></div>
       <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(confirmed))}</div><div class="kpi-l">Подтверждённая переплата</div></div>
       <div class="kpi"><div class="kpi-v amber">{esc(_fmt_rub(risk))}</div><div class="kpi-l">Риск подмены материала</div></div>
       <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(total_block))}</div><div class="kpi-l">Остановлено до оплаты</div></div>
@@ -298,7 +311,7 @@ def render_shadow_audit_html(
     </div>
 
     <div class="foot">
-      Отчёт сформирован «Проверо.Строй» в контуре заказчика, без обращений к нейросети. Он подтверждает, что документы сходятся со сметой, и не заменяет проверку объёмов на площадке.
+      Отчёт собран «Проверо.Строй» на компьютере заказчика, без обращений к нейросети. Он сверяет документы со сметой и не заменяет проверку объёмов на площадке.
     </div>
   </div>
 </body>

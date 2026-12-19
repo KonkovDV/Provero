@@ -140,6 +140,8 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
         "lab_cases": ru_int(lab["total_cases"]),
         "lab_construction": ru_int(lab["construction_cases"]),
         "lab_real_format": str(lab["real_format_adversarial_cases"]),
+        "lab_bad": ru_int(lab["construction_defective_blocked"]),
+        "lab_clean": ru_int(lab["construction_clean_verified"]),
         "lab_far": f"{lab['construction_false_acceptance_rate'] * 100:.1f}".replace(".", ","),
         "lab_p95": f"{lab['construction_latency_p95_ms']:.2f}".replace(".", ","),
         "red_team": f"{lab['red_team_blocked']}/{lab['red_team_total']}",

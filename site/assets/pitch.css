@@ -471,6 +471,12 @@
   .slide-top .kicker, .slide-foot span { min-width: 0; overflow-wrap: anywhere; }
 }
 
+/* Slide 4: the list of own components reads from the left, like every other list in the deck. */
+.deck-list-left:not(#_):not(#_) { text-align:left; align-self:stretch; }
+
+/* A range such as 2–3 or 0,8–1,4 млн ₽ stays on one line. */
+.nobr { white-space: nowrap; }
+
 /* A word longer than the line (a protocol name, a hash, a path) breaks instead of widening the page. */
 body {
   overflow-wrap: break-word;

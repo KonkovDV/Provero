@@ -25,8 +25,10 @@ from typing import Any
 from provero import __version__
 from provero.anonymizer import ConstructionAnonymizer
 from provero.camel_guard import AutonomyLevel, TaintedValue
+from provero.gge_parser import decode_xml_bytes
 from provero.kernel import ProveroKernel
 from provero.mandat_engine import AuthorityPackage
+from provero.messages_ru import detail_ru
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
 from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
@@ -36,7 +38,9 @@ from provero.wdl import VerificationLevel, WDLContract
 
 
 def _emit_error(message: str, code: str = "CLI_INPUT_ERROR") -> int:
-    print(json.dumps({"error": message, "code": code}, indent=2, ensure_ascii=False))
+    """Answer an input error with a message a person can act on; the English original stays for logs."""
+    answer = {"error": detail_ru(message), "error_en": message, "code": code}
+    print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 1
 
 
@@ -295,13 +299,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "audit":
-            gge_xml = args.gge.read_text(encoding="utf-8")
+            gge_xml = decode_xml_bytes(args.gge.read_bytes(), args.gge.name)
             ks2_list: list[str] = []
             for p in args.ks2:
                 if p.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
                     ks2_list.append(tabular_ks2_to_xml(p))
                 else:
-                    ks2_list.append(p.read_text(encoding="utf-8"))
+                    ks2_list.append(decode_xml_bytes(p.read_bytes(), p.name))
 
             prior_ks6a: dict[str, Decimal] | None = None
             if args.ks6a:

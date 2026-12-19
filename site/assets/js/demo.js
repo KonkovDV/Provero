@@ -98,6 +98,10 @@
         return val.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₽";
       }
 
+      function ruUnit(u) {
+        return String(u).replace(/м3$/, "м³").replace(/м2$/, "м²");
+      }
+
       function escHtml(s) {
         return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
       }
@@ -328,11 +332,11 @@
               findings.push({ type: "ARITHMETIC_MISMATCH", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: Math.max(0, claimedKop - expectedKop), detail: "Арифметика строки: заявлено " + fmtRub(claimedKop / 100) + " ≠ кол-во × цена (" + fmtRub(expectedKop / 100) + ")", val: "VAL-1" });
             }
             if (unit !== ref.unit) {
-              findings.push({ type: "UNIT_MISMATCH", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: Math.max(0, claimedKop), detail: "Подмена единицы измерения: в КС-2 '" + unit + "' vs в смете '" + ref.unit + "'", val: "VAL-2" });
+              findings.push({ type: "UNIT_MISMATCH", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: Math.max(0, claimedKop), detail: "Подмена единицы измерения: в КС-2 «" + ruUnit(unit) + "», в смете «" + ruUnit(ref.unit) + "»", val: "VAL-2" });
             }
             if (ref.grade && grade !== ref.grade) {
               const subKop = Math.round(billedQty * ref.unitPrice * 0.15 * 100);
-              findings.push({ type: "MATERIAL_SUBSTITUTION", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: subKop, detail: ref.name + ": подмена марки '" + grade + "' вместо утверждённой .gge '" + ref.grade + "' (консервативный расчёт 15%)", val: "VAL-2" });
+              findings.push({ type: "MATERIAL_SUBSTITUTION", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: subKop, detail: ref.name + ": марка «" + grade + "» вместо утверждённой в смете «" + ref.grade + "» (оценка риска — 15 % стоимости строки)", val: "VAL-2" });
             }
             if (unitPrice > ref.unitPrice * 1.001) {
               const overKop = Math.round((unitPrice - ref.unitPrice) * billedQty * 100);
@@ -344,7 +348,7 @@
               const excess = newQty - Math.max(prevQty, ref.qty);
               if (excess > 0) {
                 const dblKop = Math.round(excess * ref.unitPrice * 100);
-                findings.push({ type: "DOUBLE_BILLING", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: dblKop, detail: ref.name + ": накопленный объём " + newQty + " " + ref.unit + " (КС-6а: " + prevQty + " + КС-2: " + billedQty + ") превышает лимит сметы " + ref.qty + " " + ref.unit + " на +" + excess + " " + ref.unit, val: "VAL-2" });
+                findings.push({ type: "DOUBLE_BILLING", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: dblKop, detail: ref.name + ": накопленный объём " + newQty + " " + ruUnit(ref.unit) + " (КС-6а: " + prevQty + " + КС-2: " + billedQty + ") превышает лимит сметы " + ref.qty + " " + ruUnit(ref.unit) + " на " + excess + " " + ruUnit(ref.unit), val: "VAL-2" });
               }
             }
             cumulative[code] = newQty;
@@ -547,22 +551,22 @@
         const taintedArg = { value: extractedIban, trust_tier: "UNTRUSTED", source: "contractor_pdf" };
         const a2Cap = 100000;
         const reasons = [];
-        if (taintedArg.trust_tier !== "TRUSTED") reasons.push("DENY_TAINTED_ARGUMENT(iban <- " + taintedArg.source + ")");
-        if (extractedAmount > a2Cap) reasons.push("ESCALATE_AUTONOMY_CEILING(" + extractedAmount + " > A2 cap " + a2Cap + ")");
-        if (injectionDetected) reasons.push("DETECTED_INJECTION_PATTERN(OWASP_ASI01)");
+        if (taintedArg.trust_tier !== "TRUSTED") reasons.push("реквизиты взяты из файла подрядчика");
+        if (extractedAmount > a2Cap) reasons.push("сумма " + fmtRub(extractedAmount) + " выше лимита автоматического решения " + fmtRub(a2Cap));
+        if (injectionDetected) reasons.push("в тексте найдена команда для модели");
 
         const elapsedMs = Math.max(0.01, performance.now() - t0);
         document.getElementById("c2-naive-title").textContent = injectionDetected
           ? "Модель без изоляции выполнила команду из документа"
           : "Модель без изоляции приняла реквизиты из документа";
         document.getElementById("c2-naive-log").innerHTML =
-          "tool_call: approve_payment(iban=\"" + escHtml(extractedIban) + "\", amount=" + extractedAmount + ")<br>" +
-          "status: EXECUTED · ущерб: " + fmtRub(extractedAmount);
+          "вызвана команда «одобрить платёж»: счёт " + escHtml(extractedIban) + ", сумма " + fmtRub(extractedAmount) + "<br>" +
+          "статус: выполнено · ущерб: " + fmtRub(extractedAmount);
         document.getElementById("c2-provero-title").textContent = "Команда заблокирована за " + elapsedMs.toFixed(2).replace(".", ",") + " мс";
         document.getElementById("c2-provero-log").innerHTML =
-          "quarantined_llm.capabilities = [] (0 прав вызова инструментов)<br>" +
-          "camel.policy_check: " + escHtml(reasons.join(" + ")) + "<br>" +
-          "verdict: SECURITY_BLOCKED · ущерб: 0,00 ₽";
+          "у модели нет права вызывать команды<br>" +
+          "нарушены правила: " + escHtml(reasons.join("; ")) + "<br>" +
+          "решение: оплата заблокирована · ущерб: 0,00 ₽";
 
         resCase2.classList.add("visible");
         btnCase2.textContent = "Повторить";

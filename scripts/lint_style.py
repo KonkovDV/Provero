@@ -103,6 +103,7 @@ JURY_FILES = {
     "CLAIMS_REGISTRY.md",
     "PROVENANCE.md",
     "NOTICE.md",
+    "SUPPORT.md",
     "integrations/1c/README.md",
     "reliability_lab/reports/BENCHMARK_REPORT.md",
 }
@@ -110,7 +111,7 @@ JURY = [
     (
         "жаргон: есть русское слово",
         re.compile(
-            r"(?i)\b(?:SOTA|state-of-the-art|shadow audit|on-premise|файрвол\w*|макротриггер\w*|ConTech|GTM|SAM|TAM|SOM|ARR|"
+            r"(?i)\b(?:SOTA|state-of-the-art|shadow audit|on-premise|файрвол\w*|макротриггер\w*|ConTech|GTM|ARR|SAM|TAM|SOM|"
             r"pre-seed|murder board|wedge|CFO|HITL|boardroom|game-changer|deep-tech|execution assurance|fast-path|deep-path|"
             r"zero-trust|air-gapped|bottom-up|top-down|use case|best practice|roadmap|stakeholder\w*)\b"
         ),
@@ -127,6 +128,26 @@ JURY = [
         "утверждение без доказательства",
         re.compile(
             r"(?i)\bвнедр(?:ён\w*|ен(?:о|а|ы)\b|енн\w*)|гарантированн\w* точност\w*|гарантия результата|оптимальн\w*|промышленн\w* эксплуатац\w*"
+        ),
+    ),
+]
+
+# The texts a selection jury reads first: the application, the talk, the deck and the main site pages.
+# Technical words are explained once in docs/JURY.md; here they are written in plain Russian.
+PITCH_FILES = {
+    "academy/2-academy-application/application-texts.md",
+    "academy/1-presentation/speaker-notes.md",
+    "site/pitch.html",
+    "site/assets/js/pitch.js",
+    "site/index.html",
+    "site/pilot.html",
+}
+PITCH = [
+    (
+        "технический термин: напишите простыми словами",
+        re.compile(
+            r"\b(?:HMAC[\w-]*|RFC ?\d+|p95|CI|WORM|NDA|OCR|SAM|TAM|SOM)\b"
+            r"|(?i:\b(?:seed|коммит\w*|zip-бомб\w*|docker\w*|меркл\w*|merkle|контур\w*|регулярн\w* выражени\w*))"
         ),
     ),
 ]
@@ -206,13 +227,13 @@ def scan(root: Path, files: list[str]) -> list[Hit]:
                 strings = " ".join(
                     m.group(0) for m in JS_STRING.finditer(line) if re.search("[а-яё]", m.group(0), re.I)
                 )
-                for name, pattern in JURY:
+                for name, pattern in JURY + (PITCH if rel in PITCH_FILES else []):
                     if pattern.search(strings):
                         hits.append(Hit(rel, number, name, line))
             continue
         if path.suffix not in PROSE_SUFFIXES:
             continue
-        prose_rules = PROSE + (JURY if is_jury_surface(rel) else [])
+        prose_rules = PROSE + (JURY if is_jury_surface(rel) else []) + (PITCH if rel in PITCH_FILES else [])
         for number, line in enumerate(prose_view(text, path.suffix).splitlines(), 1):
             for name, pattern in prose_rules:
                 if pattern.search(line):
