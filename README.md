@@ -154,6 +154,7 @@ Provero/
 │   └── reports/                    # Автоматические отчёты BENCHMARK_REPORT.md и latest_benchmark.json
 ├── tests/                          # 112 автотестов pytest (форматы РФ, 425-ФЗ, AST-изоляция, RFC 8785/9162, анонимайзер, F-01..N-12)
 ├── examples/                       # Фикстуры (.gge, Гранд-Смета, 425-ФЗ НДС 22%, 1С CSV и .xlsx) + sample_shadow_audit_report.md
+├── integrations/1c/                # Эталонный BSL-сниппет приёма протокола в 1С (расширение .cfe — v0.2)
 ├── .github/workflows/
 │   ├── docs-audit.yml              # CI: Python 3.11–3.13, Windows, Docker-цепочка без сети, 112 pytest, Reliability Lab, гейты чисел и утверждений
 │   ├── security.yml                # pip-audit по lock-файлам и SBOM (CycloneDX)

@@ -9,7 +9,7 @@
 | Папка / Файл Data Room | Содержание | Статус в репозитории |
 | :--- | :--- | :---: |
 | **`01_Executive_One_Pager.pdf`** | Паспорт стартапа на 1 страницу (`Проверо.Строй`) | Готов: [01_startup_one_pager.md](01_startup_one_pager.md) |
-| **`02_Pitch_Deck_12_Slides.pdf`** | Презентация 12 слайдов (45–70 слов/слайд, экспорт из `site/pitch.html`) | Готов: [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md) |
+| **`02_Pitch_Deck_11_Slides.pdf`** | Презентация 11 слайдов по памятке Академии (45–70 слов/слайд, экспорт из `site/pitch.html`) | Готов: [academy/](../academy/README.md), основа: [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md) |
 | **`03_Sample_Shadow_Audit_Report.md`** | Реальный вывод ядра CFO-отчёта с раздельным учётом переплаты и риска | Готов: [examples/sample_shadow_audit_report.md](../examples/sample_shadow_audit_report.md) |
 | **`04_Live_Demo_and_CI_Proof`** | Офлайн веб-стенд `demo.html` + GitHub CI (`112 pytest`, `ruff/mypy/bandit`, `docker --read-only`, 1 050 кейсов тест-стенда) | Готов: [BENCHMARK_REPORT.md](../reliability_lab/reports/BENCHMARK_REPORT.md) |
 | **`05_Security_and_Limits.md`** | Честные границы применимости (`v0.1` vs `v0.2`), матрица Red-Team `RT-01..RT-15`, 152-ФЗ | Готов: [LIMITS.md](../LIMITS.md), [SECURITY.md](../SECURITY.md) |
