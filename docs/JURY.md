@@ -41,8 +41,10 @@
 ```bash
 python -m pip install -e ".[dev]"
 pytest -q
-python -m reliability_lab.runner --enforce-gates
+python -m reliability_lab.runner --enforce-gates --out-dir var/bench
 ```
+
+Отчёт стенда пишется в `var/bench`, а зафиксированный в репозитории отчёт не меняется. Время проверки на вашей машине будет своим: p95 зависит от процессора.
 
 Чего нет: проверки на реальных архивах заказчиков, распознавания сканов и расширения для 1С. Это задачи пилотов и версии 0.2.
 
