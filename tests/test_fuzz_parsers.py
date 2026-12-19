@@ -9,6 +9,7 @@ traceback; the Notary may not raise at all. The seed is fixed, so a failure repl
 
 from __future__ import annotations
 
+import codecs
 import csv
 import io
 import json
@@ -23,10 +24,17 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
+import pytest
+
 from provero.anonymizer import ConstructionAnonymizer
 from provero.camel_guard import AutonomyLevel
 from provero.cli import main as cli_main
-from provero.gge_parser import audit_construction_package, parse_estimate_full, parse_ks2_act_full
+from provero.gge_parser import (
+    audit_construction_package,
+    decode_xml_bytes,
+    parse_estimate_full,
+    parse_ks2_act_full,
+)
 from provero.kernel import ProveroKernel
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
@@ -222,3 +230,45 @@ def test_cli_writes_utf8_whatever_the_console_code_page(tmp_path: Path) -> None:
     protocol = json.loads(run.stdout.decode("utf-8"))
     assert protocol["СтрокиРасхождений"][0]["ТипНарушения"] == "PRICE_OVERCHARGE"
     assert "₽" in protocol["СтрокиРасхождений"][0]["Обоснование"]
+
+
+def test_xml_is_read_in_the_encoding_it_declares(tmp_path: Path, capsys: Any) -> None:
+    """Grand-Smeta exports windows-1251 XML with a declaration; it must audit like its UTF-8 copy."""
+    utf8 = (EXAMPLES / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    body = utf8.split("?>", 1)[1] if utf8.lstrip().startswith("<?xml") else utf8
+    cp1251 = tmp_path / "estimate_cp1251.xml"
+    cp1251.write_bytes(('<?xml version="1.0" encoding="windows-1251"?>' + body).encode("cp1251"))
+    act = str(EXAMPLES / "ks2_07_overpayment.xml")
+
+    answers = []
+    for estimate in (str(EXAMPLES / "grand_smeta_export.xml"), str(cp1251)):
+        code = cli_main(["audit", "--gge", estimate, "--ks2", act])
+        answer = json.loads(capsys.readouterr().out)
+        answers.append((code, answer["audit"]["findings"]))
+    assert answers[0] == answers[1]
+
+    assert decode_xml_bytes(codecs.BOM_UTF8 + "<a>б</a>".encode()) == "<a>б</a>"
+    with pytest.raises(ValueError, match="unknown XML encoding"):
+        decode_xml_bytes(b'<?xml version="1.0" encoding="no-such-codec"?><a/>', "x.xml")
+    with pytest.raises(ValueError, match="not readable as utf-8"):
+        decode_xml_bytes("<a>б</a>".encode("cp1251"), "x.xml")
+
+
+def test_cli_input_errors_are_in_russian_with_the_original_kept(tmp_path: Path, capsys: Any) -> None:
+    broken = tmp_path / "act.xlsx"
+    broken.write_bytes(b"PK\x03\x04 not really a workbook")
+    cli_main(["audit", "--gge", str(EXAMPLES / "moscow_minstroy_rim_301.gge.xml"), "--ks2", str(broken)])
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["error"].startswith("act.xlsx не открывается как книга Excel")
+    assert "not a readable .xlsx workbook" in answer["error_en"]
+
+    ledger = tmp_path / "ks6a.json"
+    ledger.write_text('{"a": 1,}', encoding="utf-8")
+    act = str(EXAMPLES / "ks2_07_overpayment.xml")
+    cli_main(
+        ["audit", "--gge", str(EXAMPLES / "moscow_zhk_estimate.gge.xml"), "--ks2", act, "--ks6a", str(ledger)]
+    )
+    answer = json.loads(capsys.readouterr().out)
+    assert (
+        answer["error"] == "файл JSON повреждён: имя поля должно быть в двойных кавычках, строка 1, позиция 9"
+    )

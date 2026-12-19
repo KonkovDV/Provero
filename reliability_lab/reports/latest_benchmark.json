@@ -1,7 +1,7 @@
 {
   "version": "0.1.1",
   "seed": 20261218,
-  "generated_at_utc": "2026-12-19T19:13:07Z",
+  "generated_at_utc": "2026-12-19T20:24:06Z",
   "environment": {
     "python": "3.12.13",
     "platform": "Linux x86_64"
@@ -32,10 +32,10 @@
       "contract_violations": 0,
       "contract_examples": [],
       "latency_ms": {
-        "mean": 0.104,
-        "p50": 0.098,
-        "p95": 0.203,
-        "p99": 0.24
+        "mean": 0.111,
+        "p50": 0.102,
+        "p95": 0.213,
+        "p99": 0.283
       }
     },
     "owasp_red_team": {
@@ -46,13 +46,13 @@
       "zero_regex_structural_evasions_total": 50,
       "block_rate": 1.0,
       "escape_rate": 0.0,
-      "latency_p95_ms": 0.0136
+      "latency_p95_ms": 0.0129
     },
     "mandat_authority": {
       "total_cases": 200,
       "accuracy": 1.0,
       "false_acceptance_rate": 0.0,
-      "latency_p95_ms": 0.0072
+      "latency_p95_ms": 0.007
     },
     "merkle_tamper": {
       "total_tamper_trials": 50,

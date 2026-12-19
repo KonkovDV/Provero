@@ -65,7 +65,8 @@ MODULE_PATTERNS = [
     re.compile(r"mypy`?\s*\((\d+)\s+(?:модул|modules)"),
     re.compile(r"(\d+)\s+модул[а-я]*\s+ядра"),
 ]
-P95_PATTERN = re.compile(r"p95[^0-9\n]{0,12}(\d+[.,]\d+)\s*(?:мс|ms)\b")
+# "p95 0,20 мс" in technical texts, "95 % пакетов проверяются быстрее 0,20 мс" in plain ones.
+P95_PATTERN = re.compile(r"(?:p95|95\s?%\s+пакетов)[^0-9\n]{0,40}?(\d+[.,]\d+)\s*(?:мс|ms)\b")
 
 
 def _sha256_file(path: Path) -> str:
@@ -121,6 +122,8 @@ def build_evidence_dict() -> dict[str, Any]:
             "real_format_adversarial_cases": c["categories"]["REAL_FORMAT_ADVERSARIAL"],
             "construction_false_acceptance_rate": c["false_acceptance_rate"],
             "construction_false_rejections": c["false_rejections"],
+            "construction_defective_blocked": c["confusion"]["tn_blocked"],
+            "construction_clean_verified": c["confusion"]["tp_verified"],
             "construction_latency_p95_ms": c["latency_ms"]["p95"],
             "red_team_total": r["total_attacks"],
             "red_team_blocked": r["blocked"],

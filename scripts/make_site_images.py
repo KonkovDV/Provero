@@ -59,7 +59,7 @@ p {{ font-size: 28px; line-height: 1.4; color: #cbd5e1; margin: 22px 0 0; max-wi
 </style></head><body>
 <div class="brand">{svg}Проверо.Строй</div>
 <div><h1>Проверка акта КС-2 <em>до&nbsp;оплаты</em> в&nbsp;1С</h1>
-<p>Сверяет акт со сметой и накопительной КС-6а до копейки. Работает в закрытом контуре заказчика, деньги считает код, а не нейросеть.</p></div>
+<p>Сверяет акт со сметой и журналом КС-6а до копейки. Работает на сервере заказчика без интернета. Суммы считает программа, без нейросети.</p></div>
 <div class="foot"><span><b>konkovdv.github.io/Provero</b></span><span>Исходный код на GitHub · v{version}</span></div>
 </body></html>"""
 

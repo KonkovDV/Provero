@@ -41,6 +41,7 @@ from provero.gge_parser import (
     ACT_TOTAL_FIELDS,
     LINE_ARITHMETIC_TOLERANCE_RUB,
     MONEY_FIELDS,
+    decode_xml_bytes,
 )
 from provero.tabular_io import locate_ks2_header, read_xlsx_rows
 
@@ -410,7 +411,7 @@ class ConstructionAnonymizer:
         # 1. Estimate XML (.gge / Grand-Smeta)
         gge_out = out_dir / f"anon_{gge_path.name}"
         gge_out.write_text(
-            self.anonymize_xml_str(gge_path.read_text(encoding="utf-8")),
+            self.anonymize_xml_str(decode_xml_bytes(gge_path.read_bytes(), gge_path.name)),
             encoding="utf-8",
         )
         files_done += 1
@@ -426,7 +427,7 @@ class ConstructionAnonymizer:
                 out_path.write_text(self.anonymize_xlsx_bytes(p.read_bytes()), encoding="utf-8")
             elif suffix == ".xml":
                 out_path.write_text(
-                    self.anonymize_xml_str(p.read_text(encoding="utf-8")),
+                    self.anonymize_xml_str(decode_xml_bytes(p.read_bytes(), p.name)),
                     encoding="utf-8",
                 )
             else:

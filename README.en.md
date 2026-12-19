@@ -30,21 +30,21 @@
 
 # Provero.Stroy
 
-**Checks construction work acts (KS-2) against the approved estimate before they are paid in 1C.** It compares each line of a contractor's act with the estimate and with the volumes already paid, and shows in roubles where a volume is over the limit, a material grade was swapped, or a price, the arithmetic or VAT is wrong. It runs on the customer's machine without network access, on the Python standard library alone; the money is computed by code, not by a neural network.
+**Checks construction work acts (KS-2) against the approved estimate before they are paid in 1C.** It compares each line of a contractor's act with the estimate and with the volumes already paid, and shows in roubles where a volume or a price is over the estimate, a material grade was swapped, or the arithmetic is wrong. It runs on the customer's machine without network access, on the Python standard library alone. The money is computed by fixed rules, with no neural network involved.
 
 > [!NOTE]
-> Version 0.1, an MVP. There are no pilots on customer archives, no customers and no revenue yet. The Russian documents are the primary ones; [LIMITS.md](LIMITS.md) is the source of truth on what the program does and does not do.
+> Version 0.1, an MVP. The program has not yet been run on a real customer archive, and there are no customers and no revenue. The Russian documents are the primary ones; [LIMITS.md](LIMITS.md) is the source of truth on what the program does and does not do.
 
 ## What it does
 
 | Step | What happens |
 | --- | --- |
-| Reads | Russian Ministry of Construction estimate XML (order 783/пр), Grand-Smeta exports, Excel and CSV from 1C, the KS-6a running tally |
-| Checks | cumulative volume against the estimate limit, material grade, price after unit conversion, line and total arithmetic, VAT at 20 and 22 %, repeated act numbers, reversals |
+| Reads | the estimate as Russian Ministry of Construction schema XML or a Grand-Smeta export, in UTF-8 or windows-1251; KS-2 acts as Excel or CSV from 1C or as XML in the program's own format; the KS-6a running tally as Excel, CSV or JSON |
+| Checks | cumulative volume against the estimate limit, material grade, price after unit conversion, line and total arithmetic, the VAT amount of an XML act at the estimate's rate, repeated act numbers, reversals |
 | Separates | overpayment proven by the documents from risk that has to be checked on site, such as a swapped material grade |
 | Explains | every finding with an amount in roubles and a reason in Russian |
 | Produces | a report for the finance director and an HMAC-signed protocol for 1C: change the protocol in transit and the signature fails |
-| Records | each verdict in a Merkle-tree log (RFC 6962), where an edited record shows in the root |
+| Records | each verdict in a Merkle-tree log (RFC 6962) when a log file is given (`--ledger-file`); an edited record shows in the root |
 
 ## What works now
 
@@ -52,11 +52,11 @@ Every number below is collected in [evidence.json](evidence.json) and checked ag
 
 | Result | Value | What it means |
 | --- | --- | --- |
-| Automated tests | 118 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
-| Test bench | 1,050 synthetic cases | no defective package is passed for payment and no clean one is stopped. The cases are generated; the program has not seen a real archive yet |
-| Attacks through contractor data | 200 of 200 blocked | text in a contractor's file cannot change the checking rules; 50 attacks avoid any regular expression |
+| Automated tests | 121 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
+| Test bench | 600 synthetic KS-2 packages | none of the 406 defective packages is passed for payment and none of the 194 clean ones is stopped. The packages are generated; the program has not seen a real archive yet |
+| Attacks through contractor data | 200 of 200 blocked | text in a contractor's file cannot change the checking rules; 50 of these attacks would pass any keyword filter |
 | Log tampering | 50 of 50 found | an edit by a database administrator shows in the tree root |
-| Time per package | p95 0.20 ms | on the test bench; real acts are larger and will take longer |
+| Time per package | p95 0.21 ms | on the test bench; real acts are larger and will take longer |
 
 ## Try it
 
@@ -70,10 +70,11 @@ PROVERO_SIGNING_KEY=demo-key provero audit \
   --gge examples/moscow_minstroy_rim_301.gge.xml \
   --ks2 examples/ks2_07_overpayment.xml \
   --ks6a examples/ks6a_prior.json \
+  --ledger-file journal.jsonl \
   --format 1c-json --out protocol_1c.json --report-md report.md
 ```
 
-Exit code 2 means "stop the payment", 0 means "fine to pay", 1 means a file could not be read. On the demo act the report shows 1 365 000,00 ₽ of proven overpayment and 485 000,06 ₽ of material-swap risk. `provero verify-protocol --protocol protocol_1c.json` checks the protocol on its own, without the checking core.
+Exit code 0 means "fine to pay"; 2 means "stop the payment", including when the estimate or act XML is damaged; 1 means an Excel, CSV or JSON input could not be read, with the reason given in Russian. On the demo act the report shows 1 365 000,00 ₽ of proven overpayment and 485 000,06 ₽ of material-swap risk. `provero verify-protocol --protocol protocol_1c.json` checks the protocol on its own, without the checking core.
 
 ## What it does not do
 

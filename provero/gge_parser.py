@@ -21,6 +21,8 @@ Handles the real Russian construction data zoo using exact Decimal arithmetic (0
 
 from __future__ import annotations
 
+import codecs
+import re
 import time
 import xml.etree.ElementTree as ET  # nosec B405
 from dataclasses import dataclass, field
@@ -175,6 +177,30 @@ class ConstructionAuditResult:
             out["total_claimed_vat_rub"] = str(self.total_claimed_vat_rub)
             out["total_claimed_gross_rub"] = str(self.total_claimed_gross_rub)
         return out
+
+
+_XML_DECLARED_ENCODING = re.compile(rb"""^\s*<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z0-9._-]+)["']""")
+
+
+def decode_xml_bytes(raw: bytes, name: str = "XML") -> str:
+    """Text of an XML file by its byte-order mark or declared encoding, UTF-8 if it declares none.
+
+    Grand-Smeta and many 1C configurations export XML in windows-1251 and say so in the
+    declaration; reading such a file as UTF-8 would turn a valid estimate into an input error.
+    """
+    if raw.startswith(codecs.BOM_UTF8):
+        raw, encoding = raw[len(codecs.BOM_UTF8) :], "utf-8"
+    else:
+        declared = _XML_DECLARED_ENCODING.match(raw[:256])
+        encoding = declared.group(1).decode("ascii") if declared else "utf-8"
+    try:
+        codecs.lookup(encoding)
+    except LookupError as exc:
+        raise ValueError(f"{name}: unknown XML encoding {encoding!r}") from exc
+    try:
+        return raw.decode(encoding)
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{name}: not readable as {encoding}") from exc
 
 
 def _safe_parse_xml(xml_text: str) -> ET.Element:

@@ -101,3 +101,20 @@ def test_allowlist_needs_a_reason_right_before_each_entry(tmp_path: Path) -> Non
         bad.write_text(text, encoding="utf-8")
         with pytest.raises(ValueError):
             lint_style.load_allowlist(bad)
+
+
+def test_pitch_texts_explain_technical_words_while_engineering_docs_may_use_them(tmp_path: Path) -> None:
+    line = "Протокол подписан HMAC-SHA256, журнал на дереве Меркла, 50 обходов регулярных выражений.\n"
+    files = _write(
+        tmp_path,
+        {
+            "academy/2-academy-application/application-texts.md": line,
+            "site/assets/js/pitch.js": 'const c1p = "Проверка в контуре заказчика, CI на каждом коммите";\n',
+            "SECURITY.md": line,
+        },
+    )
+    by_file = {(hit.path, hit.rule) for hit in lint_style.scan(tmp_path, files)}
+    pitch_rule = "технический термин: напишите простыми словами"
+    assert ("academy/2-academy-application/application-texts.md", pitch_rule) in by_file
+    assert ("site/assets/js/pitch.js", pitch_rule) in by_file
+    assert ("SECURITY.md", pitch_rule) not in by_file
