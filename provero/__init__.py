@@ -1,6 +1,6 @@
 """Provero Minimal Viable Kernel (MVK v0.1) — System of Verified Action."""
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 from provero.anonymizer import AnonymizeStats, ConstructionAnonymizer
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, PolicyDecision, TaintedValue

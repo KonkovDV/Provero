@@ -7,8 +7,9 @@
     "timestamp": "2026-12-19T00:00:00Z",
     "component": {
       "type": "application",
+      "bom-ref": "provero-mvk@0.1.1",
       "name": "provero-mvk",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Deterministic on-premise construction estimate firewall (0 third-party runtime dependencies, Python stdlib only).",
       "licenses": [
         {
@@ -28,7 +29,7 @@
   "components": [],
   "dependencies": [
     {
-      "ref": "provero-mvk@0.1.0",
+      "ref": "provero-mvk@0.1.1",
       "dependsOn": []
     }
   ],

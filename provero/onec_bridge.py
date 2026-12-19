@@ -20,11 +20,11 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from provero.messages_ru import detail_ru
+
 
 def _canonical_bytes(obj: Any) -> bytes:
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode(
-        "utf-8"
-    )
+    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
 def _map_1c_status(verdict: str) -> str:
@@ -71,7 +71,7 @@ def to_1c_protocol(
                 "ТипНарушения": f["finding_type"],
                 "УровеньПроверки": f["val_level"],
                 "СуммаПереплатыРуб": f["overpayment_rub"],
-                "Обоснование": f["detail"],
+                "Обоснование": detail_ru(f["detail"]),
             }
         )
 
@@ -87,12 +87,8 @@ def to_1c_protocol(
         "ПровереноАктов": audit["acts_checked"],
         "АктовБезНарушений": audit["acts_clean"],
         "ИтогоВыявленоПереплатРуб": audit["total_overpayment_rub"],
-        "ПодтвержденнаяПереплатаРуб": audit.get(
-            "confirmed_overpayment_rub", audit["total_overpayment_rub"]
-        ),
-        "ОценочныйРискПодменыМатериаловРуб": audit.get(
-            "estimated_material_risk_rub", "0.00"
-        ),
+        "ПодтвержденнаяПереплатаРуб": audit.get("confirmed_overpayment_rub", audit["total_overpayment_rub"]),
+        "ОценочныйРискПодменыМатериаловРуб": audit.get("estimated_material_risk_rub", "0.00"),
         "ВызововLLMНаСмете": audit["llm_calls"],
         "ВремяПроверкиМс": audit["elapsed_ms"],
         "СтрокиРасхождений": rows,
@@ -125,9 +121,10 @@ def verify_1c_protocol(
     if require_hmac and signing_key is None:
         return False, "HMAC verification required but no signing_key provided"
 
-    if not isinstance(protocol.get("ИдентификаторПротокола"), str) or not protocol[
-        "ИдентификаторПротокола"
-    ].strip():
+    if (
+        not isinstance(protocol.get("ИдентификаторПротокола"), str)
+        or not protocol["ИдентификаторПротокола"].strip()
+    ):
         return False, "Missing anti-replay ИдентификаторПротокола"
 
     ts_raw = protocol.get("ДатаФормированияUTC")
@@ -151,9 +148,7 @@ def verify_1c_protocol(
         return False, "Missing or malformed КонтрольнаяСуммаПротоколаSHA256"
 
     unsigned = {
-        k: v
-        for k, v in protocol.items()
-        if k not in {"КонтрольнаяСуммаПротоколаSHA256", "ПодписьHMACSHA256"}
+        k: v for k, v in protocol.items() if k not in {"КонтрольнаяСуммаПротоколаSHA256", "ПодписьHMACSHA256"}
     }
     raw_bytes = _canonical_bytes(unsigned)
     actual_sha = hashlib.sha256(raw_bytes).hexdigest()

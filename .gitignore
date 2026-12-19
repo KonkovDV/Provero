@@ -5,7 +5,11 @@ Start.txt
 # Временные экспорты и артефакты сборки
 *.pdf
 !exports/*.pdf
+# Пакет подачи: презентация и PDF для акселераторов публикуются вместе с исходниками.
+!academy/**/*.pdf
 dist/
+# Локальные прогоны тест-стенда и проверок (make lab, make site-check).
+var/
 build/
 tmp/
 .cache/
@@ -31,4 +35,10 @@ __pycache__/
 *.pyc
 *.egg-info/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .venv/
+# Локальный черновик отчёта, не для публикации.
+provero-audit-report.md
+# The built GitHub Pages site (python scripts/build_site.py)
+_site/

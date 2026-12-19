@@ -1,0 +1,615 @@
+"""Build the GitHub Pages site from the templates in site/ into _site/.
+
+    python scripts/build_site.py --out _site
+
+A template is a <!--page ... --> header plus the inside of <main> (site/README.md). Every page
+gets the same head (one CSP, canonical, Open Graph, icons, font preload, the theme script), the
+menu with the current page marked and a footer naming the commit. ``{{key}}`` placeholders are
+filled from evidence.json and from the demo package run through the kernel of this commit; an
+unknown or unreplaced key stops the build, so a number on the site cannot drift from the code.
+The CFO report and the signed 1C protocol are that run's output, the evidence page is generated
+from CLAIMS_REGISTRY.md, and every local asset gets a ?v= hash of its content. The build ends by
+checking every local link, anchor and repository document the pages name; scripts/check_site.py
+then opens the result in a browser.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess  # nosec B404: runs git with fixed arguments
+import sys
+from decimal import ROUND_HALF_UP, Decimal
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from provero import __version__  # noqa: E402
+from provero.camel_guard import AutonomyLevel  # noqa: E402
+from provero.kernel import ProveroKernel  # noqa: E402
+from provero.onec_bridge import to_1c_protocol  # noqa: E402
+from provero.report_generator import render_shadow_audit_html  # noqa: E402
+from provero.wdl import VerificationLevel, WDLContract  # noqa: E402
+
+SOURCE = ROOT / "site"
+EXAMPLES = ROOT / "examples"
+REPO = "https://github.com/KonkovDV/Provero"
+SITE_URL = "https://konkovdv.github.io/Provero/"
+# Fixed so the published protocol is the same on every build; it is a public demo key, not a secret.
+DEMO_KEY = b"provero-public-demo-key"
+DEMO_PROTOCOL_ID = "00000000-0000-4000-8000-000000000001"
+DEMO_TIME = "2026-12-19T00:00:00Z"
+# One policy for every page: scripts, styles, fonts and pictures only from the site itself, nothing inline.
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+    "connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
+)
+PLACEHOLDER = re.compile(r"\{\{\s*([a-z0-9_]+)\s*\}\}")
+NBSP = "\u00a0"
+
+
+def ru_int(value: int) -> str:
+    """1050 -> «1 050» with a non-breaking space, as Russian typography groups thousands."""
+    return f"{value:,}".replace(",", NBSP)
+
+
+def ru_money(value: str | Decimal) -> str:
+    """1365000.00 -> «1 365 000,00 ₽»."""
+    amount = Decimal(str(value)).quantize(Decimal("0.01"))
+    whole, frac = f"{amount:.2f}".split(".")
+    return f"{ru_int(int(whole))},{frac}{NBSP}₽"
+
+
+def ru_plural(count: int, one: str, few: str, many: str) -> str:
+    if 11 <= count % 100 <= 14:
+        return many
+    if count % 10 == 1:
+        return one
+    if 2 <= count % 10 <= 4:
+        return few
+    return many
+
+
+def demo_run() -> tuple[dict[str, Any], dict[str, Any]]:
+    """The demo package of the README through the kernel of this commit: report and signed 1C protocol."""
+    contract = WDLContract(
+        contract_id="urn:provero:construction:ks2-audit:v1",
+        intent="Deterministic KS-2 verification against Minstroy .gge",
+        executor_id="contractor_submission_intake",
+        verifier_id="provero_deterministic_verifier_v1",
+        min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
+        autonomy_level="A3",
+        hard_ruin_limit_rub=Decimal("5000000"),
+    )
+    kernel = ProveroKernel(autonomy_level=AutonomyLevel.A3_BOUNDED_FINANCE)
+    prior = json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8"))
+    report = kernel.run_construction_audit(
+        contract,
+        gge_xml=(EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        ks2_acts_xml=[(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
+        prior_ks6a_cumulative={code: Decimal(str(qty)) for code, qty in prior.items()},
+    )
+    protocol = to_1c_protocol(report, signing_key=DEMO_KEY, require_hmac=True, protocol_id=DEMO_PROTOCOL_ID)
+    return report, protocol
+
+
+def ru_rub(value: str | Decimal) -> str:
+    """485000.06 -> «485 000 ₽»: whole roubles for prose, the exact sum stays in the tables."""
+    return f"{ru_int(int(Decimal(str(value)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)))}{NBSP}₽"
+
+
+def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]:
+    lab = evidence["reliability_lab"]
+    tests = evidence["pytest_tests"]
+    return {
+        "repo": REPO,
+        "version": __version__,
+        "tests": str(tests),
+        "tests_word": ru_plural(tests, "автотест", "автотеста", "автотестов"),
+        "modules": str(evidence["package_module_count"]),
+        "deps": str(evidence["runtime_dependency_count"]),
+        "lab_cases": ru_int(lab["total_cases"]),
+        "lab_construction": ru_int(lab["construction_cases"]),
+        "lab_real_format": str(lab["real_format_adversarial_cases"]),
+        "lab_far": f"{lab['construction_false_acceptance_rate'] * 100:.1f}".replace(".", ","),
+        "lab_p95": f"{lab['construction_latency_p95_ms']:.2f}".replace(".", ","),
+        "red_team": f"{lab['red_team_blocked']}/{lab['red_team_total']}",
+        "zero_regex": f"{lab['zero_regex_structural_evasions_blocked']}/{lab['zero_regex_structural_evasions_total']}",
+        "merkle": f"{lab['merkle_tamper_detected']}/{lab['merkle_tamper_trials']}",
+        "seed": str(lab["seed"]),
+        "demo_confirmed": ru_money(protocol["ПодтвержденнаяПереплатаРуб"]),
+        "demo_risk": ru_money(protocol["ОценочныйРискПодменыМатериаловРуб"]),
+        "demo_total": ru_money(protocol["ИтогоВыявленоПереплатРуб"]),
+        "demo_confirmed_rub": ru_rub(protocol["ПодтвержденнаяПереплатаРуб"]),
+        "demo_risk_rub": ru_rub(protocol["ОценочныйРискПодменыМатериаловРуб"]),
+        "demo_total_rub": ru_rub(protocol["ИтогоВыявленоПереплатРуб"]),
+    }
+
+
+def fill(text: str, table: dict[str, str], where: str) -> str:
+    def one(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key not in table:
+            raise SystemExit(f"{where}: unknown placeholder {{{{{key}}}}}")
+        return table[key]
+
+    out = PLACEHOLDER.sub(one, text)
+    # Every placeholder opens with "{{"; a lone "}}" is legal (nested JSON in the JSON-LD block ends so).
+    if "{{" in out:
+        raise SystemExit(f"{where}: an unreplaced or malformed placeholder is left")
+    return out
+
+
+# ---------- The evidence page from CLAIMS_REGISTRY.md ----------
+_CODE = re.compile(r"`([^`]+)`")
+_BOLD = re.compile(r"\*\*(.+?)\*\*")
+_LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
+_MATH = re.compile(r"\$([^$]+)\$")
+
+
+def inline_md(text: str) -> str:
+    """The Markdown that table cells of the registry use: code, bold, links, $O(log n)$."""
+    parts: list[str] = []
+    pos = 0
+    for match in _CODE.finditer(text):
+        parts.append(_inline_plain(text[pos : match.start()]))
+        parts.append(f"<code>{html.escape(match.group(1))}</code>")
+        pos = match.end()
+    parts.append(_inline_plain(text[pos:]))
+    return "".join(parts)
+
+
+def _inline_plain(text: str) -> str:
+    out = html.escape(text.replace("\\$", "$"), quote=False)
+    out = _BOLD.sub(r"<strong>\1</strong>", out)
+    out = _MATH.sub(lambda m: m.group(1).replace("\\log", "log"), out)
+
+    def link(m: re.Match[str]) -> str:
+        target = m.group(2)
+        if not target.startswith(("http://", "https://")):
+            target = f"{REPO}/blob/main/{target.lstrip('./')}"
+        return f'<a href="{html.escape(target)}">{m.group(1)}</a>'
+
+    return _LINK.sub(link, out)
+
+
+def registry_tables() -> list[tuple[str, list[list[str]]]]:
+    """Sections of CLAIMS_REGISTRY.md (## heading) with the rows of their table."""
+    sections: list[tuple[str, list[list[str]]]] = []
+    for line in (ROOT / "CLAIMS_REGISTRY.md").read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            sections.append((line[3:].strip(), []))
+        elif line.startswith("|") and sections and not re.match(r"^\|\s*:?-", line):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            sections[-1][1].append(cells)
+    return [(title, rows) for title, rows in sections if len(rows) > 1]
+
+
+def evidence_tables() -> str:
+    blocks = []
+    for title, rows in registry_tables():
+        head, body = rows[0], rows[1:]
+        heading = re.sub(r"^\d+\.\s*", "", title)
+        ths = "".join(f'<th scope="col">{inline_md(c)}</th>' for c in head)
+        trs = "\n".join("<tr>" + "".join(f"<td>{inline_md(c)}</td>" for c in row) + "</tr>" for row in body)
+        blocks.append(
+            f'<h2>{html.escape(heading)}</h2>\n<div class="table-wrap" tabindex="0" role="region" '
+            f'aria-label="{html.escape(heading)}">\n<table class="claims">\n<thead><tr>{ths}</tr></thead>\n'
+            f"<tbody>\n{trs}\n</tbody>\n</table>\n</div>"
+        )
+    return "\n\n".join(blocks)
+
+
+# ---------- Pages: a template is a header comment plus the inside of <main> ----------
+# The menu, in reading order; the home page is reached by the brand link and the footer.
+PAGES = [
+    ("index.html", "Главная"),
+    ("demo.html", "Демо"),
+    ("report.html", "Образец отчёта"),
+    ("pilot.html", "Пилот"),
+    ("evidence.html", "Доказательства"),
+    ("pitch.html", "Слайды"),
+]
+FRONT = re.compile(r"\A<!--page\n(.*?)\n-->\n", re.S)
+FRONT_KEYS = {"title", "description", "layout", "styles", "scripts", "jsonld", "robots"}
+BASE_PATH = urlsplit(SITE_URL).path  # "/Provero/": GitHub Pages serves 404.html at any depth
+OG_ALT = "Проверо.Строй: проверка акта КС-2 до оплаты в 1С"
+LOGO = (
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">'
+    '<path d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z" '
+    'stroke="#10B981" stroke-width="2" stroke-linejoin="round"/>'
+    '<path d="M8.5 12.2L11 14.7L15.8 9.8" stroke="#FFFFFF" stroke-width="2.2" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+MOON = (
+    '<svg class="icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+    '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'
+)
+SUN = (
+    '<svg class="icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/>'
+    '<path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+)
+
+
+def parse_page(text: str, where: str) -> tuple[dict[str, str], str]:
+    match = FRONT.match(text)
+    if not match:
+        raise SystemExit(f"{where}: a page template starts with a <!--page ... --> header")
+    meta: dict[str, str] = {}
+    for line in match.group(1).splitlines():
+        key, sep, value = line.partition(":")
+        if not sep or key.strip() not in FRONT_KEYS:
+            raise SystemExit(f"{where}: bad header line {line!r}")
+        meta[key.strip()] = value.strip()
+    for key in ("title", "description"):
+        if not meta.get(key):
+            raise SystemExit(f"{where}: the header has no {key}")
+    return meta, text[match.end() :]
+
+
+def build_info() -> dict[str, str]:
+    """The commit and CI run the site is built from, for the footer."""
+    sha = os.environ.get("GITHUB_SHA", "")
+    if not sha:
+        try:
+            sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
+            ).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            sha = ""
+    run = ""
+    if os.environ.get("GITHUB_RUN_ID") and os.environ.get("GITHUB_REPOSITORY"):
+        server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+        run = f"{server}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+    return {"sha": sha, "run": run}
+
+
+def page_list(root: str) -> str:
+    items = "\n".join(
+        f'      <li><a href="{root}{"" if name == "index.html" else name}">{label}</a></li>'
+        for name, label in PAGES
+    )
+    return f'    <ul class="footer-list">\n{items}\n    </ul>'
+
+
+def jsonld(evidence: dict[str, Any]) -> str:
+    data = {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "Проверо.Строй (Provero)",
+        "description": "Детерминированная проверка актов КС-2 по смете и КС-6а до оплаты в 1С.",
+        "codeRepository": REPO,
+        "url": SITE_URL,
+        "programmingLanguage": "Python",
+        "runtimePlatform": "Python 3.11+",
+        "version": __version__,
+        "inLanguage": "ru",
+        "license": f"{REPO}/blob/main/LICENSE",
+        "author": {"@type": "Person", "name": "Дмитрий Коньков", "url": "https://github.com/KonkovDV"},
+    }
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    # A data block cannot be closed early by a string inside it.
+    return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+def header(current: str, root: str) -> str:
+    links = []
+    for name, label in PAGES[1:]:
+        mark = ' aria-current="page"' if name == current else ""
+        links.append(f'      <a href="{root}{name}"{mark}>{label}</a>')
+    nav = "\n".join(links)
+    home_mark = ' aria-current="page"' if current == "index.html" else ""
+    return f"""<header class="site-header">
+  <div class="container header-inner">
+    <a href="{root or "./"}" class="brand"{home_mark}><span class="brand-mark">{LOGO}</span><span>Проверо.Строй</span></a>
+    <nav class="site-nav" aria-label="Страницы сайта">
+{nav}
+    </nav>
+    <div class="header-tools">
+      <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">{MOON}{SUN}<span class="sr-only">Тёмная тема</span></button>
+      <a href="{REPO}" class="btn btn-outline btn-sm">GitHub</a>
+    </div>
+  </div>
+</header>"""
+
+
+def footer(root: str, info: dict[str, str]) -> str:
+    sha = info["sha"]
+    built = f'Сборка из коммита <a href="{REPO}/commit/{sha}">{sha[:7]}</a>' if sha else "Локальная сборка"
+    if info["run"]:
+        built += f', <a href="{info["run"]}">прогон CI</a>'
+    docs = [
+        ("Репозиторий", REPO),
+        ("Границы версии", f"{REPO}/blob/main/LIMITS.md"),
+        ("Реестр утверждений", f"{REPO}/blob/main/CLAIMS_REGISTRY.md"),
+        ("Безопасность", f"{REPO}/blob/main/SECURITY.md"),
+        ("Лицензия", f"{REPO}/blob/main/LICENSE"),
+    ]
+    doc_items = "\n".join(f'        <li><a href="{url}">{label}</a></li>' for label, url in docs)
+    return f"""<footer class="site-footer">
+  <div class="container footer-grid">
+    <div>
+      <p class="footer-title">Проверо.Строй</p>
+      <p>Проверка акта КС-2 до оплаты в 1С. Версия {{{{version}}}}.</p>
+      <p>Демо и образец отчёта построены на модельных данных и не являются юридическим или аудиторским заключением.</p>
+    </div>
+    <nav aria-label="Карта сайта">
+      <p class="footer-title">Страницы</p>
+{page_list(root)}
+    </nav>
+    <div>
+      <p class="footer-title">Код и документы</p>
+      <ul class="footer-list">
+{doc_items}
+      </ul>
+    </div>
+  </div>
+  <div class="container footer-meta">{built}. {{{{tests}}}} {{{{tests_word}}}}, тест-стенд на {{{{lab_cases}}}} кейсов. © 2026 Дмитрий Коньков.</div>
+</footer>"""
+
+
+def render_page(
+    name: str, meta: dict[str, str], body: str, evidence: dict[str, Any], info: dict[str, str]
+) -> str:
+    root = BASE_PATH if name == "404.html" else ""
+    canonical = SITE_URL + ("" if name == "index.html" else name)
+    # A deck page has a stylesheet of its own: the site styles (tables, cards, body) would restyle the slides.
+    styles = [*([] if meta.get("layout") == "deck" else ["styles.css"]), *meta.get("styles", "").split()]
+    scripts = ["site.js", *meta.get("scripts", "").split()]
+    head = [
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
+        f'<meta http-equiv="Content-Security-Policy" content="{CSP}">',
+        '<meta name="referrer" content="strict-origin-when-cross-origin">',
+        f"<title>{html.escape(meta['title'], quote=False)}</title>",
+        f'<meta name="description" content="{html.escape(meta["description"])}">',
+        '<meta name="color-scheme" content="light dark">',
+        '<meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">',
+        '<meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)">',
+    ]
+    if meta.get("robots"):
+        head.append(f'<meta name="robots" content="{html.escape(meta["robots"])}">')
+    else:
+        head.append(f'<link rel="canonical" href="{canonical}">')
+    head += [
+        '<meta property="og:type" content="website">',
+        '<meta property="og:locale" content="ru_RU">',
+        '<meta property="og:site_name" content="Проверо.Строй">',
+        f'<meta property="og:title" content="{html.escape(meta["title"])}">',
+        f'<meta property="og:description" content="{html.escape(meta["description"])}">',
+        f'<meta property="og:url" content="{canonical}">',
+        f'<meta property="og:image" content="{SITE_URL}assets/og.jpg">',
+        '<meta property="og:image:type" content="image/jpeg">',
+        '<meta property="og:image:width" content="1200">',
+        '<meta property="og:image:height" content="630">',
+        f'<meta property="og:image:alt" content="{OG_ALT}">',
+        '<meta name="twitter:card" content="summary_large_image">',
+        f'<link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">',
+        f'<link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">',
+        f'<link rel="manifest" href="{root}manifest.webmanifest">',
+        f'<link rel="preload" href="{root}assets/fonts/GolosText-Regular.woff2" as="font" type="font/woff2" crossorigin>',
+        f'<link rel="preload" href="{root}assets/fonts/GolosText-Bold.woff2" as="font" type="font/woff2" crossorigin>',
+        *(f'<link rel="stylesheet" href="{root}assets/{css}">' for css in styles),
+        f'<script src="{root}assets/js/theme.js"></script>',
+    ]
+    if meta.get("jsonld") == "yes":
+        head.append(f'<script type="application/ld+json">{jsonld(evidence)}</script>')
+    data = (
+        f' data-version="{__version__}" data-tests="{evidence["pytest_tests"]}"'
+        f' data-lab-cases="{evidence["reliability_lab"]["total_cases"]}"'
+    )
+    tail = "\n".join(f'<script src="{root}assets/js/{js}"></script>' for js in scripts)
+    if meta.get("layout") == "deck":
+        page_body = f"{body.rstrip()}\n{tail}"
+    elif meta.get("layout"):
+        raise SystemExit(f"{name}: unknown layout {meta['layout']!r}")
+    else:
+        page_body = (
+            f'<a class="skip-link" href="#main">К содержанию</a>\n{header(name, root)}\n'
+            f'<main id="main">\n{body.rstrip()}\n</main>\n{footer(root, info)}\n{tail}'
+        )
+    return (
+        '<!DOCTYPE html>\n<html lang="ru">\n<head>\n'
+        + "\n".join(head)
+        + f"\n</head>\n<body{data}>\n{page_body}\n</body>\n</html>\n"
+    )
+
+
+# ---------- Cache busting: ?v= is the hash of the file, so a new page never meets an old stylesheet ----------
+_ASSET = re.compile(
+    r'(?P<attr>href|src|content)="(?P<url>(?:https://konkovdv\.github\.io/Provero/|/Provero/)?assets/(?!fonts/)[^"?#]+)"'
+)
+
+
+def digest(path: Path) -> str:
+    data = path.read_bytes()
+    if path.suffix in {".css", ".js", ".svg", ".html", ".json", ".webmanifest"}:
+        data = data.replace(b"\r\n", b"\n")  # the same hash from a Windows checkout
+    return hashlib.sha256(data).hexdigest()[:10]
+
+
+def stamp(text: str, out: Path, where: str) -> str:
+    def one(match: re.Match[str]) -> str:
+        url = match.group("url")
+        rel = url.removeprefix(SITE_URL).removeprefix(BASE_PATH)
+        path = out / rel
+        if not path.is_file():
+            raise SystemExit(f"{where}: {url} is not on the site")
+        return f'{match.group("attr")}="{url}?v={digest(path)}"'
+
+    return _ASSET.sub(one, text)
+
+
+# ---------- Local links of the built site ----------
+class _Links(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: list[str] = []
+        self.ids: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, value in attrs:
+            if value is None:
+                continue
+            if name in {"href", "src"}:
+                self.links.append(value)
+            elif name in {"id", "name"}:
+                self.ids.add(value)
+
+
+def check_local_links(out: Path) -> list[str]:
+    pages: dict[Path, _Links] = {}
+    for page in out.rglob("*.html"):
+        parser = _Links()
+        parser.feed(page.read_text(encoding="utf-8"))
+        pages[page] = parser
+    problems = []
+    for page, parser in pages.items():
+        for link in parser.links:
+            parts = urlsplit(link)
+            blob = f"{REPO}/blob/main/"
+            if link.startswith(blob):  # a document of the repository: it must exist in this commit
+                name = unquote(parts.path.removeprefix(urlsplit(blob).path))
+                if not (ROOT / name).exists():
+                    problems.append(
+                        f"{page.relative_to(out).as_posix()}: {link} -> no {name} in the repository"
+                    )
+                continue
+            if parts.scheme or link.startswith(("//", "mailto:", "tel:", "data:")):
+                continue
+            path = unquote(parts.path)
+            if path.startswith(BASE_PATH):
+                target = (out / path.removeprefix(BASE_PATH)).resolve()
+            elif path.startswith("/"):
+                problems.append(f"{page.relative_to(out).as_posix()}: {link} -> outside {BASE_PATH}")
+                continue
+            else:
+                target = (page.parent / path).resolve() if path else page
+            if target.is_dir():
+                target = target / "index.html"
+            rel = page.relative_to(out).as_posix()
+            if not target.exists():
+                problems.append(f"{rel}: {link} -> no such file on the site")
+            elif parts.fragment and target.suffix == ".html":
+                ids = pages[target].ids if target in pages else set()
+                if unquote(parts.fragment) not in ids:
+                    problems.append(f"{rel}: {link} -> no anchor #{parts.fragment}")
+    return problems
+
+
+def build(out: Path) -> dict[str, str]:
+    evidence = json.loads((ROOT / "evidence.json").read_text(encoding="utf-8"))
+    report, protocol = demo_run()
+    table = values(evidence, protocol)
+    table["claims_tables"] = evidence_tables()
+    info = build_info()
+
+    if out.exists():
+        shutil.rmtree(out)
+    shutil.copytree(SOURCE, out, ignore=shutil.ignore_patterns("README.md", "*.html", ".nojekyll", "*.tmpl"))
+    rendered: dict[str, str] = {}
+    for template in sorted(SOURCE.glob("*.html")):
+        meta, body = parse_page(template.read_text(encoding="utf-8"), template.name)
+        root = BASE_PATH if template.name == "404.html" else ""
+        page = render_page(template.name, meta, body, evidence, info)
+        rendered[template.name] = fill(
+            page, {**table, "root": root, "page_list": page_list(root)}, template.name
+        )
+    missing = {name for name, _ in PAGES if name != "report.html"} - set(rendered)
+    if missing:
+        raise SystemExit(f"site/ has no template for {sorted(missing)}")
+
+    # The CFO report exactly as a customer receives it, plus one line that leads back to the site.
+    report_html = render_shadow_audit_html(report, protocol, generated_at_utc=protocol["ДатаФормированияUTC"])
+    report_html = report_html.replace(
+        "<body>",
+        '<body>\n  <p style="margin:0 0 16px;font:14px/1.5 system-ui,sans-serif">'
+        '<a href="./">← Проверо.Строй</a> · образец отчёта на демо-комплекте: данные модельные, '
+        "расчёт выполнен кодом этой версии при сборке сайта</p>",
+        1,
+    )
+    (out / "report.html").write_text(report_html, encoding="utf-8")
+    (out / "protocol-demo.json").write_text(
+        json.dumps(protocol, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    manifest = {
+        "name": "Проверо.Строй — проверка акта КС-2 до оплаты в 1С",
+        "short_name": "Проверо",
+        "lang": "ru",
+        "dir": "ltr",
+        "start_url": "./",
+        "scope": "./",
+        "display": "standalone",
+        "background_color": "#0b1120",
+        "theme_color": "#0b1120",
+        "icons": [
+            {"src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
+    }
+    (out / "manifest.webmanifest").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    for name, text in rendered.items():
+        (out / name).write_text(stamp(text, out, name), encoding="utf-8")
+
+    urls = "\n".join(
+        f"  <url><loc>{SITE_URL}{'' if name == 'index.html' else name}</loc></url>" for name, _ in PAGES
+    )
+    (out / "sitemap.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"{urls}\n</urlset>\n",
+        encoding="utf-8",
+    )
+    # What scripts/check_site.py compares the browser with: the demo verdict, the pages, the numbers.
+    record = {
+        "version": __version__,
+        "commit": info["sha"],
+        "pages": [name for name, _ in PAGES],
+        "csp": CSP,
+        "tests": evidence["pytest_tests"],
+        "demo": {
+            "ПодтвержденнаяПереплатаРуб": protocol["ПодтвержденнаяПереплатаРуб"],
+            "ОценочныйРискПодменыМатериаловРуб": protocol["ОценочныйРискПодменыМатериаловРуб"],
+            "ИтогоВыявленоПереплатРуб": protocol["ИтогоВыявленоПереплатРуб"],
+            "ЗапретОплаты": protocol["ЗапретОплаты"],
+        },
+        "demo_total": table["demo_total"],
+    }
+    (out / "build.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (out / ".nojekyll").touch()
+
+    problems = check_local_links(out)
+    for problem in problems:
+        print(f"ERROR: {problem}", file=sys.stderr)
+    if problems:
+        raise SystemExit(f"{len(problems)} broken local links on the built site")
+    return table
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--out", type=Path, default=ROOT / "_site", help="output folder (default: _site)")
+    args = parser.parse_args(argv)
+    table = build(args.out.resolve())
+    count = len(list(args.out.rglob("*.html")))
+    print(
+        f"Site built in {args.out}: {count} pages, {table['tests']} tests, "
+        f"demo {table['demo_confirmed']} + {table['demo_risk']}."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

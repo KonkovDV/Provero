@@ -47,9 +47,7 @@ class WDLContract:
     def validate(self) -> None:
         """Validate contract invariants prior to execution."""
         if not self.contract_id or not self.contract_id.strip().startswith("urn:provero:"):
-            raise WDLValidationError(
-                f"contract_id must use urn:provero: namespace, got {self.contract_id!r}"
-            )
+            raise WDLValidationError(f"contract_id must use urn:provero: namespace, got {self.contract_id!r}")
         if not self.intent or not self.intent.strip():
             raise WDLValidationError("intent must be non-empty")
         if not self.executor_id or not self.executor_id.strip():
@@ -63,10 +61,7 @@ class WDLContract:
             )
         if self.autonomy_level not in {"A0", "A1", "A2", "A3", "A4", "A5"}:
             raise WDLValidationError(f"Invalid autonomy_level: {self.autonomy_level!r}")
-        if (
-            not isinstance(self.hard_ruin_limit_rub, Decimal)
-            or not self.hard_ruin_limit_rub.is_finite()
-        ):
+        if not isinstance(self.hard_ruin_limit_rub, Decimal) or not self.hard_ruin_limit_rub.is_finite():
             raise WDLValidationError(
                 f"hard_ruin_limit_rub must be a finite Decimal, got {self.hard_ruin_limit_rub!r}"
             )
@@ -74,9 +69,7 @@ class WDLContract:
             raise WDLValidationError("hard_ruin_limit_rub cannot be negative")
         if not isinstance(self.require_merkle_proof, bool):
             raise WDLValidationError("require_merkle_proof must be a strict boolean")
-        if not self.allowed_trusted_sources or any(
-            not str(s).strip() for s in self.allowed_trusted_sources
-        ):
+        if not self.allowed_trusted_sources or any(not str(s).strip() for s in self.allowed_trusted_sources):
             raise WDLValidationError("allowed_trusted_sources must contain non-empty source names")
         # Financial operations above 1M RUB require at least VAL-2 source verification.
         if (

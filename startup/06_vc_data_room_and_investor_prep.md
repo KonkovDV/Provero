@@ -11,7 +11,7 @@
 | **`01_Executive_One_Pager.pdf`** | Паспорт стартапа на 1 страницу (`Проверо.Строй`) | Готов: [01_startup_one_pager.md](01_startup_one_pager.md) |
 | **`02_Pitch_Deck_12_Slides.pdf`** | Презентация 12 слайдов (45–70 слов/слайд, экспорт из `site/pitch.html`) | Готов: [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md) |
 | **`03_Sample_Shadow_Audit_Report.md`** | Реальный вывод ядра CFO-отчёта с раздельным учётом переплаты и риска | Готов: [examples/sample_shadow_audit_report.md](../examples/sample_shadow_audit_report.md) |
-| **`04_Live_Demo_and_CI_Proof`** | Офлайн веб-стенд `demo.html` + GitHub CI (`62 pytest`, `ruff/mypy/bandit`, `docker --read-only`, 1 050 кейсов тест-стенда) | Готов: [BENCHMARK_REPORT.md](../reliability_lab/reports/BENCHMARK_REPORT.md) |
+| **`04_Live_Demo_and_CI_Proof`** | Офлайн веб-стенд `demo.html` + GitHub CI (`112 pytest`, `ruff/mypy/bandit`, `docker --read-only`, 1 050 кейсов тест-стенда) | Готов: [BENCHMARK_REPORT.md](../reliability_lab/reports/BENCHMARK_REPORT.md) |
 | **`05_Security_and_Limits.md`** | Честные границы применимости (`v0.1` vs `v0.2`), матрица Red-Team `RT-01..RT-15`, 152-ФЗ | Готов: [LIMITS.md](../LIMITS.md), [SECURITY.md](../SECURITY.md) |
 | **`06_Financial_Model_2027_2028`** | Реалистичная 3-сценарная модель РФ по двум тарифам `Проверо.Строй` | Ниже (Раздел 2) |
 | **`07_Competitive_Landscape_RF.md`** | Реальный ландшафт РФ (`Гранд-Смета`, `1С:УСО`, `Pragmacore`, `ЦУС`, `Экзон`, `Sarex`, `1С:РПД`) | Готов: [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md), [docs/08](../docs/08_market_competitors_cases.md) |
@@ -49,7 +49,7 @@
 ## 4. Чек-лист закрытия рисков Due Diligence (до мая 2027)
 
 1. **Полевая валидация (приоритет № 1):** прогнать минимум 1–2 реальных обезличенных архива «смета + КС-2» до подачи заявки (22 января) и 2–4 платных аудита до мая 2027.
-2. **Честная граница кода (`v0.1` vs `v0.2`):** не заявлять локальный OCR/LLM, `.cfe` или промышленный WORM `S3 Object Lock` как уже работающие в `v0.1` — показывать только подтверждённое в CI (`62 pytest`, `ruff/mypy/bandit`, `docker --read-only`, 1 050 кейсов тест-стенда).
+2. **Честная граница кода (`v0.1` vs `v0.2`):** не заявлять локальный OCR/LLM, `.cfe` или промышленный WORM `S3 Object Lock` как уже работающие в `v0.1` — показывать только подтверждённое в CI (`112 pytest`, `ruff/mypy/bandit`, `docker --read-only`, 1 050 кейсов тест-стенда).
 3. **Команда (снятие Bus Factor):** отраслевой сметчик/ПТО-эдвайзер до 20 января + B2B-партнёр и Lead Backend в рамках 11-го потока.
 4. **Оформление IP:** регистрация ООО «Проверо», договоры отчуждения прав от автора, регистрация программы для ЭВМ в Роспатенте, заявка на ТЗ «Проверо» (МКТУ 9, 42) и подача в Реестр российского ПО.
 5. **Актуальность регуляторики:** учёт ставки НДС **22% (425-ФЗ с 01.01.2026)**, Приказа Минстроя **№ 783/пр** (обязательный XML ВОР в госэкспертизе) и честная конкурентная карта РФ (`Гранд-Смета`, `1С:УСО`, `Pragmacore`, `ЦУС`, `Экзон`, `Sarex`, `1С:РПД`).

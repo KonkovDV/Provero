@@ -1,0 +1,11 @@
+#!/bin/sh
+# Enabled by `make hooks`. Checks the numbers before CI does: evidence.json against the
+# code, every test count, module count and p95 in the texts against evidence.json,
+# banned claims, links and required files. Skip once with `git push --no-verify`.
+set -e
+PYTHON="${PYTHON:-python}"
+command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python3
+"$PYTHON" scripts/build_evidence.py --verify
+"$PYTHON" scripts/lint_claims.py
+"$PYTHON" scripts/check_links.py
+"$PYTHON" scripts/check_repo.py

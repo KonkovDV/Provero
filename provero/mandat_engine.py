@@ -78,8 +78,7 @@ class MandatResult:
             "verdict": self.verdict,
             "elapsed_ms": round(self.elapsed_ms, 3),
             "rules_evaluated": [
-                {"rule_id": r.rule_id, "status": r.status, "detail": r.detail}
-                for r in self.rules_evaluated
+                {"rule_id": r.rule_id, "status": r.status, "detail": r.detail} for r in self.rules_evaluated
             ],
         }
 
@@ -100,9 +99,7 @@ def evaluate_mandat(pkg: AuthorityPackage) -> MandatResult:
     if pkg.charter_major_deal_limit_rub is not None and not _is_valid_non_neg_decimal(
         pkg.charter_major_deal_limit_rub
     ):
-        input_errors.append(
-            f"invalid charter_major_deal_limit_rub={pkg.charter_major_deal_limit_rub!r}"
-        )
+        input_errors.append(f"invalid charter_major_deal_limit_rub={pkg.charter_major_deal_limit_rub!r}")
     if pkg.osu_protocol_approved_limit_rub is not None and not _is_valid_non_neg_decimal(
         pkg.osu_protocol_approved_limit_rub
     ):
@@ -112,27 +109,19 @@ def evaluate_mandat(pkg: AuthorityPackage) -> MandatResult:
     if pkg.charter_two_keys_threshold_rub is not None and not _is_valid_non_neg_decimal(
         pkg.charter_two_keys_threshold_rub
     ):
-        input_errors.append(
-            f"invalid charter_two_keys_threshold_rub={pkg.charter_two_keys_threshold_rub!r}"
-        )
+        input_errors.append(f"invalid charter_two_keys_threshold_rub={pkg.charter_two_keys_threshold_rub!r}")
     if (
         not isinstance(pkg.charter_extraction_confidence, (int, float))
         or isinstance(pkg.charter_extraction_confidence, bool)
         or not math.isfinite(pkg.charter_extraction_confidence)
         or not (0.0 <= float(pkg.charter_extraction_confidence) <= 1.0)
     ):
-        input_errors.append(
-            f"invalid charter_extraction_confidence={pkg.charter_extraction_confidence!r}"
-        )
+        input_errors.append(f"invalid charter_extraction_confidence={pkg.charter_extraction_confidence!r}")
 
     if input_errors:
-        outcomes.append(
-            RuleOutcome("R-00_INPUT_VALIDATION", "BLOCK", "; ".join(input_errors))
-        )
+        outcomes.append(RuleOutcome("R-00_INPUT_VALIDATION", "BLOCK", "; ".join(input_errors)))
         elapsed = (time.perf_counter() - t0) * 1000.0
-        return MandatResult(
-            inn=pkg.inn, verdict="REJECT", rules_evaluated=outcomes, elapsed_ms=elapsed
-        )
+        return MandatResult(inn=pkg.inn, verdict="REJECT", rules_evaluated=outcomes, elapsed_ms=elapsed)
 
     # R-02: FNS INN checksum validation
     if validate_inn_checksum(pkg.inn):
@@ -151,14 +140,10 @@ def evaluate_mandat(pkg: AuthorityPackage) -> MandatResult:
         outcomes.append(RuleOutcome("R-04_EGRUL_STATUS", "PASS", "Entity active in EGRUL"))
     elif pkg.company_status in {"LIQUIDATING", "LIQUIDATED"}:
         outcomes.append(
-            RuleOutcome(
-                "R-04_EGRUL_STATUS", "BLOCK", f"Entity status is {pkg.company_status} in EGRUL"
-            )
+            RuleOutcome("R-04_EGRUL_STATUS", "BLOCK", f"Entity status is {pkg.company_status} in EGRUL")
         )
     else:
-        outcomes.append(
-            RuleOutcome("R-04_EGRUL_STATUS", "REVIEW", "EGRUL status could not be confirmed")
-        )
+        outcomes.append(RuleOutcome("R-04_EGRUL_STATUS", "REVIEW", "EGRUL status could not be confirmed"))
 
     # R-11: MChD 63-FZ signature, chain, and expiration against current check_date
     if not pkg.mchd_valid_signature or not pkg.mchd_chain_continuous:
@@ -174,9 +159,7 @@ def evaluate_mandat(pkg: AuthorityPackage) -> MandatResult:
             RuleOutcome("R-11_MCHD_63FZ", "BLOCK", "MChD power of attorney is expired or undated")
         )
     else:
-        outcomes.append(
-            RuleOutcome("R-11_MCHD_63FZ", "PASS", f"MChD valid through {pkg.mchd_expiry_date}")
-        )
+        outcomes.append(RuleOutcome("R-11_MCHD_63FZ", "PASS", f"MChD valid through {pkg.mchd_expiry_date}"))
 
     # R-19: Subdelegation prohibition check
     if pkg.mchd_subdelegation_used and not pkg.charter_allows_subdelegation:
@@ -237,10 +220,7 @@ def evaluate_mandat(pkg: AuthorityPackage) -> MandatResult:
                 "Two-keys threshold not configured in charter profile",
             )
         )
-    elif (
-        pkg.transaction_amount_rub > pkg.charter_two_keys_threshold_rub
-        and not pkg.second_signature_present
-    ):
+    elif pkg.transaction_amount_rub > pkg.charter_two_keys_threshold_rub and not pkg.second_signature_present:
         outcomes.append(
             RuleOutcome(
                 "R-31_TWO_KEYS",
@@ -264,9 +244,7 @@ def evaluate_mandat(pkg: AuthorityPackage) -> MandatResult:
             )
         )
     else:
-        outcomes.append(
-            RuleOutcome("R-39_CONFIDENCE_GATE", "PASS", "Extraction confidence above threshold")
-        )
+        outcomes.append(RuleOutcome("R-39_CONFIDENCE_GATE", "PASS", "Extraction confidence above threshold"))
 
     statuses = {r.status for r in outcomes}
     if "BLOCK" in statuses:

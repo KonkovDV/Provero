@@ -1,34 +1,100 @@
-.PHONY: check test lint types security bench evidence claims docker-smoke
-
 PYTHON ?= python
 
+.PHONY: install install-site check lint types security test bench lab-report evidence evidence-update claims \
+	site site-check examples deck submission docker-smoke hooks clean
+
+# Tools only from hash-pinned locks, the package itself on top without dependencies (requirements/README.md).
+install:
+	$(PYTHON) -m pip install --require-hashes -r requirements/dev.lock -r requirements/build.lock
+	$(PYTHON) -m pip install --no-deps --no-build-isolation -e .
+
+# Playwright with Chromium (requirements/site.lock) and axe-core (scripts/package-lock.json) for the site check.
+install-site:
+	$(PYTHON) -m pip install --require-hashes -r requirements/site.lock
+	$(PYTHON) -m playwright install chromium
+	npm ci --prefix scripts --ignore-scripts --no-audit --no-fund
+
+# Everything CI checks, in the same order.
 check: lint types security test bench evidence claims
 
 lint:
 	$(PYTHON) -m ruff check provero reliability_lab tests scripts
+	$(PYTHON) -m ruff format --check provero reliability_lab tests scripts
 
 types:
 	$(PYTHON) -m mypy provero
 
 security:
-	$(PYTHON) -m bandit -r provero -ll
+	$(PYTHON) -m bandit -r provero -ll -q
 
 test:
-	$(PYTHON) -m pytest -v
+	$(PYTHON) -m pytest
 
+# The 1 050-case lab with CI gates; the committed report is left alone (see lab-report).
 bench:
-	$(PYTHON) -m reliability_lab.runner --enforce-gates --out-dir /tmp/provero-bench
+	$(PYTHON) -m reliability_lab.runner --enforce-gates --out-dir var/bench
 
+# Rewrites reliability_lab/reports/: the p95 the texts quote changes with it (make evidence shows where).
+lab-report:
+	$(PYTHON) -m reliability_lab.runner --enforce-gates
+
+# evidence.json against the code, and every test count, module count and p95 in the texts against evidence.json.
 evidence:
 	$(PYTHON) scripts/build_evidence.py --verify
 
+evidence-update:
+	$(PYTHON) scripts/build_evidence.py
+
+# Banned claims (texts, slides, speaker notes), links and anchors, required files, application character counts.
 claims:
 	$(PYTHON) scripts/lint_claims.py
+	$(PYTHON) scripts/check_links.py
+	$(PYTHON) scripts/check_repo.py
+	$(PYTHON) scripts/check_application.py
 
+# The site from the templates in site/: numbers from evidence.json, the demo from the kernel of this commit.
+site:
+	$(PYTHON) scripts/build_site.py --out _site
+
+# The built site in a browser: 8 widths, both themes, axe WCAG 2.2 AA, calculator, demo (make install-site first).
+site-check: site
+	$(PYTHON) scripts/lint_claims.py _site
+	$(PYTHON) scripts/check_site.py _site
+
+# The sample CFO report in examples/ from the demo package of the README (the site builds its own).
+examples:
+	mkdir -p var
+	PROVERO_SIGNING_KEY=demo-key $(PYTHON) -m provero.cli audit \
+		--gge examples/moscow_minstroy_rim_301.gge.xml \
+		--ks2 examples/ks2_07_overpayment.xml \
+		--ks6a examples/ks6a_prior.json \
+		--format 1c-json --out var/sample_1c.json \
+		--report-md examples/sample_shadow_audit_report.md \
+		--report-html var/sample_report.html || test $$? -eq 2
+
+# The 11-slide Academy deck and the decks for the other programs: PDF printed from site/pitch.html
+# (one source for the web deck and the files), checked for page count, 16:9, embedded fonts, size.
+deck: site
+	$(PYTHON) scripts/export_pitch_pdf.py
+	$(PYTHON) scripts/export_pitch_pdf.py --target 1c_skolkovo --out academy/3-other-programs/provero-1c-ai-challenge-pitch.pdf
+	$(PYTHON) scripts/export_pitch_pdf.py --target corp --out academy/3-other-programs/provero-mts-startup-hub-pitch.pdf
+
+submission: examples deck evidence claims
+
+# The air-gapped container: read-only, no network; audit, anonymize and the Notary inside it.
 docker-smoke:
 	docker build -t provero-mvk:local .
+	docker run --rm --read-only --network none provero-mvk:local --version
 	docker run --rm --read-only --network none provero-mvk:local audit \
 		--gge examples/moscow_minstroy_rim_301.gge.xml \
 		--ks2 examples/ks2_07_overpayment.xml \
 		--ks6a examples/ks6a_prior.json \
-		--format 1c-json
+		--format 1c-json || test $$? -eq 2
+
+# Pre-push hook: evidence.json and the numbers in the texts are compared before CI turns red.
+hooks:
+	git config core.hooksPath scripts/hooks
+
+clean:
+	rm -rf var _site build dist .pytest_cache .ruff_cache .mypy_cache *.egg-info
+	find . -name __pycache__ -type d -prune -exec rm -rf {} +

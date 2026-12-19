@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+from provero.messages_ru import detail_ru
+
 
 def _fmt_rub(val: str | Decimal | int | float) -> str:
     d = Decimal(str(val)).quantize(Decimal("0.01"))
@@ -101,7 +103,9 @@ def render_shadow_audit_markdown(
 
     lines.extend(["", "## 2. Реестр выявленных расхождений", ""])
     if not findings:
-        lines.append("Нарушений на детерминированном контуре не выявлено. Акты соответствуют утверждённой смете и накопительному лимиту КС-6а.")
+        lines.append(
+            "Нарушений на детерминированном контуре не выявлено. Акты соответствуют утверждённой смете и накопительному лимиту КС-6а."
+        )
     else:
         lines.extend(
             [
@@ -110,7 +114,7 @@ def render_shadow_audit_markdown(
             ]
         )
         for f in findings:
-            detail_safe = str(f["detail"]).replace("|", "/")
+            detail_safe = detail_ru(f["detail"]).replace("|", "/")
             lines.append(
                 f"| `{f['act_id']}` | {f['line_no']} | `{f['gge_code']}` | "
                 f"{_finding_label_ru(f['finding_type'])} | **{_fmt_rub(f['overpayment_rub'])}** | {detail_safe} |"
@@ -125,7 +129,7 @@ def render_shadow_audit_markdown(
                 f"## {next_sec}. Контур безопасности и лимитов",
                 "",
                 f"* **Разрешение политики:** `{'ALLOWED' if policy['allowed'] else 'BLOCKED / HITL'}` (`{policy['reason_code']}`)",
-                f"* **Комментарий:** {policy['detail']}",
+                f"* **Комментарий:** {detail_ru(policy['detail'])}",
             ]
         )
         next_sec += 1
@@ -141,7 +145,9 @@ def render_shadow_audit_markdown(
         ]
     )
     if protocol_1c is not None:
-        hmac_status = "подписан HMAC-SHA256" if "ПодписьHMACSHA256" in protocol_1c else "SHA-256 без HMAC-ключа"
+        hmac_status = (
+            "подписан HMAC-SHA256" if "ПодписьHMACSHA256" in protocol_1c else "SHA-256 без HMAC-ключа"
+        )
         lines.extend(
             [
                 f"* **Протокол обмена 1С:** `{protocol_1c['ФорматОбмена']}` · ID `{protocol_1c['ИдентификаторПротокола']}`",
@@ -195,19 +201,23 @@ def render_shadow_audit_html(
                 f"<td class='mono'>{esc(f['gge_code'])}</td>"
                 f"<td>{esc(_finding_label_ru(f['finding_type']))}</td>"
                 f"<td class='num red'>{esc(_fmt_rub(f['overpayment_rub']))}</td>"
-                f"<td>{esc(f['detail'])}</td>"
+                f"<td>{esc(detail_ru(f['detail']))}</td>"
                 "</tr>"
             )
         findings_html = (
+            # On a phone the table scrolls inside its frame instead of widening the page.
+            "<div class='table-wrap' role='region' aria-label='Реестр расхождений' tabindex='0'>"
             "<table><thead><tr>"
-            "<th>Акт КС-2</th><th>Стр.</th><th>Код ГГЭ</th><th>Нарушение</th>"
-            "<th class='num'>Сумма</th><th>Обоснование</th>"
-            "</tr></thead><tbody>" + "".join(rows_html) + "</tbody></table>"
+            "<th scope='col'>Акт КС-2</th><th scope='col'>Стр.</th><th scope='col'>Код ГГЭ</th>"
+            "<th scope='col'>Нарушение</th><th scope='col' class='num'>Сумма</th><th scope='col'>Обоснование</th>"
+            "</tr></thead><tbody>" + "".join(rows_html) + "</tbody></table></div>"
         )
 
     proto_block = ""
     if protocol_1c is not None:
-        hmac_label = "HMAC-SHA256 подтверждён" if "ПодписьHMACSHA256" in protocol_1c else "SHA-256 (без HMAC-ключа)"
+        hmac_label = (
+            "HMAC-SHA256 подтверждён" if "ПодписьHMACSHA256" in protocol_1c else "SHA-256 (без HMAC-ключа)"
+        )
         proto_block = (
             f"<div><strong>Протокол 1С:</strong> <span class='mono'>{esc(protocol_1c['СтатусВерификации'])}</span> "
             f"(ЗапретОплаты={esc(protocol_1c['ЗапретОплаты'])}, ID <span class='mono'>{esc(protocol_1c['ИдентификаторПротокола'])}</span>, {esc(hmac_label)})</div>"
@@ -219,19 +229,19 @@ def render_shadow_audit_html(
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
-  <title>Проверо.Строй — Протокол проверки {esc(audit['object_id'])}</title>
+  <title>Проверо.Строй — Протокол проверки {esc(audit["object_id"])}</title>
   <style>
     body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #0f172a; background: #f8fafc; margin: 0; padding: 28px; }}
     .page {{ max-width: 980px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px 36px; }}
-    .top {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 24px; }}
+    .top {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 24px; }}
     h1 {{ margin: 0 0 6px; font-size: 22px; }}
     h2 {{ margin: 24px 0 12px; font-size: 16px; text-transform: uppercase; letter-spacing: 0.04em; color: #334155; }}
     .meta {{ color: #64748b; font-size: 13px; }}
-    .badge {{ padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; }}
+    .badge {{ padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 800; }}
     .badge.verified {{ background: #dcfce7; color: #166534; }}
     .badge.blocked {{ background: #fee2e2; color: #991b1b; }}
     .badge.hitl {{ background: #fef3c7; color: #92400e; }}
-    .kpis {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }}
+    .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 12px; margin-bottom: 18px; }}
     .kpi {{ background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; }}
     .kpi-v {{ font-size: 20px; font-weight: 800; margin-bottom: 4px; }}
     .kpi-v.red {{ color: #b91c1c; }}
@@ -243,10 +253,12 @@ def render_shadow_audit_html(
     .num {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
     .center {{ text-align: center; }}
     .red {{ color: #b91c1c; font-weight: 700; }}
-    .mono {{ font-family: Consolas, 'Courier New', monospace; font-size: 12px; }}
+    .mono {{ font-family: Consolas, 'Courier New', monospace; font-size: 12px; overflow-wrap: anywhere; }}
+    .table-wrap {{ overflow-x: auto; }}
     .proof {{ background: #f1f5f9; border-radius: 10px; padding: 14px 16px; font-size: 12.5px; line-height: 1.7; }}
     .ok-note {{ background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; padding: 14px; border-radius: 10px; font-weight: 600; }}
     .foot {{ margin-top: 22px; padding-top: 12px; border-top: 1px solid #e2e8f0; font-size: 11.5px; color: #64748b; }}
+    @media (max-width: 640px) {{ body {{ padding: 8px; }} .page {{ padding: 18px 14px; border-radius: 10px; }} h1 {{ font-size: 19px; }} }}
     @media print {{ body {{ background: #fff; padding: 0; }} .page {{ border: none; padding: 0; }} }}
   </style>
 </head>
@@ -255,13 +267,13 @@ def render_shadow_audit_html(
     <div class="top">
       <div>
         <h1>Проверо.Строй — Протокол предплатёжного аудита КС-2</h1>
-        <div class="meta">Объект: <strong class="mono">{esc(audit['object_id'])}</strong> · Формат: {esc(audit.get('estimate_format', 'gge'))} · Дата: {esc(ts)} · Вызовов LLM: {esc(audit['llm_calls'])}</div>
+        <div class="meta">Объект: <strong class="mono">{esc(audit["object_id"])}</strong> · Формат: {esc(audit.get("estimate_format", "gge"))} · Дата: {esc(ts)} · Вызовов LLM: {esc(audit["llm_calls"])}</div>
       </div>
       <div class="badge {badge_cls}">{esc(label_ru)}</div>
     </div>
 
     <div class="kpis">
-      <div class="kpi"><div class="kpi-v">{esc(_fmt_rub(claimed))}</div><div class="kpi-l">Заявлено по КС-2 ({esc(audit['acts_checked'])} акт.)</div></div>
+      <div class="kpi"><div class="kpi-v">{esc(_fmt_rub(claimed))}</div><div class="kpi-l">Заявлено по КС-2 ({esc(audit["acts_checked"])} акт.)</div></div>
       <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(confirmed))}</div><div class="kpi-l">Подтверждённая переплата</div></div>
       <div class="kpi"><div class="kpi-v amber">{esc(_fmt_rub(risk))}</div><div class="kpi-l">Оценочный риск подмены материалов</div></div>
       <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(total_block))}</div><div class="kpi-l">Итого заблокировано до оплаты</div></div>
@@ -272,9 +284,9 @@ def render_shadow_audit_html(
 
     <h2>Криптографическое подтверждение (RFC 6962 / SHA-256)</h2>
     <div class="proof">
-      <div><strong>Контракт:</strong> <span class="mono">{esc(kernel_report['contract_id'])}</span></div>
-      <div><strong>SHA-256 записи:</strong> <span class="mono">{esc(evidence['entry_hash'])}</span></div>
-      <div><strong>Корень Меркла (RFC 6962):</strong> <span class="mono">{esc(evidence['merkle_root'])}</span> (размер дерева: {esc(evidence['tree_size'])})</div>
+      <div><strong>Контракт:</strong> <span class="mono">{esc(kernel_report["contract_id"])}</span></div>
+      <div><strong>SHA-256 записи:</strong> <span class="mono">{esc(evidence["entry_hash"])}</span></div>
+      <div><strong>Корень Меркла (RFC 6962):</strong> <span class="mono">{esc(evidence["merkle_root"])}</span> (размер дерева: {esc(evidence["tree_size"])})</div>
       {proto_block}
     </div>
 

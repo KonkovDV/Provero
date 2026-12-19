@@ -195,11 +195,7 @@ class CaMeLGuard:
             )
 
         # 5. Validate amount_rub strictly (reject NaN, Infinity, non-Decimal, negative).
-        if (
-            not isinstance(amount_rub, Decimal)
-            or not amount_rub.is_finite()
-            or amount_rub < Decimal("0")
-        ):
+        if not isinstance(amount_rub, Decimal) or not amount_rub.is_finite() or amount_rub < Decimal("0"):
             return PolicyDecision(
                 allowed=False,
                 action=action,

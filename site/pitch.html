@@ -1,380 +1,26 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none';">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Питч-дек «Проверо.Строй» (Provero) — 12 слайдов · 11-й поток МИК</title>
-  <meta name="description" content="12-слайдовая презентация «Проверо.Строй» (сметный файрвол перед оплатой КС-2 в 1С) с экспортом в PDF 16:9.">
-  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-  <style>
-    :root {
-      --bg-stage: #0b1220;
-      --slide-bg: #ffffff;
-      --surface: #f8fafc;
-      --navy: #0f172a;
-      --ink: #0f172a;
-      --ink-2: #334155;
-      --muted: #64748b;
-      --border: #e2e8f0;
-      --emerald: #059669;
-      --emerald-dark: #047857;
-      --emerald-soft: #ecfdf5;
-      --emerald-border: #a7f3d0;
-      --crimson: #dc2626;
-      --crimson-soft: #fef2f2;
-      --crimson-border: #fecaca;
-      --amber: #d97706;
-      --amber-soft: #fffbeb;
-      --amber-border: #fde68a;
-      --font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
-      --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
-    }
-
-    *, *::before, *::after { box-sizing: border-box; }
-
-    body {
-      margin: 0;
-      font-family: var(--font-sans);
-      background: var(--bg-stage);
-      color: var(--ink);
-      font-variant-numeric: tabular-nums;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    /* Top Control Bar */
-    .deck-bar {
-      position: fixed;
-      top: 0; left: 0; right: 0;
-      height: 56px;
-      background: rgba(9, 15, 28, 0.94);
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid #1e293b;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 20px;
-      z-index: 100;
-      color: #f8fafc;
-      gap: 12px;
-    }
-
-    .bar-group {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .bar-btn {
-      background: #1e293b;
-      color: #f8fafc;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 7px 12px;
-      font-size: 0.84rem;
-      font-weight: 600;
-      cursor: pointer;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      white-space: nowrap;
-    }
-    .bar-btn:hover { background: #334155; }
-    .bar-btn.emerald { background: var(--emerald); border-color: var(--emerald); color: #fff; }
-    .bar-btn.emerald:hover { background: var(--emerald-dark); }
-
-    .slide-counter {
-      font-family: var(--font-mono);
-      font-size: 0.86rem;
-      color: #cbd5e1;
-      padding: 0 8px;
-    }
-
-    /* Stage */
-    .deck-stage {
-      padding: 76px 24px 36px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 28px;
-      min-height: 100vh;
-    }
-
-    /* 16:9 Slide Canvas (1280 x 720) */
-    .slide {
-      width: 1280px;
-      height: 720px;
-      max-width: calc(100vw - 48px);
-      background: var(--slide-bg);
-      border-radius: 16px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
-      padding: 44px 54px 34px;
-      display: none;
-      flex-direction: column;
-      justify-content: space-between;
-      position: relative;
-      overflow: hidden;
-    }
-
-    .slide.active { display: flex; }
-
-    body.mode-all .slide {
-      display: flex;
-    }
-
-    .slide-dark {
-      background: linear-gradient(135deg, #090f1c 0%, #0f172a 65%, #11223a 100%);
-      color: #f8fafc;
-    }
-
-    .slide-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      margin-bottom: 14px;
-    }
-
-    .kicker {
-      font-size: 13px;
-      font-weight: 800;
-      letter-spacing: 0.09em;
-      text-transform: uppercase;
-      color: var(--emerald-dark);
-    }
-
-    .slide-dark .kicker { color: #34d399; }
-
-    .slide-num-pill {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--muted);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 4px 12px;
-    }
-
-    .slide-dark .slide-num-pill {
-      background: rgba(255, 255, 255, 0.08);
-      border-color: rgba(255, 255, 255, 0.16);
-      color: #cbd5e1;
-    }
-
-    h1.title-hero {
-      font-size: 56px;
-      line-height: 1.08;
-      letter-spacing: -0.03em;
-      margin: 8px 0 14px;
-      color: #ffffff;
-    }
-
-    h2.slide-title {
-      font-size: 31px;
-      line-height: 1.18;
-      letter-spacing: -0.025em;
-      margin: 0 0 18px;
-      color: var(--navy);
-      max-width: 1120px;
-    }
-
-    .slide-dark h2.slide-title { color: #ffffff; }
-
-    .slide-body {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      gap: 16px;
-    }
-
-    .slide-foot {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-top: 1px solid var(--border);
-      padding-top: 12px;
-      font-size: 13px;
-      color: var(--muted);
-    }
-
-    .slide-dark .slide-foot {
-      border-top-color: rgba(255, 255, 255, 0.14);
-      color: #94a3b8;
-    }
-
-    /* Layout helpers inside 1280x720 */
-    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-    .row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-    .row-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-    .row-hero { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 28px; align-items: center; }
-
-    .box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 20px 22px;
-    }
-
-    .box-green { background: var(--emerald-soft); border-color: var(--emerald-border); }
-    .box-red { background: var(--crimson-soft); border-color: var(--crimson-border); }
-    .box-amber { background: var(--amber-soft); border-color: var(--amber-border); }
-    .box-navy { background: var(--navy); border-color: #1e293b; color: #f8fafc; }
-
-    .hero-num {
-      font-size: 46px;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      line-height: 1.05;
-      color: var(--navy);
-      margin-bottom: 6px;
-    }
-    .hero-num.green { color: var(--emerald-dark); }
-    .hero-num.red { color: var(--crimson); }
-    .hero-num.light { color: #34d399; }
-
-    .box h3 {
-      margin: 0 0 8px;
-      font-size: 19px;
-      line-height: 1.25;
-      color: var(--navy);
-    }
-    .box-navy h3 { color: #ffffff; }
-
-    .box p, .box li {
-      margin: 0;
-      font-size: 15.5px;
-      line-height: 1.45;
-      color: var(--ink-2);
-    }
-    .box-navy p, .box-navy li { color: #cbd5e1; }
-
-    ul.clean {
-      margin: 6px 0 0;
-      padding-left: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
-
-    .mono { font-family: var(--font-mono); font-size: 0.9em; }
-
-    .tag {
-      display: inline-block;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 12.5px;
-      font-weight: 700;
-      background: var(--emerald-soft);
-      color: var(--emerald-dark);
-      border: 1px solid var(--emerald-border);
-    }
-    .tag-red { background: var(--crimson-soft); color: var(--crimson); border-color: var(--crimson-border); }
-    .tag-navy { background: var(--navy); color: #fff; border-color: var(--navy); }
-
-    table.deck-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 15px;
-      background: #ffffff;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      overflow: hidden;
-    }
-    table.deck-table th, table.deck-table td {
-      padding: 13px 16px;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-    }
-    table.deck-table th {
-      background: var(--navy);
-      color: #ffffff;
-      font-size: 13.5px;
-      font-weight: 700;
-    }
-    table.deck-table tr.win-row {
-      background: var(--emerald-soft);
-      font-weight: 700;
-      color: var(--navy);
-    }
-
-    .yes { color: var(--emerald-dark); font-weight: 800; }
-    .no { color: var(--muted); }
-
-    /* Responsive scaling on smaller viewports */
-    @media screen and (max-width: 1340px) {
-      .slide {
-        height: auto;
-        min-height: 620px;
-        padding: 32px 34px 26px;
-      }
-      .row-4 { grid-template-columns: repeat(2, 1fr); }
-    }
-    @media screen and (max-width: 900px) {
-      .row-2, .row-3, .row-4, .row-hero { grid-template-columns: 1fr; }
-      h1.title-hero { font-size: 36px; }
-      h2.slide-title { font-size: 24px; }
-    }
-
-    /* EXACT 16:9 PRINT-TO-PDF ENGINE FOR i.moscow/academy */
-    @page {
-      size: 1280px 720px;
-      margin: 0;
-    }
-
-    @media print {
-      html, body {
-        width: 1280px;
-        margin: 0;
-        padding: 0;
-        background: #ffffff !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-      }
-      .deck-bar { display: none !important; }
-      .deck-stage {
-        padding: 0 !important;
-        gap: 0 !important;
-        display: block !important;
-      }
-      .slide {
-        display: flex !important;
-        width: 1280px !important;
-        height: 720px !important;
-        max-width: none !important;
-        margin: 0 !important;
-        border-radius: 0 !important;
-        box-shadow: none !important;
-        break-after: page;
-        page-break-after: always;
-        overflow: hidden !important;
-      }
-      .slide:last-child {
-        break-after: auto;
-        page-break-after: auto;
-      }
-    }
-  </style>
-</head>
-<body>
+<!--page
+title: Слайды «Проверо.Строй» — Академия инноваторов, 11-й поток
+description: Презентация «Проверо.Строй»: проверка акта КС-2 до оплаты в 1С. Слайды в браузере с сохранением в PDF 16:9.
+layout: deck
+styles: pitch.css
+scripts: pitch.js
+-->
   <div class="deck-bar" role="toolbar" aria-label="Управление презентацией">
     <div class="bar-group">
       <a href="index.html" class="bar-btn">← Витрина</a>
       <button id="btn-prev" class="bar-btn">← Назад</button>
-      <span id="counter" class="slide-counter">1 / 12</span>
+      <span id="counter" class="slide-counter">1 / 11</span>
       <button id="btn-next" class="bar-btn">Далее →</button>
       <button id="btn-mode" class="bar-btn">Все слайды (G)</button>
       <button id="btn-fs" class="bar-btn">Полный экран (F)</button>
     </div>
     <div class="bar-group">
       <select id="deck-target" class="bar-btn" aria-label="Адаптация 12-го слайда под аудиторию">
-        <option value="mik" selected>Слайд 12: Академия инноваторов МИК (11 поток)</option>
-        <option value="universal">Слайд 12: Универсальный (Корпоративные пилоты)</option>
-        <option value="1c_skolkovo">Слайд 12: «1С: ИИ Вызов» / Сколково</option>
-        <option value="buildup">Слайд 12: Build UP / ДОМ.РФ / Девелоперы</option>
-        <option value="corp">Слайд 12: МТС / ФРИИ «Спринт» / Sber500</option>
+        <option value="mik" selected>Слайд 11: Академия инноваторов, 11-й поток</option>
+        <option value="universal">Слайд 11: Универсальный (Корпоративные пилоты)</option>
+        <option value="1c_skolkovo">Слайд 11: «1С: ИИ Вызов» / Сколково</option>
+        <option value="buildup">Слайд 11: Build UP / ДОМ.РФ / Девелоперы</option>
+        <option value="corp">Слайд 11: МТС / ФРИИ «Спринт» / Sber500</option>
       </select>
       <a href="demo.html" class="bar-btn">Демо</a>
       <button id="btn-pdf" class="bar-btn emerald">Сохранить в PDF (16:9)</button>
@@ -383,39 +29,39 @@
 
   <main class="deck-stage">
 
-    <!-- SLIDE 1 -->
+    <!-- 1. Титульный слайд (по памятке Академии) -->
     <section class="slide slide-dark active" data-slide="1">
       <div class="slide-top">
         <span class="kicker">Автономный B2B On-Premise стартап · ConTech · 2027</span>
-        <span class="slide-num-pill">01 / 12</span>
+        <span class="slide-num-pill">01 / 11</span>
       </div>
       <div class="slide-body">
         <div class="row-hero">
           <div>
-            <span class="tag" style="background:rgba(16,185,129,0.16); color:#34d399; border-color:rgba(52,211,153,0.4);">Проверо.Строй · Рабочий MVP v0.1 · 100% On-Premise</span>
-            <h1 class="title-hero">Проверо.Строй <span style="font-weight:400; color:#94a3b8; font-size:34px;">(Provero)</span></h1>
-            <p style="font-size:24px; color:#e2e8f0; margin:0 0 18px; line-height:1.35;">
+            <span class="tag u-3f4fa7f">Проверо.Строй · Рабочий MVP v0.1 · 100% On-Premise</span>
+            <h1 class="title-hero">Проверо.Строй <span class="u-d276b37">(Provero)</span></h1>
+            <p class="u-59822fa">
               Сметный файрвол перед оплатой КС-2 в 1С
             </p>
-            <p style="font-size:19px; color:#34d399; font-weight:700; margin:0 0 24px;">
+            <p class="u-1d30e0e">
               За 48 часов в закрытом контуре без интеграции с 1С выявляем двойное актирование, завышение цен, подмену материалов и ошибки НДС 22% на миллионах рублей.
             </p>
           </div>
 
-          <div style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); border-radius:16px; padding:24px;">
-            <div style="font-size:13px; text-transform:uppercase; letter-spacing:0.08em; color:#94a3b8; font-weight:700; margin-bottom:14px;">Как работает за 3 шага</div>
-            <div style="display:flex; flex-direction:column; gap:12px;">
-              <div style="padding:12px 14px; border-radius:10px; background:rgba(255,255,255,0.07);">
-                <strong style="color:#fff;">1. Архив объекта (без доступа к 1С)</strong><br>
-                <span style="font-size:14px; color:#cbd5e1;">Смета .gge / «Гранд-Смета» + КС-2 (Excel / CSV / XML) + КС-6а</span>
+          <div class="u-ca39a2d">
+            <div class="u-9382cdb">Как работает за 3 шага</div>
+            <div class="u-63bcaca">
+              <div class="u-a242e20">
+                <strong class="u-729d2fa">1. Архив объекта (без доступа к 1С)</strong><br>
+                <span class="u-9729620">Смета .gge / «Гранд-Смета» + КС-2 (Excel / CSV / XML) + КС-6а</span>
               </div>
-              <div style="padding:12px 14px; border-radius:10px; background:rgba(16,185,129,0.14); border:1px solid rgba(52,211,153,0.35);">
-                <strong style="color:#34d399;">2. Детерминированный движок (0 облаков)</strong><br>
-                <span style="font-size:14px; color:#e2e8f0;">Точная арифметика Decimal · 0 галлюцинаций · НДС 20%/22%</span>
+              <div class="u-8401560">
+                <strong class="u-4fe22d1">2. Детерминированный движок (0 облаков)</strong><br>
+                <span class="u-1459dfa">Точная арифметика Decimal · 0 галлюцинаций · НДС 20%/22%</span>
               </div>
-              <div style="padding:12px 14px; border-radius:10px; background:rgba(255,255,255,0.07);">
-                <strong style="color:#fff;">3. Отчёт CFO + протокол в 1С за 48 часов</strong><br>
-                <span style="font-size:14px; color:#cbd5e1;">Разделение переплаты и риска · HMAC-SHA256 · ЗапретОплаты</span>
+              <div class="u-a242e20">
+                <strong class="u-729d2fa">3. Отчёт CFO + протокол в 1С за 48 часов</strong><br>
+                <span class="u-9729620">Разделение переплаты и риска · HMAC-SHA256 · ЗапретОплаты</span>
               </div>
             </div>
           </div>
@@ -427,19 +73,19 @@
       </div>
     </section>
 
-    <!-- SLIDE 2 -->
+    <!-- 2. Проблема (по памятке Академии) -->
     <section class="slide" data-slide="2">
       <div class="slide-top">
         <span class="kicker">Проблема и макротриггер 2026–2027</span>
-        <span class="slide-num-pill">02 / 12</span>
+        <span class="slide-num-pill">02 / 11</span>
       </div>
-      <h2 class="slide-title">Застройщики теряют 3–12% бюджета на КС-2 при падении покрытия эскроу до 65% и новом НДС 22%</h2>
+      <h2 class="slide-title">Акт КС-2 сверяют со сметой вручную: завышение уходит в оплату, а эскроу 65% и НДС 22% поднимают цену ошибки</h2>
       <div class="slide-body">
         <div class="row-2">
           <div class="box box-red">
-            <div class="hero-num red">3–12%</div>
-            <h3>Утечка бюджета на приёмке КС-2</h3>
-            <p>Ручная сверка актов в Excel/1С со сметой и КС-6а пропускает двойное актирование объёмов, завышение цен и подмену материалов.</p>
+            <div class="hero-num red">Вручную</div>
+            <h3>Приёмка КС-2 — сверка в Excel</h3>
+            <p>Акт сверяют со сметой и КС-6а: разные единицы, объёмы прошлых месяцев, сторно. Двойное актирование, завышение цен и подмена материалов доходят до оплаты; сколько — измеряем в пилотах.</p>
           </div>
           <div class="box box-navy">
             <div class="hero-num light">11.6 трлн ₽</div>
@@ -462,18 +108,18 @@
       </div>
     </section>
 
-    <!-- SLIDE 3 -->
+    <!-- 3. Решение (по памятке Академии) -->
     <section class="slide" data-slide="3">
       <div class="slide-top">
         <span class="kicker">Решение · 100% On-Premise Docker · 0 байт в облако</span>
-        <span class="slide-num-pill">03 / 12</span>
+        <span class="slide-num-pill">03 / 11</span>
       </div>
       <h2 class="slide-title">Точная математика вместо догадок ИИ: честная граница работающего MVP v0.1 и этапа пилотов v0.2</h2>
       <div class="slide-body">
         <div class="row-2">
           <div class="box box-green">
             <span class="tag">РАБОТАЕТ СЕГОДНЯ · MVP v0.1 (ПРОВЕРЯЕТСЯ В CI)</span>
-            <h3 style="margin-top:10px;">Детерминированный сметный движок (0 LLM)</h3>
+            <h3 class="u-d2c171b">Детерминированный сметный движок (0 LLM)</h3>
             <ul class="clean">
               <li>Читает XML-сметы Минстроя (<span class="mono">.gge</span> РИМ/БИМ, обязательный XML ВОР для госэкспертизы с 11.01.2025 по 783/пр), «Гранд-Смету», Excel <span class="mono">.xlsx</span> и <span class="mono">CSV</span> из 1С.</li>
               <li>На точной арифметике <span class="mono">Decimal</span> проверяет единицы (<span class="mono">100 м3 ↔ м³</span>, <span class="mono">кг ↔ тн</span>), разделы, индексы, сторно и <strong>НДС 20%/22% (425-ФЗ)</strong>.</li>
@@ -481,17 +127,17 @@
             </ul>
           </div>
           <div class="box box-navy">
-            <span class="tag" style="background:rgba(16,185,129,0.2); color:#34d399; border-color:rgba(52,211,153,0.4);">ЭТАП v0.2 · НА ПИЛОТАХ H1 2027</span>
-            <h3 style="margin-top:10px;">Локальный OCR для сканов и расширение 1С</h3>
+            <span class="tag u-ad91cdb">ЭТАП v0.2 · НА ПИЛОТАХ H1 2027</span>
+            <h3 class="u-d2c171b">Локальный OCR для сканов и расширение 1С</h3>
             <ul class="clean">
               <li>Локальный on-premise OCR/VLM-контур для неструктурированных PDF-сканов договоров и допсоглашений (с физической изоляцией ИИ от платежей и смены реквизитов).</li>
               <li>Штатное расширение <span class="mono">1С (.cfe)</span> для прямой загрузки протокола в <span class="mono">1С:ERP/УСО</span> и промышленный WORM (<span class="mono">S3 Object Lock</span>).</li>
             </ul>
           </div>
         </div>
-        <div class="box" style="display:flex; justify-content:space-between; align-items:center; padding:14px 24px;">
-          <strong style="font-size:15.5px;">Внутренний синтетический тест-стенд (62 автотеста + 1 050 кейсов в CI): 0 пропусков · 0 сторонних пакетов</strong>
-          <span style="font-size:15.5px; font-weight:800; color:var(--emerald-dark);">Цель 12 недель: калибровка на 2–3 живых архивах</span>
+        <div class="box u-0b4bc54">
+          <strong class="u-aebf48e">Внутренний синтетический тест-стенд ({{tests}} {{tests_word}} + {{lab_cases}} кейсов в CI): 0 пропусков · 0 сторонних пакетов</strong>
+          <span class="u-da20163">Цель 12 недель: калибровка на 2–3 живых архивах</span>
         </div>
       </div>
       <div class="slide-foot">
@@ -500,43 +146,43 @@
       </div>
     </section>
 
-    <!-- SLIDE 4 -->
+    <!-- 4. Технология (по памятке Академии) -->
     <section class="slide" data-slide="4">
       <div class="slide-top">
         <span class="kicker">Продукт в действии · Фактический вывод ядра (examples/sample_shadow_audit_report.md)</span>
-        <span class="slide-num-pill">04 / 12</span>
+        <span class="slide-num-pill">04 / 11</span>
       </div>
-      <h2 class="slide-title">За доли секунды ядро отделяет 1 365 000 ₽ доказанной переплаты от 485 000 ₽ оценочного риска подмены</h2>
+      <h2 class="slide-title">За доли секунды ядро отделяет {{demo_confirmed_rub}} доказанной переплаты от {{demo_risk_rub}} оценочного риска подмены</h2>
       <div class="slide-body">
         <div class="row-hero">
-          <div style="display:flex; flex-direction:column; gap:14px;">
-            <div class="box box-red" style="padding:16px 20px;">
-              <div style="display:flex; justify-content:space-between; align-items:center;">
-                <strong style="color:var(--crimson); font-size:18px;">1 365 000 ₽ — подтверждённая переплата</strong>
+          <div class="u-ba4e4cf">
+            <div class="box box-red u-01b9273">
+              <div class="u-bb8b38b">
+                <strong class="u-3b747b7">{{demo_confirmed_rub}} — подтверждённая переплата</strong>
                 <span class="tag tag-red">СТОП ОПЛАТЫ В 1С</span>
               </div>
-              <p style="margin-top:6px;">Акт КС-2 № 7: двойное актирование <strong>420 м³ бетона В25</strong> сверх лимита сметы (накоплено 1 560 м³ при лимите 1 140 м³) — бухгалтерия стопорит сразу.</p>
+              <p class="u-fe7b497">Акт КС-2 № 7: двойное актирование <strong>420 м³ бетона В25</strong> сверх лимита сметы (накоплено 1 560 м³ при лимите 1 140 м³) — бухгалтерия стопорит сразу.</p>
             </div>
 
-            <div class="box box-amber" style="padding:16px 20px;">
-              <div style="display:flex; justify-content:space-between; align-items:center;">
-                <strong style="color:#92400e; font-size:17px;">485 000 ₽ — оценочный риск подмены материала</strong>
-                <span class="tag" style="background:#fef3c7; color:#92400e; border-color:#f59e0b;">ПРОВЕРКА ТЕХНАДЗОРА</span>
+            <div class="box box-amber u-01b9273">
+              <div class="u-bb8b38b">
+                <strong class="u-70d1980">{{demo_risk_rub}} — оценочный риск подмены материала</strong>
+                <span class="tag u-c7c8590">ПРОВЕРКА ТЕХНАДЗОРА</span>
               </div>
-              <p style="margin-top:6px;">Замена арматуры <strong>А500С → А400</strong> (строка <span class="mono">GESN-06-01-019</span>) вынесена отдельно от арифметической переплаты для проверки согласования.</p>
+              <p class="u-fe7b497">Замена арматуры <strong>А500С → А400</strong> (строка <span class="mono">GESN-06-01-019</span>) вынесена отдельно от арифметической переплаты для проверки согласования.</p>
             </div>
 
-            <div class="box box-navy" style="padding:16px 20px;">
-              <strong style="color:#34d399;">Подписанный JSON-протокол для 1С + отчёт CFO</strong>
-              <p style="margin-top:6px;">Выдаётся <span class="mono">Provero.1C.ПротоколВерификацииКС2.v1</span> (<span class="mono">ЗапретОплаты = true</span>, <span class="mono">HMAC-SHA256</span>, хэш <span class="mono">RFC 6962</span>) и готовый отчёт Markdown/HTML.</p>
+            <div class="box box-navy u-01b9273">
+              <strong class="u-4fe22d1">Подписанный JSON-протокол для 1С + отчёт CFO</strong>
+              <p class="u-fe7b497">Выдаётся <span class="mono">Provero.1C.ПротоколВерификацииКС2.v1</span> (<span class="mono">ЗапретОплаты = true</span>, <span class="mono">HMAC-SHA256</span>, хэш <span class="mono">RFC 6962</span>) и готовый отчёт Markdown/HTML.</p>
             </div>
           </div>
 
-          <div class="box" style="text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;">
+          <div class="box u-4c0bd16">
             <span class="tag tag-navy">ОФЛАЙН-СТЕНД · БЕЗ РЕГИСТРАЦИИ</span>
-            <div class="hero-num red" style="font-size:38px; margin:0;">1.85 млн ₽</div>
-            <p style="font-size:14.5px;">Защищено до оплаты (1 365 000 ₽ + 485 000 ₽). Проверьте свой обезличенный XML/CSV прямо в браузере (0 байт в сеть):</p>
-            <div style="padding:12px 16px; background:#fff; border:2px solid var(--navy); border-radius:12px; font-family:var(--font-mono); font-size:14px; font-weight:700; color:var(--navy);">
+            <div class="hero-num red u-deb24fc">1.85 млн ₽</div>
+            <p class="u-24301c5">Защищено до оплаты ({{demo_confirmed_rub}} + {{demo_risk_rub}}). Проверьте свой обезличенный XML/CSV прямо в браузере (0 байт в сеть):</p>
+            <div class="u-eb787cd">
               konkovdv.github.io/Provero/demo.html
             </div>
           </div>
@@ -548,136 +194,11 @@
       </div>
     </section>
 
-    <!-- SLIDE 5 -->
+    <!-- 5. Объём рынка (по памятке Академии) -->
     <section class="slide" data-slide="5">
       <div class="slide-top">
-        <span class="kicker">Механика продаж (GTM) · Нулевой барьер входа</span>
-        <span class="slide-num-pill">05 / 12</span>
-      </div>
-      <h2 class="slide-title">Входим за 48 часов без интеграции в 1С к контролирующей стороне (CFO, СЭБ/КРУ и банки 214-ФЗ)</h2>
-      <div class="slide-body">
-        <div class="box box-green" style="display:flex; justify-content:space-between; align-items:center; gap:20px; padding:22px 26px;">
-          <div>
-            <span class="tag">48-ЧАСОВОЙ SHADOW AUDIT · БЕЗ ДОСТУПА К БОЕВОЙ 1С</span>
-            <h3 style="margin-top:8px;">Проверка архива одного завершённого объекта в read-only контейнере</h3>
-            <p>Контролирующая сторона (CFO, КРУ/СЭБ застройщика, техзаказчик или банк 214-ФЗ) передаёт обезличенную выгрузку сметы и КС-2 и через 48 часов получает отчёт о переплатах и рисках в рублях.</p>
-          </div>
-          <div style="text-align:right; flex-shrink:0;">
-            <div style="font-size:28px; font-weight:800; color:var(--emerald-dark);">200 тыс. ₽</div>
-            <div style="font-size:13.5px; color:var(--ink-2);">первые 2 референс-аудита (без тендера)</div>
-            <div style="font-size:15px; font-weight:700; color:var(--navy); margin-top:6px;">400–500 тыс. ₽ стандарт</div>
-            <div style="font-size:13px; color:var(--muted);">100% зачёт в годовой контракт</div>
-          </div>
-        </div>
-
-        <div class="row-3">
-          <div class="box">
-            <span class="tag tag-navy">КТО ПОКУПАЕТ</span>
-            <h3 style="margin-top:8px;">CFO, КРУ и СЭБ застройщика</h3>
-            <p>Независимый контроль без конфликта интересов с линейным ПТО и подрядчиками.</p>
-          </div>
-          <div class="box">
-            <span class="tag tag-navy">БАНКИ 214-ФЗ</span>
-            <h3 style="margin-top:8px;">Контроль траншей эскроу</h3>
-            <p>Сверка КС-2 против сметы до выдачи очередного транша при покрытии эскроу 65%.</p>
-          </div>
-          <div class="box">
-            <span class="tag">СТРОЙМОНИТОРИНГ</span>
-            <h3 style="margin-top:8px;">Ускорение экспертизы</h3>
-            <p>Автоматизация рутинной арифметики, единиц и НДС 22% на потоке объектов.</p>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · Неинвазивный вход за 48 часов</span>
-        <span>Единый фокус 2027 года — строительный контроль КС-2</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 6 -->
-    <section class="slide" data-slide="6">
-      <div class="slide-top">
-        <span class="kicker">Безопасность и комплаенс · Проверка в открытом CI</span>
-        <span class="slide-num-pill">06 / 12</span>
-      </div>
-      <h2 class="slide-title">Четыре инженерные гарантии, по которым служба ИБ застройщика и банка пропустит «Проверо»</h2>
-      <div class="slide-body">
-        <div class="row-2">
-          <div class="box">
-            <span class="tag tag-navy">1 · ЗАКРЫТЫЙ КОНТУР</span>
-            <h3 style="margin-top:10px;">Air-gapped Docker и 0 сторонних пакетов</h3>
-            <p><span class="mono">--read-only --network none</span> Docker с SHA-256 пиннингом образа, непривилегированный пользователь и <span class="mono">dependencies = []</span> в runtime.</p>
-          </div>
-          <div class="box">
-            <span class="tag tag-navy">2 · ЗАЩИТА ФАЙЛОВ И ПРАВ</span>
-            <h3 style="margin-top:10px;">Устойчивость к битым Excel, XXE и обходам</h3>
-            <p>Потоковая защита от zip-бомб и невычисленных формул, запрет XXE, статический аудит <span class="mono">ruff/mypy/bandit</span> и <strong>50/50</strong> структурных блокировок без regex.</p>
-          </div>
-          <div class="box">
-            <span class="tag">3 · АУДИТОРСКИЙ СЛЕД</span>
-            <h3 style="margin-top:10px;">Журнал RFC 6962 SHA-256 и HMAC для 1С</h3>
-            <p>Дерево Меркла (50/50 детекция подмены 1 байта в CI) + подписанный протокол 1С с анти-повтором; промышленный WORM (<span class="mono">S3 Object Lock</span>) — в <span class="mono">v0.2</span>.</p>
-          </div>
-          <div class="box box-green">
-            <span class="tag">4 · ПРАВОВАЯ ЧИСТОТА</span>
-            <h3 style="margin-top:10px;">100% Clean-Room IP и Реестр ПО</h3>
-            <p>Собственный код без GPL/AGPL, отчуждение прав в ООО «Проверо», регистрация в <strong>Роспатенте</strong> и подача в <strong>Единый реестр российского ПО</strong>.</p>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · Инженерный стандарт ИБ</span>
-        <span>Подтверждается в GitHub Actions CI на каждом коммите</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 7 -->
-    <section class="slide" data-slide="7">
-      <div class="slide-top">
-        <span class="kicker">Бизнес-модель и экономика «Проверо.Строй»</span>
-        <span class="slide-num-pill">07 / 12</span>
-      </div>
-      <h2 class="slide-title">Простая B2B-подписка под реальный объём актов с окупаемостью на первой выявленной переплате</h2>
-      <div class="slide-body">
-        <div class="row-2">
-          <div class="box">
-            <span class="tag tag-navy">ТАРИФ 1 · СРЕДНИЙ ЗАСТРОЙЩИК / ТЕХЗАКАЗЧИК</span>
-            <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:12px;">
-              <div class="hero-num">3.0–4.2 млн ₽</div>
-              <span class="tag">50–100 актов/мес</span>
-            </div>
-            <p style="font-weight:700; color:var(--navy); margin-bottom:10px;">Подписка 250–350 тыс. ₽ / мес (On-Premise лицензия)</p>
-            <ul class="clean">
-              <li>Закрывает ежемесячный поток актов КС-2 по 2–5 объектам строительства.</li>
-              <li>Окупается первой же предотвращённой ошибкой объёма, расценки или НДС 22%.</li>
-            </ul>
-          </div>
-
-          <div class="box box-navy">
-            <span class="tag" style="background:rgba(16,185,129,0.2); color:#34d399; border-color:rgba(52,211,153,0.4);">ТАРИФ 2 · КРУПНЫЙ ДЕВЕЛОПЕР / БАНК 214-ФЗ</span>
-            <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:12px;">
-              <div class="hero-num light">7.8 млн ₽</div>
-              <span class="tag" style="background:rgba(16,185,129,0.2); color:#34d399; border-color:rgba(52,211,153,0.4);">200–300 актов/мес</span>
-            </div>
-            <p style="font-weight:700; color:#ffffff; margin-bottom:10px;">Подписка 650 тыс. ₽ / мес (350 тыс. база + 1 000 ₽/пакет)</p>
-            <ul class="clean">
-              <li>Сокращение ручной сверки (~6 000 → ~3 470 ₽/пакет) + блокировка переплат: окупаемость 1–2 мес.</li>
-              <li>Валовая маржа ПО <strong>75–80%</strong>, доля сервисных работ жёстко <strong>&lt;20%</strong>.</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · Единая продуктовая экономика 2027 года</span>
-        <span>Вход через 48-часовой Shadow Audit (200 тыс. ₽ референс / 400–500 тыс. ₽ стандарт)</span>
-      </div>
-    </section>
-
-    <!-- SLIDE 8 -->
-    <section class="slide" data-slide="8">
-      <div class="slide-top">
         <span class="kicker">Рынок РФ, Москва и мировое подтверждение ниши</span>
-        <span class="slide-num-pill">08 / 12</span>
+        <span class="slide-num-pill">05 / 11</span>
       </div>
       <h2 class="slide-title">Целевой рынок РФ — 10–20 млрд ₽/год на базе стройки 18.82 трлн ₽ с прямым фокусом на Москву</h2>
       <div class="slide-body">
@@ -705,11 +226,11 @@
       </div>
     </section>
 
-    <!-- SLIDE 9 -->
-    <section class="slide" data-slide="9">
+    <!-- 6. Конкуренты (по памятке Академии) -->
+    <section class="slide" data-slide="6">
       <div class="slide-top">
         <span class="kicker">Реальная конкурентная карта РФ</span>
-        <span class="slide-num-pill">09 / 12</span>
+        <span class="slide-num-pill">06 / 11</span>
       </div>
       <h2 class="slide-title">«Проверо.Строй» не заменяет 1С и СОД — он ставит независимый предплатёжный файрвол поверх любой системы</h2>
       <div class="slide-body">
@@ -756,29 +277,117 @@
       </div>
     </section>
 
-    <!-- SLIDE 10 -->
-    <section class="slide" data-slide="10">
+    <!-- 7. Бизнес-модель (по памятке Академии) -->
+    <section class="slide" data-slide="7">
+      <div class="slide-top">
+        <span class="kicker">Бизнес-модель и экономика «Проверо.Строй»</span>
+        <span class="slide-num-pill">07 / 11</span>
+      </div>
+      <h2 class="slide-title">Простая B2B-подписка под реальный объём актов с окупаемостью на первой выявленной переплате</h2>
+      <div class="slide-body">
+        <div class="row-2">
+          <div class="box">
+            <span class="tag tag-navy">ТАРИФ 1 · СРЕДНИЙ ЗАСТРОЙЩИК / ТЕХЗАКАЗЧИК</span>
+            <div class="u-db1ae81">
+              <div class="hero-num">3.0–4.2 млн ₽</div>
+              <span class="tag">50–100 актов/мес</span>
+            </div>
+            <p class="u-9552c3a">Подписка 250–350 тыс. ₽ / мес (On-Premise лицензия)</p>
+            <ul class="clean">
+              <li>Закрывает ежемесячный поток актов КС-2 по 2–5 объектам строительства.</li>
+              <li>Окупается первой же предотвращённой ошибкой объёма, расценки или НДС 22%.</li>
+            </ul>
+          </div>
+
+          <div class="box box-navy">
+            <span class="tag u-ad91cdb">ТАРИФ 2 · КРУПНЫЙ ДЕВЕЛОПЕР / БАНК 214-ФЗ</span>
+            <div class="u-db1ae81">
+              <div class="hero-num light">7.8 млн ₽</div>
+              <span class="tag u-ad91cdb">200–300 актов/мес</span>
+            </div>
+            <p class="u-f6179b4">Подписка 650 тыс. ₽ / мес (350 тыс. база + 1 000 ₽/пакет)</p>
+            <ul class="clean">
+              <li>Сокращение ручной сверки (~6 000 → ~3 470 ₽/пакет) + блокировка переплат: окупаемость 1–2 мес.</li>
+              <li>Валовая маржа ПО <strong>75–80%</strong>, доля сервисных работ жёстко <strong>&lt;20%</strong>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Проверо.Строй · Единая продуктовая экономика 2027 года</span>
+        <span>Вход через 48-часовой Shadow Audit (200 тыс. ₽ референс / 400–500 тыс. ₽ стандарт)</span>
+      </div>
+    </section>
+
+    <!-- 8. Бизнес-модель (по памятке Академии) -->
+    <section class="slide" data-slide="8">
+      <div class="slide-top">
+        <span class="kicker">Механика продаж (GTM) · Нулевой барьер входа</span>
+        <span class="slide-num-pill">08 / 11</span>
+      </div>
+      <h2 class="slide-title">Входим за 48 часов без интеграции в 1С к контролирующей стороне (CFO, СЭБ/КРУ и банки 214-ФЗ)</h2>
+      <div class="slide-body">
+        <div class="box box-green u-c79b155">
+          <div>
+            <span class="tag">48-ЧАСОВОЙ SHADOW AUDIT · БЕЗ ДОСТУПА К БОЕВОЙ 1С</span>
+            <h3 class="u-8a77e5a">Проверка архива одного завершённого объекта в read-only контейнере</h3>
+            <p>Контролирующая сторона (CFO, КРУ/СЭБ застройщика, техзаказчик или банк 214-ФЗ) передаёт обезличенную выгрузку сметы и КС-2 и через 48 часов получает отчёт о переплатах и рисках в рублях.</p>
+          </div>
+          <div class="u-6745a10">
+            <div class="u-dd37975">200 тыс. ₽</div>
+            <div class="u-c31812c">первые 2 референс-аудита (без тендера)</div>
+            <div class="u-441fbb2">400–500 тыс. ₽ стандарт</div>
+            <div class="u-2f112b8">100% зачёт в годовой контракт</div>
+          </div>
+        </div>
+
+        <div class="row-3">
+          <div class="box">
+            <span class="tag tag-navy">КТО ПОКУПАЕТ</span>
+            <h3 class="u-8a77e5a">CFO, КРУ и СЭБ застройщика</h3>
+            <p>Независимый контроль без конфликта интересов с линейным ПТО и подрядчиками.</p>
+          </div>
+          <div class="box">
+            <span class="tag tag-navy">БАНКИ 214-ФЗ</span>
+            <h3 class="u-8a77e5a">Контроль траншей эскроу</h3>
+            <p>Сверка КС-2 против сметы до выдачи очередного транша при покрытии эскроу 65%.</p>
+          </div>
+          <div class="box">
+            <span class="tag">СТРОЙМОНИТОРИНГ</span>
+            <h3 class="u-8a77e5a">Ускорение экспертизы</h3>
+            <p>Автоматизация рутинной арифметики, единиц и НДС 22% на потоке объектов.</p>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Проверо.Строй · Неинвазивный вход за 48 часов</span>
+        <span>Единый фокус 2027 года — строительный контроль КС-2</span>
+      </div>
+    </section>
+
+    <!-- 9. Динамика развития (по памятке Академии) -->
+    <section class="slide" data-slide="9">
       <div class="slide-top">
         <span class="kicker">Реалистичная дорожная карта на 18 месяцев (2027–2028)</span>
-        <span class="slide-num-pill">10 / 12</span>
+        <span class="slide-num-pill">09 / 11</span>
       </div>
       <h2 class="slide-title">От рабочего MVP к 2–4 платным аудитам за 12 недель и 70–110 млн ₽ ARR в 2028 году</h2>
       <div class="slide-body">
         <div class="row-hero">
-          <div style="display:flex; flex-direction:column; gap:12px;">
-            <div class="box box-green" style="padding:14px 18px;">
-              <strong>Фев–Май 2027 (11-й поток МИК):</strong> ООО + Роспатент, <strong>2–4 платных Shadow Audit (0.8–1.2 млн ₽)</strong>, <strong>1–2 пилота на площадках МИК</strong>, подключение B2B-партнёра.
+          <div class="u-63bcaca">
+            <div class="box box-green u-186530a">
+              <strong>Фев–Май 2027 (Академия инноваторов, 11-й поток):</strong> ООО + Роспатент, <strong>2–4 платных Shadow Audit (0.8–1.2 млн ₽)</strong>, <strong>1–2 пилота на площадках МИК</strong>, подключение B2B-партнёра.
             </div>
-            <div class="box" style="padding:14px 18px;">
+            <div class="box u-186530a">
               <strong>H2 2027 (v0.2 · 15–25 млн ₽ ARR):</strong> 3–5 годовых контрактов «Проверо.Строй», локальный OCR для сканов PDF, штатное расширение 1С (<span class="mono">.cfe</span>), WORM (<span class="mono">S3 Object Lock</span>).
             </div>
-            <div class="box" style="padding:14px 18px;">
+            <div class="box u-186530a">
               <strong>2028 (70–110 млн ₽ ARR):</strong> 15–20 клиентов в стройке и банках 214-ФЗ + опция Фазы 2 (банковский модуль «Проверо.Мандат» поверх операторов МЧД).
             </div>
           </div>
 
-          <div class="box box-navy" style="display:flex; flex-direction:column; justify-content:center;">
-            <div style="font-size:13px; color:#94a3b8; font-weight:700; text-transform:uppercase; margin-bottom:10px;">Реалистичная траектория РФ (млн ₽)</div>
+          <div class="box box-navy u-f2a28f8">
+            <div class="u-e65ba0c">Реалистичная траектория РФ (млн ₽)</div>
             <svg viewBox="0 0 360 240" width="100%" aria-label="Траектория выручки 2027-2028">
               <line x1="20" y1="200" x2="340" y2="200" stroke="#334155" stroke-width="1.5"/>
               <rect x="45" y="188" width="68" height="12" rx="4" fill="#34d399"/>
@@ -791,7 +400,7 @@
               <text x="281" y="32" fill="#34d399" font-size="14" font-weight="800" text-anchor="middle">70–110</text>
               <text x="281" y="222" fill="#ffffff" font-size="12.5" font-weight="700" text-anchor="middle">2028 ARR</text>
             </svg>
-            <div style="text-align:center; font-size:13.5px; color:#34d399; font-weight:700; margin-top:4px;">Рост на выручке от аудитов + пилоты МИК</div>
+            <div class="u-4b93c7d">Рост на выручке от аудитов + пилоты МИК</div>
           </div>
         </div>
       </div>
@@ -801,33 +410,33 @@
       </div>
     </section>
 
-    <!-- SLIDE 11 -->
-    <section class="slide" data-slide="11">
+    <!-- 10. Команда (по памятке Академии) -->
+    <section class="slide" data-slide="10">
       <div class="slide-top">
         <span class="kicker">Команда и подтверждённый инженерный задел</span>
-        <span class="slide-num-pill">11 / 12</span>
+        <span class="slide-num-pill">10 / 11</span>
       </div>
       <h2 class="slide-title">Рабочий код уже проверен в CI — в 11-м потоке закрываем коммерческий и отраслевой контур</h2>
       <div class="slide-body">
         <div class="row-2">
           <div class="box box-navy">
-            <span class="tag" style="background:rgba(16,185,129,0.2); color:#34d399; border-color:rgba(52,211,153,0.4);">ОСНОВАТЕЛЬ И АРХИТЕКТОР</span>
-            <h3 style="margin-top:10px; font-size:22px;">Дмитрий Коньков <span class="mono" style="font-size:14px; color:#34d399;">github.com/KonkovDV</span></h3>
-            <ul class="clean" style="margin-top:10px;">
+            <span class="tag u-ad91cdb">ОСНОВАТЕЛЬ И АРХИТЕКТОР</span>
+            <h3 class="u-25b1438">Дмитрий Коньков <span class="mono u-53882a2">github.com/KonkovDV</span></h3>
+            <ul class="clean u-d2c171b">
               <li>Разработчик полного цикла (Python, TS/React, Rust, C#/.NET, PostgreSQL, Docker) с культурой CI, статического анализа и автотестов.</li>
               <li><strong>Отраслевой эдвайзер (до 20 янв):</strong> профильный эксперт сметного контроля / ПТО / строймониторинга для валидации реальных архивов.</li>
               <li><strong>Открытые роли в 11-м потоке:</strong> B2B-партнёр (продажи в девелопмент) и Lead Backend Engineer.</li>
             </ul>
           </div>
 
-          <div style="display:flex; flex-direction:column; gap:12px;">
-            <div class="box box-green" style="padding:16px 18px;">
-              <strong>Рабочий Python MVP (provero/) в GitHub Actions CI</strong> — <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV, НДС 20%/22%, сторно, подписанный JSON для 1С, отчёты CFO, <strong>62 pytest</strong>, <span class="mono">ruff/mypy/bandit</span>, pinned read-only Docker, 1 050 кейсов тест-стенда.
+          <div class="u-63bcaca">
+            <div class="box box-green u-bb1d98a">
+              <strong>Рабочий Python MVP (provero/) в GitHub Actions CI</strong> — <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV, НДС 20%/22%, сторно, подписанный JSON для 1С, отчёты CFO, <strong>{{tests}} pytest</strong>, <span class="mono">ruff/mypy/bandit</span>, pinned read-only Docker, {{lab_cases}} кейсов тест-стенда.
             </div>
-            <div class="box" style="padding:16px 18px;">
+            <div class="box u-bb1d98a">
               <strong>Базовые открытые MIT-проекты основателя</strong> — <span class="mono">AeroBIM</span> (строительный верификатор IFC/IDS + React UI), <span class="mono">Vesta</span> (журнал + шлюз одобрения), <span class="mono">Mandat</span> (39 правил полномочий, Фаза 2).
             </div>
-            <div class="box" style="padding:16px 18px;">
+            <div class="box u-bb1d98a">
               <strong>Живое веб-демо без регистрации</strong> — <span class="mono">konkovdv.github.io/Provero/demo.html</span> (офлайн-проверка локальных XML/CSV).
             </div>
           </div>
@@ -839,188 +448,38 @@
       </div>
     </section>
 
-    <!-- SLIDE 12 (DYNAMIC ADAPTER, DEFAULT MIK) -->
-    <section class="slide slide-dark" data-slide="12">
+    <!-- 11. Запрос (по памятке Академии) -->
+    <section class="slide slide-dark" data-slide="11">
       <div class="slide-top">
-        <span id="s12-kicker" class="kicker">Запрос к 11-му потоку «Академии инноваторов» МИК (февраль — май 2027)</span>
-        <span class="slide-num-pill">12 / 12</span>
+        <span id="s12-kicker" class="kicker">Запрос к 11-му потоку «Академии инноваторов» (февраль — май 2027)</span>
+        <span class="slide-num-pill">11 / 11</span>
       </div>
       <h2 id="s12-title" class="slide-title">За 12 недель превратим рабочий MVP в 2–4 платных аудита (0.8–1.2 млн ₽) и 1–2 пилота на стройках Москвы</h2>
       <div class="slide-body">
         <div class="row-3">
-          <div style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); border-radius:14px; padding:20px;">
-            <strong id="s12-c1-t" style="color:#34d399; font-size:17px;">1. Трекер B2B-продаж (0.8–1.2 млн ₽)</strong>
-            <p id="s12-c1-p" style="margin:8px 0 0; color:#e2e8f0; font-size:15px;">Еженедельная работа по воронке 48ч Shadow Audit: 2 референс-аудита (по 200 тыс. ₽) + 1–2 стандартных (по 400 тыс. ₽) и конверсия в 1-й годовой контракт.</p>
+          <div class="u-379446d">
+            <strong class="u-6bdd875" id="s12-c1-t">1. Трекер B2B-продаж (0.8–1.2 млн ₽)</strong>
+            <p class="u-0bdb744" id="s12-c1-p">Еженедельная работа по воронке 48ч Shadow Audit: 2 референс-аудита (по 200 тыс. ₽) + 1–2 стандартных (по 400 тыс. ₽) и конверсия в 1-й годовой контракт.</p>
           </div>
-          <div style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); border-radius:14px; padding:20px;">
-            <strong id="s12-c2-t" style="color:#34d399; font-size:17px;">2. 1–2 пилотные площадки Москвы (МИК)</strong>
-            <p id="s12-c2-p" style="margin:8px 0 0; color:#e2e8f0; font-size:15px;">Выход через Программу пилотного тестирования МИК на девелоперов, подрядчиков реновации или банки 214-ФЗ для калибровки на живых архивах и доработки v0.2.</p>
+          <div class="u-379446d">
+            <strong class="u-6bdd875" id="s12-c2-t">2. 1–2 пилотные площадки Москвы (МИК)</strong>
+            <p class="u-0bdb744" id="s12-c2-p">Выход через Программу пилотного тестирования МИК на девелоперов, подрядчиков реновации или банки 214-ФЗ для калибровки на живых архивах и доработки v0.2.</p>
           </div>
-          <div style="background:rgba(16,185,129,0.16); border:1px solid rgba(52,211,153,0.45); border-radius:14px; padding:20px;">
-            <strong id="s12-c3-t" style="color:#ffffff; font-size:17px;">3. Коммерческий кофаундер и Демо-день</strong>
-            <p id="s12-c3-p" style="margin:8px 0 0; color:#e2e8f0; font-size:15px;">Закрытие роли B2B-партнёра с опытом в девелопменте через комьюнити МИК, регистрация ООО/Роспатент и выход на Демо-день в мае 2027 с живым кейсом.</p>
+          <div class="u-71ef09f">
+            <strong class="u-8369e88" id="s12-c3-t">3. Коммерческий кофаундер и Демо-день</strong>
+            <p class="u-0bdb744" id="s12-c3-p">Закрытие роли B2B-партнёра с опытом в девелопменте через комьюнити МИК, регистрация ООО/Роспатент и выход на Демо-день в мае 2027 с живым кейсом.</p>
           </div>
         </div>
 
-        <div style="text-align:center; padding-top:16px;">
-          <div style="font-size:23px; font-weight:800; color:#34d399;">«Проверо.Строй — не догадка ИИ, а доказанный рубль перед оплатой в 1С.»</div>
-          <div style="font-size:15px; color:#cbd5e1; margin-top:6px;">Дмитрий Коньков · github.com/KonkovDV/Provero · konkovdv.github.io/Provero/demo.html</div>
+        <div class="u-81abebf">
+          <div class="u-e0dc04f">«Проверо.Строй — не догадка ИИ, а доказанный рубль перед оплатой в 1С.»</div>
+          <div class="u-6bb3f49">Дмитрий Коньков · github.com/KonkovDV/Provero · konkovdv.github.io/Provero/demo.html</div>
         </div>
       </div>
       <div class="slide-foot">
-        <span id="s12-foot">Проверо.Строй (Provero) · 11-й поток «Академии инноваторов» МИК</span>
+        <span id="s12-foot">Проверо.Строй (Provero) · 11-й поток «Академии инноваторов»</span>
         <span>Спасибо за внимание · Готов ответить на вопросы</span>
       </div>
     </section>
 
   </main>
-
-  <script>
-    (function () {
-      const slides = Array.from(document.querySelectorAll(".slide"));
-      const counter = document.getElementById("counter");
-      const btnPrev = document.getElementById("btn-prev");
-      const btnNext = document.getElementById("btn-next");
-      const btnMode = document.getElementById("btn-mode");
-      const btnFs = document.getElementById("btn-fs");
-      const btnPdf = document.getElementById("btn-pdf");
-      const selTarget = document.getElementById("deck-target");
-
-      const TARGETS = {
-        mik: {
-          kicker: "Запрос к 11-му потоку «Академии инноваторов» МИК (февраль — май 2027)",
-          title: "За 12 недель превратим рабочий MVP в 2–4 платных аудита (0.8–1.2 млн ₽) и 1–2 пилота на стройках Москвы",
-          c1t: "1. Трекер B2B-продаж (0.8–1.2 млн ₽)",
-          c1p: "Еженедельная работа по воронке 48ч Shadow Audit: 2 референс-аудита (по 200 тыс. ₽) + 1–2 стандартных (по 400 тыс. ₽) и конверсия в 1-й годовой контракт.",
-          c2t: "2. 1–2 пилотные площадки Москвы (МИК)",
-          c2p: "Выход через Программу пилотного тестирования МИК на девелоперов, подрядчиков реновации или банки 214-ФЗ для калибровки на живых архивах и доработки v0.2.",
-          c3t: "3. Коммерческий кофаундер и Демо-день",
-          c3p: "Закрытие роли B2B-партнёра с опытом в девелопменте через комьюнити МИК, регистрация ООО/Роспатент и выход на Демо-день в мае 2027 с живым кейсом.",
-          foot: "Проверо.Строй (Provero) · 11-й поток «Академии инноваторов» МИК"
-        },
-        universal: {
-          kicker: "План на H1 2027 и запрос к корпоративным партнёрам",
-          title: "За H1 2027 выйдем на 2–4 платных аудита (0.8–1.2 млн ₽), 1–2 живых пилота и первые годовые контракты",
-          c1t: "1. 48-часовой Shadow Audit без доступа к 1С",
-          c1p: "2–4 платных прогона обезличенных архивов КС-2/.gge/Excel (0.8–1.2 млн ₽) с конверсией в годовые подписки 3.0–7.8 млн ₽ ARR.",
-          c2t: "2. Полевая калибровка и релиз v0.2",
-          c2p: "1–2 корпоративных пилота у девелоперов или банков 214-ФЗ, штатное расширение 1С (.cfe), локальный OCR-контур и регистрация в Роспатенте.",
-          c3t: "3. Усиление команды и масштабирование",
-          c3p: "Подключение коммерческого B2B-партнёра и Lead Backend Engineer с выходом на 3–5 годовых контрактов (15–25 млн ₽ ARR) во 2П 2027.",
-          foot: "Проверо.Строй (Provero) · Автономный B2B стартап"
-        },
-        "1c_skolkovo": {
-          kicker: "Запрос в «1С: ИИ Вызов» (Сколково × Группа 1С) · 2027",
-          title: "Создадим штатное расширение .cfe «Проверо.Строй» для 1С:УСО и 1С:ERP поверх подписанного протокола",
-          c1t: "1. Штатное расширение .cfe для 1С:УСО / 1С:ERP",
-          c1p: "Развитие готового подписанного JSON-протокола (HMAC-SHA256) в сертифицированный коннектор предплатёжной проверки КС-2 и НДС 22%.",
-          c2t: "2. Дополнение 1С:РПД без конкуренции",
-          c2p: "1С:РПД закрывает ввод первички; «Проверо.Строй» добавляет независимую сверку КС-2 со сметой .gge / «Гранд-Сметой» и КС-6а до оплаты.",
-          c3t: "3. Пилоты на 2–3 строительных клиентах 1С",
-          c3p: "Быстрый вход через 48ч Shadow Audit без вмешательства в боевую базу 1С + подача в Роспатент и Реестр российского ПО.",
-          foot: "Проверо.Строй · Трек «1С: ИИ Вызов» / Фонд «Сколково»"
-        },
-        buildup: {
-          kicker: "Запрос в Build UP (Сколково × ДОМ.РФ) · ConTech 2027",
-          title: "Защитим 3–12% бюджета строек девелоперов и качество залога 214-ФЗ за 48 часов без подключения к 1С",
-          c1t: "1. Пилотный 48-часовой прогон архива объекта",
-          c1p: "Проверка выгрузок .gge / «Гранд-Сметы» / Excel в read-only Docker-контейнере с раздельным отчётом по подтверждённым переплатам и рискам.",
-          c2t: "2. Контроль траншей 214-ФЗ и НДС 22% (425-ФЗ)",
-          c2p: "Сверка КС-2 против сметы и КС-6а до выдачи транша — критично при падении покрытия эскроу до 65% (ЦБ РФ).",
-          c3t: "3. Масштабирование и опция Фазы 2 в банках",
-          c3p: "Переход на подписку 3.0–7.8 млн ₽ ARR (маржа 75–80%); на Фазе 2 (2028+) — подключение проверки уставов поверх операторов МЧД.",
-          foot: "Проверо.Строй · Трек Build UP / ДОМ.РФ и девелопмент"
-        },
-        corp: {
-          kicker: "Запрос в корпоративные акселераторы (МТС StartUp Hub / ФРИИ / Sber500)",
-          title: "Запустим 48-часовой Shadow Audit капстроя без изменения корпоративной ERP и 1С",
-          c1t: "1. Неинвазивный пилот капстроя за 48 часов",
-          c1p: "Read-only Docker-контейнер (0 байт в облако, 0 сторонних пакетов) проверяет архив КС-2/смет и выдаёт отчёт CFO и протокол для 1С.",
-          c2t: "2. Построение системных B2B-продаж",
-          c2p: "Доступ к службам капстроя и КРУ крупных заказчиков, выход на 3–5 годовых контрактов (15–25 млн ₽ ARR) в 2027 году.",
-          c3t: "3. Полная совместимость с контуром ИБ",
-          c3p: "Соответствие требованиям закрытого контура, 100% Clean-Room IP и поэтапное расширение до локального OCR (v0.2).",
-          foot: "Проверо.Строй · Корпоративные пилоты и B2B-акселерация"
-        }
-      };
-
-      function applyTarget(key) {
-        const cfg = TARGETS[key] || TARGETS.mik;
-        document.getElementById("s12-kicker").textContent = cfg.kicker;
-        document.getElementById("s12-title").textContent = cfg.title;
-        document.getElementById("s12-c1-t").textContent = cfg.c1t;
-        document.getElementById("s12-c1-p").textContent = cfg.c1p;
-        document.getElementById("s12-c2-t").textContent = cfg.c2t;
-        document.getElementById("s12-c2-p").textContent = cfg.c2p;
-        document.getElementById("s12-c3-t").textContent = cfg.c3t;
-        document.getElementById("s12-c3-p").textContent = cfg.c3p;
-        document.getElementById("s12-foot").textContent = cfg.foot;
-      }
-
-      selTarget.addEventListener("change", function () { applyTarget(selTarget.value); });
-      const initialTarget = new URLSearchParams(window.location.search).get("target");
-      if (initialTarget && TARGETS[initialTarget]) {
-        selTarget.value = initialTarget;
-        applyTarget(initialTarget);
-      } else {
-        selTarget.value = "mik";
-        applyTarget("mik");
-      }
-
-      let current = 0;
-
-      function show(idx) {
-        current = (idx + slides.length) % slides.length;
-        slides.forEach(function (s, i) {
-          s.classList.toggle("active", i === current);
-        });
-        counter.textContent = (current + 1) + " / " + slides.length;
-      }
-
-      btnPrev.addEventListener("click", function () { show(current - 1); });
-      btnNext.addEventListener("click", function () { show(current + 1); });
-
-      btnMode.addEventListener("click", function () {
-        document.body.classList.toggle("mode-all");
-        btnMode.textContent = document.body.classList.contains("mode-all") ? "По 1 слайду (G)" : "Все слайды (G)";
-      });
-
-      btnFs.addEventListener("click", function () {
-        if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
-        } else {
-          document.exitFullscreen && document.exitFullscreen();
-        }
-      });
-
-      btnPdf.addEventListener("click", function () {
-        window.print();
-      });
-
-      document.addEventListener("keydown", function (e) {
-        if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
-          if (!document.body.classList.contains("mode-all")) {
-            e.preventDefault();
-            show(current + 1);
-          }
-        } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
-          if (!document.body.classList.contains("mode-all")) {
-            e.preventDefault();
-            show(current - 1);
-          }
-        } else if (e.key === "Home") {
-          show(0);
-        } else if (e.key === "End") {
-          show(slides.length - 1);
-        } else if (e.key === "g" || e.key === "G") {
-          btnMode.click();
-        } else if (e.key === "f" || e.key === "F") {
-          btnFs.click();
-        }
-      });
-
-      show(0);
-    })();
-  </script>
-</body>
-</html>

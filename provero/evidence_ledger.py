@@ -42,9 +42,7 @@ def _hash_leaf(data: bytes) -> str:
 
 
 def _hash_node(left_hex: str, right_hex: str) -> str:
-    return hashlib.sha256(
-        b"\x01" + bytes.fromhex(left_hex) + bytes.fromhex(right_hex)
-    ).hexdigest()
+    return hashlib.sha256(b"\x01" + bytes.fromhex(left_hex) + bytes.fromhex(right_hex)).hexdigest()
 
 
 def _largest_power_of_two_less_than(n: int) -> int:
@@ -331,9 +329,7 @@ class MerkleEvidenceLedger:
         with self._lock:
             target = len(self._entries) if new_size is None else new_size
             if old_size <= 0 or target > len(self._entries) or old_size > target:
-                raise ValueError(
-                    f"Invalid consistency proof range: old_size={old_size}, new_size={target}"
-                )
+                raise ValueError(f"Invalid consistency proof range: old_size={old_size}, new_size={target}")
             if old_size == target:
                 return []
             leaves = [e.entry_hash for e in self._entries[:target]]
@@ -392,9 +388,7 @@ class MerkleEvidenceLedger:
         )
 
     @staticmethod
-    def verify_inclusion_proof(
-        entry_hash: str, proof: list[tuple[str, str]], expected_root: str
-    ) -> bool:
+    def verify_inclusion_proof(entry_hash: str, proof: list[tuple[str, str]], expected_root: str) -> bool:
         acc = entry_hash
         for direction, sibling in proof:
             if direction == "R":

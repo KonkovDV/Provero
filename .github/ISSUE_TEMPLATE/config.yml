@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Уязвимость или данные ограниченного доступа
+    url: https://github.com/KonkovDV/Provero/security/advisories/new
+    about: Не открывайте публичный issue с уязвимостью, реальными сметами, актами КС-2 или персональными данными.
+  - name: Пилот или 48-часовой Shadow Audit
+    url: https://github.com/KonkovDV/Provero/blob/main/SUPPORT.md
+    about: Контакты по пилотам, обезличенным архивам и запросам экспертов.

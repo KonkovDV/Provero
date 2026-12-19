@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://konkovdv.github.io/Provero/"><img alt="GitHub Pages" src="https://img.shields.io/badge/Site-GitHub_Pages-059669?style=for-the-badge"></a>
   <a href="https://konkovdv.github.io/Provero/demo.html"><img alt="Offline Demo" src="https://img.shields.io/badge/Demo-Offline_Sandbox-0F172A?style=for-the-badge"></a>
-  <a href="https://konkovdv.github.io/Provero/pitch.html"><img alt="Pitch Deck" src="https://img.shields.io/badge/Deck-12_Slides_%2F_PDF-2563EB?style=for-the-badge"></a>
+  <a href="https://konkovdv.github.io/Provero/pitch.html"><img alt="Pitch Deck" src="https://img.shields.io/badge/Deck-11_Slides_%2F_PDF-2563EB?style=for-the-badge"></a>
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 
 **Provero.Stroy** (`Provero`) is a deterministic, air-gapped on-premise construction estimate firewall designed to verify contractor payment certificates (`KS-2`) against approved estimates and cumulative ledgers (`KS-6a`) before payment leaves `1C:ERP` / `1C:USO`.
 
-## What Works Today (`v0.1.0`, Verified in CI)
+## What Works Today (`v0.1.1`, Verified in CI)
 
 * **Zero third-party runtime dependencies (`dependencies = []`):** pure Python 3.11+ standard library running inside a SHA-256 digest-pinned, non-root `--read-only --network none` Docker container.
 * **Real Russian construction formats on exact `Decimal` math (0 LLM calls in financial arithmetic):**
@@ -50,7 +50,7 @@
 
 ## Honest Scope Boundary (`v0.1` vs `v0.2` Pilots)
 
-* **Verified in CI today (`v0.1`):** 62 `pytest` tests, `ruff`, `mypy` (15 modules + PEP 561 `py.typed`), `bandit -r provero -ll`, `gitleaks`, CodeQL, OpenSSF Scorecard, and a 1,050-case internal synthetic & adversarial test bench (`reliability_lab/`, including 80 real-format Russian cases and 50/50 zero-regex structural taint blocks).
+* **Verified in CI today (`v0.1`):** 112 `pytest` tests, `ruff`, `mypy` (16 modules + PEP 561 `py.typed`), `bandit -r provero -ll`, `gitleaks`, CodeQL, OpenSSF Scorecard, and a 1,050-case internal synthetic & adversarial test bench (`reliability_lab/`, including 80 real-format Russian cases and 50/50 zero-regex structural taint blocks).
 * **Planned for `v0.2` pilots (H1 2027):** local on-premise OCR/VLM extraction for unstructured PDF contract scans (isolated from payment actions), native `1C` `.cfe` extension, and external WORM anchoring (`S3 Object Lock` / SIEM). See [LIMITS.md](LIMITS.md) and [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md).
 
 ## Quickstart

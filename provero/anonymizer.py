@@ -1,4 +1,4 @@
-"""Offline customer-side anonymizer for Russian construction estimates (.gge/XML, CSV, JSON).
+"""Offline customer-side anonymizer for Russian construction estimates (.gge/XML, CSV, XLSX, JSON).
 
 Inspired by KonkovDV/SynAPS-ProgramPlan (`scripts/anonymize_program.py`).
 Designed so a developer, technical customer, or 214-FZ bank can run anonymization LOCALLY
@@ -12,7 +12,12 @@ on their own workstation BEFORE sharing any archive for a 48-hour Shadow Audit:
 - Optionally shifts ISO (`YYYY-MM-DD`) and Russian (`DD.MM.YYYY`) dates by `--shift-days`.
 - Optionally scales all unit prices and line totals by a constant `--price-scale` factor
   (Decimal > 0), hiding commercial rates while preserving exact VAT %, indices, and
-  relative overpayment structure.
+  relative overpayment structure. The money fields are the ones the parser reads
+  (`gge_parser.MONEY_FIELDS`), and a KS-2 table's header is found the way the parser finds it, so
+  an anonymized package gives the same findings with every amount scaled.
+- Replaces a document's own identifiers on its root element (an estimate's object code and title,
+  an act's number); a `code` deeper down is a public normative code (ГЭСН ...) and stays.
+- Reads an .xlsx act or KS-6a and writes it as UTF-8 CSV with the same rows.
 - NEVER writes the reverse pseudonym mapping to disk.
 """
 
@@ -23,12 +28,21 @@ import hashlib
 import io
 import json
 import re
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosec B405
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+
+from provero.gge_parser import (
+    ACT_PRICE_FIELDS,
+    ACT_QTY_FIELDS,
+    ACT_TOTAL_FIELDS,
+    LINE_ARITHMETIC_TOLERANCE_RUB,
+    MONEY_FIELDS,
+)
+from provero.tabular_io import locate_ks2_header, read_xlsx_rows
 
 _KOPECK = Decimal("0.01")
 
@@ -37,6 +51,7 @@ _SENSITIVE_TAGS_PREFIX = {
     "objectname": "ОБЪЕКТ",
     "constructionname": "СТРОЙКА",
     "objectid": "OBJ",
+    "objectcode": "OBJ",
     "customer": "ЗАКАЗЧИК",
     "contractor": "ПОДРЯДЧИК",
     "supplier": "ПОСТАВЩИК",
@@ -60,15 +75,14 @@ _SENSITIVE_ATTRS_PREFIX = {
     "contract": "ДОГОВОР",
 }
 
-# XML tags carrying monetary prices/totals that scale uniformly when price_scale != 1
-_MONEY_TAGS = {
-    "unitprice",
-    "price",
-    "baseprice",
+# A document's own identifiers sit on its root element. Elsewhere `code` is a public normative code.
+_ESTIMATE_ROOT_ID_ATTRS = {"code": "OBJ", "number": "OBJ", "caption": "ОБЪЕКТ", "name": "ОБЪЕКТ"}
+_ACT_ROOT_ID_ATTRS = {"id": "АКТ", "number": "АКТ"}
+
+# Money the parser reads, plus totals other exports carry; all scale by the same factor.
+_MONEY_TAGS = MONEY_FIELDS | {
     "pricecurrent",
     "currentprice",
-    "cost",
-    "total",
     "linetotal",
     "amount",
     "vatamount",
@@ -83,9 +97,7 @@ _CSV_ACT_HEADER_TOKENS = ("акт", "номер акта", "act_id", "actid", "r
 _RE_EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _RE_PHONE = re.compile(r"(?:\+7|8)[\s\-(]*\d{3}[\s\-)]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}")
 _RE_BANK_ACC = re.compile(r"\b(?:407|408|301)\d{17}\b")
-_RE_INN_KPP_OGRN = re.compile(
-    r"\b(?:ИНН|КПП|ОГРН|ОГРНИП)\s*[:№#]?\s*\d{9,15}\b", re.IGNORECASE
-)
+_RE_INN_KPP_OGRN = re.compile(r"\b(?:ИНН|КПП|ОГРН|ОГРНИП)\s*[:№#]?\s*\d{9,15}\b", re.IGNORECASE)
 _RE_ORG_QUOTED = re.compile(
     r"\b(?:ООО|ОАО|ЗАО|ПАО|АО|ФГУП|МУП|ГБУ|ГКУ)\s*[«\"'][^«\"'\n]{2,80}[»\"']",
     re.IGNORECASE,
@@ -181,29 +193,60 @@ class ConstructionAnonymizer:
             (_RE_IP_PERSON, "ИП"),
         ]
         for pattern, prefix in replacements:
+
             def _make_sub(pfx: str):
                 def _sub(match: re.Match[str]) -> str:
                     self.pii_patterns_scrubbed += 1
                     return self._code_for(pfx, match.group(0))
+
                 return _sub
+
             out = pattern.sub(_make_sub(prefix), out)
         return out
+
+    @staticmethod
+    def _number(raw: str | None) -> Decimal | None:
+        """'3 250,00' -> Decimal('3250.00'); None for text that is not a finite number."""
+        if raw is None:
+            return None
+        cleaned = raw.strip().replace("\xa0", "").replace(" ", "").replace(",", ".")
+        try:
+            val = Decimal(cleaned) if cleaned else None
+        except InvalidOperation:
+            return None
+        return val if val is not None and val.is_finite() else None
 
     def _scale_money_str(self, raw: str) -> str:
         if self._price_scale == Decimal("1"):
             return raw
-        cleaned = raw.strip().replace("\xa0", "").replace(" ", "").replace(",", ".")
-        if not cleaned:
-            return raw
-        try:
-            val = Decimal(cleaned)
-        except Exception:  # nosec B110 - non-numeric cells stay verbatim during anonymization
-            return raw
-        if not val.is_finite():
+        val = self._number(raw)
+        if val is None:
+            # Non-numeric cells stay verbatim during anonymization.
             return raw
         scaled = (val * self._price_scale).quantize(_KOPECK, rounding=ROUND_HALF_UP)
         self.prices_scaled += 1
         return format(scaled, "f")
+
+    def _scale_line(self, qty_raw: str, price_raw: str, total_raw: str) -> tuple[str, str] | None:
+        """Scale a line's price and total so that its arithmetic check gives the same answer.
+
+        Rounding the price and the total separately can open a gap of several kopecks between the
+        total and quantity x price, a false ARITHMETIC_MISMATCH. The total is built instead from the
+        scaled price, the way the parser computes the expected total, plus the line's own residue:
+        kept as is while within the tolerance, scaled (and kept above it) when it is a finding.
+        """
+        qty, price, total = self._number(qty_raw), self._number(price_raw), self._number(total_raw)
+        if self._price_scale == Decimal("1") or qty is None or price is None or total is None:
+            return None
+        residue = total - (qty * price).quantize(_KOPECK)
+        if residue.copy_abs() > LINE_ARITHMETIC_TOLERANCE_RUB:
+            scaled_residue = (residue * self._price_scale).quantize(_KOPECK, rounding=ROUND_HALF_UP)
+            floor = LINE_ARITHMETIC_TOLERANCE_RUB + _KOPECK
+            residue = scaled_residue if scaled_residue.copy_abs() >= floor else floor.copy_sign(residue)
+        new_price = (price * self._price_scale).quantize(_KOPECK, rounding=ROUND_HALF_UP)
+        new_total = (qty * new_price).quantize(_KOPECK) + residue
+        self.prices_scaled += 2
+        return format(new_price, "f"), format(new_total, "f")
 
     @staticmethod
     def _local_name(tag: str) -> str:
@@ -217,15 +260,42 @@ class ConstructionAnonymizer:
             raise ValueError("XML payload exceeds 10 MiB safety limit")
         if "<!DOCTYPE" in xml_text.upper() or "<!ENTITY" in xml_text.upper():
             raise ValueError("Unsafe XML DOCTYPE/ENTITY declarations are rejected")
-        root = ET.fromstring(xml_text)  # nosec B314 - size cap & full-payload DOCTYPE/ENTITY rejection enforced above
+        # Size cap and full-payload DOCTYPE/ENTITY rejection are enforced above.
+        try:
+            root = ET.fromstring(xml_text)  # nosec B314
+        except ET.ParseError as exc:
+            raise ValueError(f"Malformed XML: {exc}") from exc
+
+        root_low = self._local_name(root.tag)
+        is_act = root_low.startswith("ks2") or any(k.lower() in {"actid", "refactid"} for k in root.attrib)
+        root_ids = _ACT_ROOT_ID_ATTRS if is_act else _ESTIMATE_ROOT_ID_ATTRS
 
         for elem in root.iter():
             tag_low = self._local_name(elem.tag)
 
+            # An act line carrying quantity, price and total keeps its arithmetic (see _scale_line).
+            line_keys = {k.lower(): k for k in elem.attrib}
+            qty_key, price_key, total_key = (
+                next((line_keys[n.lower()] for n in names if n.lower() in line_keys), None)
+                for names in (ACT_QTY_FIELDS, ACT_PRICE_FIELDS, ACT_TOTAL_FIELDS)
+            )
+            done: set[str] = set()
+            if is_act and qty_key and price_key and total_key:
+                scaled = self._scale_line(
+                    elem.attrib[qty_key], elem.attrib[price_key], elem.attrib[total_key]
+                )
+                if scaled is not None:
+                    elem.attrib[price_key], elem.attrib[total_key] = scaled
+                    done = {price_key, total_key}
+
             # Anonymize sensitive attributes (preserving actId <-> refActId & objectId consistency)
             for attr_key, attr_val in list(elem.attrib.items()):
                 attr_low = attr_key.lower()
-                if attr_low in _SENSITIVE_ATTRS_PREFIX:
+                if attr_key in done:
+                    continue
+                if elem is root and attr_low in root_ids:
+                    elem.attrib[attr_key] = self._code_for(root_ids[attr_low], attr_val)
+                elif attr_low in _SENSITIVE_ATTRS_PREFIX:
                     elem.attrib[attr_key] = self._code_for(_SENSITIVE_ATTRS_PREFIX[attr_low], attr_val)
                 elif attr_low in _MONEY_TAGS:
                     elem.attrib[attr_key] = self._scale_money_str(attr_val)
@@ -257,30 +327,63 @@ class ConstructionAnonymizer:
 
         first_line = text.splitlines()[0] if text.splitlines() else ""
         delim = ";" if first_line.count(";") >= first_line.count(",") else ","
-        reader = csv.reader(io.StringIO(text), delimiter=delim)
-        rows = list(reader)
-        if not rows:
-            return ""
+        rows = list(csv.reader(io.StringIO(text), delimiter=delim))
+        return self._rows_to_csv(self.anonymize_rows(rows), delim)
 
-        headers = [h.strip().lower() for h in rows[0]]
+    def anonymize_xlsx_bytes(self, raw_bytes: bytes) -> str:
+        """Anonymize the first worksheet of an .xlsx act or KS-6a into UTF-8 CSV (`;`)."""
+        return self._rows_to_csv(self.anonymize_rows(read_xlsx_rows(raw_bytes)), ";")
+
+    @staticmethod
+    def _rows_to_csv(rows: list[list[str]], delim: str) -> str:
         out_buf = io.StringIO()
-        writer = csv.writer(out_buf, delimiter=delim, lineterminator="\n")
-        writer.writerow(rows[0])
+        csv.writer(out_buf, delimiter=delim, lineterminator="\n").writerows(rows)
+        return out_buf.getvalue()
 
-        for row in rows[1:]:
+    def anonymize_rows(self, rows: list[list[str]]) -> list[list[str]]:
+        """Anonymize table rows. A KS-2 header is found as the parser finds it, below any title rows;
+        a table without one (a KS-6a ledger) takes its header from the first row."""
+        if not rows:
+            return []
+        located = locate_ks2_header(rows)
+        line_cols: tuple[int, int, int] | None = None
+        if located is None:
+            head_idx, money_cols, act_cols = 0, set(), set()
+        else:
+            head_idx, col_map = located
+            money_cols = {col_map[k] for k in ("price", "total") if col_map[k] is not None}
+            act_cols = {col_map["ref_act"]} if col_map["ref_act"] is not None else set()
+            qty_col, price_col, total_col = col_map["qty"], col_map["price"], col_map["total"]
+            if qty_col is not None and price_col is not None and total_col is not None:
+                line_cols = (qty_col, price_col, total_col)
+        headers = [h.strip().lower() for h in rows[head_idx]]
+        out = [[self.scrub_free_text(cell) for cell in row] for row in rows[:head_idx]]
+        out.append(list(rows[head_idx]))
+        for row in rows[head_idx + 1 :]:
             new_row: list[str] = []
+            scaled_line: dict[int, str] = {}
+            if line_cols is not None and max(line_cols) < len(row):
+                q, pr, tot = line_cols
+                scaled = self._scale_line(row[q], row[pr], row[tot])
+                if scaled is not None:
+                    scaled_line = {pr: scaled[0], tot: scaled[1]}
             for idx, cell in enumerate(row):
+                if idx in scaled_line:
+                    new_row.append(scaled_line[idx])
+                    continue
                 hdr = headers[idx] if idx < len(headers) else ""
-                if any(tok in hdr for tok in _CSV_ACT_HEADER_TOKENS):
+                if idx in act_cols or (located is None and any(tok in hdr for tok in _CSV_ACT_HEADER_TOKENS)):
                     new_row.append(self._code_for("АКТ", cell))
+                elif idx in money_cols or (
+                    located is None and any(tok in hdr for tok in _CSV_MONEY_HEADER_TOKENS)
+                ):
+                    new_row.append(self._scale_money_str(cell))
                 elif any(tok in hdr for tok in _CSV_ID_HEADER_TOKENS):
                     new_row.append(self._code_for("ОРГ", cell))
-                elif any(tok in hdr for tok in _CSV_MONEY_HEADER_TOKENS):
-                    new_row.append(self._scale_money_str(cell))
                 else:
                     new_row.append(self.scrub_free_text(cell))
-            writer.writerow(new_row)
-        return out_buf.getvalue()
+            out.append(new_row)
+        return out
 
     def anonymize_ks6a_json_str(self, json_text: str) -> str:
         """Anonymize KS-6a cumulative JSON (preserving normative estimate codes and quantities)."""
@@ -318,6 +421,9 @@ class ConstructionAnonymizer:
             out_path = out_dir / f"anon_{p.name}"
             if suffix in {".csv", ".tsv"}:
                 out_path.write_text(self.anonymize_csv_bytes(p.read_bytes()), encoding="utf-8")
+            elif suffix == ".xlsx":
+                out_path = out_dir / f"anon_{p.stem}.csv"
+                out_path.write_text(self.anonymize_xlsx_bytes(p.read_bytes()), encoding="utf-8")
             elif suffix == ".xml":
                 out_path.write_text(
                     self.anonymize_xml_str(p.read_text(encoding="utf-8")),
@@ -325,7 +431,7 @@ class ConstructionAnonymizer:
                 )
             else:
                 raise ValueError(
-                    f"Unsupported KS-2 anonymization format {p.suffix!r} (supported: .xml, .csv, .tsv)"
+                    f"Unsupported KS-2 anonymization format {p.suffix!r} (supported: .xml, .csv, .tsv, .xlsx)"
                 )
             files_done += 1
 
@@ -343,9 +449,12 @@ class ConstructionAnonymizer:
                     self.anonymize_csv_bytes(ks6a_path.read_bytes()),
                     encoding="utf-8",
                 )
+            elif suffix == ".xlsx":
+                out_path = out_dir / f"anon_{ks6a_path.stem}.csv"
+                out_path.write_text(self.anonymize_xlsx_bytes(ks6a_path.read_bytes()), encoding="utf-8")
             else:
                 raise ValueError(
-                    f"Unsupported KS-6a anonymization format {ks6a_path.suffix!r} (supported: .json, .csv, .tsv)"
+                    f"Unsupported KS-6a anonymization format {ks6a_path.suffix!r} (supported: .json, .csv, .tsv, .xlsx)"
                 )
             files_done += 1
 

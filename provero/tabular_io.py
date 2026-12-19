@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import csv
 import io
-import xml.etree.ElementTree as ET  # nosec B405 - guarded by _safe_xml_from_bytes (DOCTYPE/ENTITY + streamed byte caps)
+import xml.etree.ElementTree as ET  # nosec B405
 import zipfile
+import zlib
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -43,9 +44,7 @@ def _decode_bytes(raw: bytes) -> str:
     raise ValueError("Unable to decode CSV/TSV file as UTF-8 or Windows-1251")
 
 
-def _read_zip_member_limited(
-    zf: zipfile.ZipFile, member_name: str, budget: list[int]
-) -> bytes:
+def _read_zip_member_limited(zf: zipfile.ZipFile, member_name: str, budget: list[int]) -> bytes:
     """Stream-read a ZIP member while enforcing the actual decompressed byte budget."""
     chunks: list[bytes] = []
     with zf.open(member_name, "r") as stream:
@@ -56,8 +55,7 @@ def _read_zip_member_limited(
             budget[0] -= len(chunk)
             if budget[0] < 0:
                 raise ValueError(
-                    f"XLSX decompressed stream exceeded zip-bomb limit "
-                    f"({MAX_XLSX_UNCOMPRESSED_BYTES} bytes)"
+                    f"XLSX decompressed stream exceeded zip-bomb limit ({MAX_XLSX_UNCOMPRESSED_BYTES} bytes)"
                 )
             chunks.append(chunk)
     return b"".join(chunks)
@@ -68,7 +66,11 @@ def _safe_xml_from_bytes(data: bytes) -> ET.Element:
     upper = text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise ValueError("Disallowed DOCTYPE/ENTITY inside XLSX XML part")
-    return ET.fromstring(text)  # nosec B314 - DOCTYPE/ENTITY rejected above after streaming byte cap
+    # DOCTYPE/ENTITY were rejected above after the streaming byte cap.
+    try:
+        return ET.fromstring(text)  # nosec B314
+    except ET.ParseError as exc:
+        raise ValueError(f"Malformed XML inside XLSX: {exc}") from exc
 
 
 def _col_ref_to_index(cell_ref: str) -> int:
@@ -85,9 +87,7 @@ def _col_ref_to_index(cell_ref: str) -> int:
         else:
             break
         if col > MAX_COLS:
-            raise ValueError(
-                f"XLSX cell reference {cell_ref!r} exceeds column safety limit ({MAX_COLS})"
-            )
+            raise ValueError(f"XLSX cell reference {cell_ref!r} exceeds column safety limit ({MAX_COLS})")
     if not seen_letter:
         raise ValueError(f"Malformed XLSX cell reference: {cell_ref!r}")
     return col - 1
@@ -115,11 +115,7 @@ def _parse_sheet_xml(sheet_root: ET.Element, shared_strings: list[str]) -> list[
 
             val = ""
             if cell_type == "inlineStr":
-                val = "".join(
-                    t.text or ""
-                    for t in cell.iter()
-                    if t.tag.rsplit("}", 1)[-1] == "t"
-                )
+                val = "".join(t.text or "" for t in cell.iter() if t.tag.rsplit("}", 1)[-1] == "t")
             elif v_node is not None and v_node.text is not None:
                 if cell_type == "s":
                     idx = int(v_node.text)
@@ -140,15 +136,35 @@ def _parse_sheet_xml(sheet_root: ET.Element, shared_strings: list[str]) -> list[
     return rows
 
 
-def read_xlsx_sheets(path: Path) -> list[list[list[str]]]:
-    """Read all worksheets of an .xlsx workbook safely using streaming byte limits."""
-    raw = path.read_bytes()
+def read_xlsx_sheets(source: Path | bytes) -> list[list[list[str]]]:
+    """Read all worksheets of an .xlsx workbook (a path or its bytes) under streaming byte limits."""
+    raw = source if isinstance(source, bytes) else source.read_bytes()
+    name = "workbook" if isinstance(source, bytes) else source.name
     if len(raw) > MAX_TABULAR_BYTES:
         raise ValueError(f"XLSX file exceeds size limit ({MAX_TABULAR_BYTES} bytes)")
 
     budget = [MAX_XLSX_UNCOMPRESSED_BYTES]
     sheets_rows: list[list[list[str]]] = []
 
+    try:
+        return _read_xlsx_archive(raw, budget, sheets_rows)
+    except (
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        zlib.error,
+        EOFError,
+        NotImplementedError,
+        RuntimeError,
+    ) as exc:
+        # A damaged file, a password-protected workbook (an OLE container, not a ZIP) or an encrypted part.
+        raise ValueError(
+            f"{name} is not a readable .xlsx workbook (damaged or password-protected): {exc}"
+        ) from exc
+
+
+def _read_xlsx_archive(
+    raw: bytes, budget: list[int], sheets_rows: list[list[list[str]]]
+) -> list[list[list[str]]]:
     with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
         infos = zf.infolist()
         if len(infos) > MAX_XLSX_ENTRIES:
@@ -161,16 +177,10 @@ def read_xlsx_sheets(path: Path) -> list[list[list[str]]]:
             ss_root = _safe_xml_from_bytes(ss_bytes)
             for si in ss_root.iter():
                 if si.tag.rsplit("}", 1)[-1] == "si":
-                    parts = [
-                        t.text or ""
-                        for t in si.iter()
-                        if t.tag.rsplit("}", 1)[-1] == "t"
-                    ]
+                    parts = [t.text or "" for t in si.iter() if t.tag.rsplit("}", 1)[-1] == "t"]
                     shared_strings.append("".join(parts))
 
-        sheet_names = sorted(
-            n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")
-        )
+        sheet_names = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
         if not sheet_names:
             raise ValueError("XLSX workbook contains no worksheet XML")
 
@@ -182,9 +192,9 @@ def read_xlsx_sheets(path: Path) -> list[list[list[str]]]:
     return sheets_rows
 
 
-def read_xlsx_rows(path: Path) -> list[list[str]]:
-    """Read first non-empty worksheet of an .xlsx workbook."""
-    sheets = read_xlsx_sheets(path)
+def read_xlsx_rows(source: Path | bytes) -> list[list[str]]:
+    """Read first non-empty worksheet of an .xlsx workbook (a path or its bytes)."""
+    sheets = read_xlsx_sheets(source)
     return sheets[0] if sheets else []
 
 
@@ -233,15 +243,10 @@ def _claim_col(
 
 
 def _xml_escape(s: str) -> str:
-    return (
-        s.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-def _locate_ks2_header(rows: list[list[str]]) -> tuple[int, dict[str, int | None]] | None:
+def locate_ks2_header(rows: list[list[str]]) -> tuple[int, dict[str, int | None]] | None:
     """Find KS-2 header row using priority-ordered non-colliding Russian/English aliases."""
     for i, row in enumerate(rows[:30]):
         used: set[int] = set()
@@ -262,7 +267,16 @@ def _locate_ks2_header(rows: list[list[str]]) -> tuple[int, dict[str, int | None
         c_price = _claim_col(
             row,
             used,
-            exact=("цена", "цена за ед", "цена за ед.", "стоимость ед", "стоимость ед.", "расценка за ед", "unitprice", "price"),
+            exact=(
+                "цена",
+                "цена за ед",
+                "цена за ед.",
+                "стоимость ед",
+                "стоимость ед.",
+                "расценка за ед",
+                "unitprice",
+                "price",
+            ),
             contains=("цена за ед", "стоимость ед", "расценка за ед"),
         )
         c_total = _claim_col(
@@ -331,16 +345,14 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
     for rows in sheet_candidates:
         if len(rows) < 2:
             continue
-        found = _locate_ks2_header(rows)
+        found = locate_ks2_header(rows)
         if found is not None:
             chosen_rows = rows
             header_idx, col_map = found
             break
 
     if chosen_rows is None or header_idx is None:
-        raise ValueError(
-            f"Could not locate KS-2 header row (Код/Шифр, Кол-во, Цена) in {path.name}"
-        )
+        raise ValueError(f"Could not locate KS-2 header row (Код/Шифр, Кол-во, Цена) in {path.name}")
 
     if col_map.get("total") is None:
         raise ValueError(
@@ -405,9 +417,7 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
         raise ValueError(f"Tabular KS-2 file {path.name} contained zero valid work lines")
 
     if (any(storno_flags) and not all(storno_flags)) or (any(qty_signs) and not all(qty_signs)):
-        raise ValueError(
-            f"KS-2 file {path.name} mixes STORNO/negative and regular lines in a single act"
-        )
+        raise ValueError(f"KS-2 file {path.name} mixes STORNO/negative and regular lines in a single act")
 
     act_type_attr = ' actType="STORNO"' if all(storno_flags) else ""
     ref_act_attr = f' refActId="{_xml_escape(ref_act_val)}"' if (all(storno_flags) and ref_act_val) else ""

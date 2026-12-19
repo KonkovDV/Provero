@@ -1,0 +1,224 @@
+"""Seeded mutation fuzzing of every parser a contractor's file reaches.
+
+Contractor files arrive broken or hostile. Each target gets mutated copies of the example files
+(flipped, deleted, duplicated and inserted bytes, truncation) and may answer only with
+ValueError, the one exception the CLI turns into a message for the customer instead of a
+traceback; the Notary may not raise at all. The seed is fixed, so a failure replays exactly:
+1 000 mutated inputs in all, 250 per test.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import random
+import subprocess  # nosec B404 - runs the CLI under test with fixed arguments
+import sys
+import zipfile
+from collections.abc import Callable, Iterator
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+from xml.sax.saxutils import escape
+
+from provero.anonymizer import ConstructionAnonymizer
+from provero.camel_guard import AutonomyLevel
+from provero.cli import main as cli_main
+from provero.gge_parser import audit_construction_package, parse_estimate_full, parse_ks2_act_full
+from provero.kernel import ProveroKernel
+from provero.notary import verify_1c_protocol_independently
+from provero.onec_bridge import to_1c_protocol
+from provero.tabular_io import load_tabular_ks6a, read_xlsx_rows, tabular_ks2_to_xml
+from provero.wdl import VerificationLevel, WDLContract
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+SEED = 20261219
+ROUNDS = 250
+
+
+def mutations(data: bytes, rng: random.Random, rounds: int = ROUNDS) -> Iterator[bytes]:
+    for _ in range(rounds):
+        out = bytearray(data)
+        for _ in range(rng.randint(1, 4)):
+            if not out:
+                break
+            kind, i = rng.randrange(5), rng.randrange(len(out))
+            if kind == 0:
+                out[i] = rng.randrange(256)
+            elif kind == 1:
+                del out[i : i + rng.randint(1, 64)]
+            elif kind == 2:
+                out[i:i] = out[i : min(len(out), i + rng.randint(1, 64))]
+            elif kind == 3:
+                out[i:i] = bytes(rng.randrange(256) for _ in range(rng.randint(1, 16)))
+            else:
+                del out[i:]
+        yield bytes(out)
+
+
+def answers_with_valueerror(call: Callable[..., object], *args: Any) -> None:
+    try:
+        call(*args)
+    except ValueError:
+        pass  # the documented answer to damaged input
+
+
+def workbook(rows: list[list[str]]) -> bytes:
+    """A minimal .xlsx as Excel writes it: text in shared strings, numbers in <v>."""
+    strings: list[str] = []
+
+    def cell(ref: str, value: str) -> str:
+        try:
+            Decimal(value)
+            return f'<c r="{ref}"><v>{escape(value)}</v></c>'
+        except InvalidOperation:
+            strings.append(escape(value))
+            return f'<c r="{ref}" t="s"><v>{len(strings) - 1}</v></c>'
+
+    def column(index: int) -> str:
+        name = ""
+        index += 1
+        while index:
+            index, rest = divmod(index - 1, 26)
+            name = chr(65 + rest) + name
+        return name
+
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    body = "".join(
+        f'<row r="{r}">' + "".join(cell(f"{column(c)}{r}", v) for c, v in enumerate(row)) + "</row>"
+        for r, row in enumerate(rows, start=1)
+    )
+    shared = "".join(f"<si><t>{s}</t></si>" for s in strings)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "xl/workbook.xml",
+            f'<workbook xmlns="{main}"><sheets><sheet name="KS2" sheetId="1"/></sheets></workbook>',
+        )
+        archive.writestr(
+            "xl/sharedStrings.xml",
+            f'<?xml version="1.0" encoding="UTF-8"?><sst xmlns="{main}">{shared}</sst>',
+        )
+        archive.writestr(
+            "xl/worksheets/sheet1.xml",
+            f'<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="{main}"><sheetData>{body}</sheetData></worksheet>',
+        )
+    return buffer.getvalue()
+
+
+def _example_rows() -> list[list[str]]:
+    text = (EXAMPLES / "ks2_from_1c.csv").read_text(encoding="utf-8")
+    return [
+        [c.replace(" ", "").replace(",", ".") if c[:1].isdigit() else c for c in row]
+        for row in csv.reader(io.StringIO(text), delimiter=";")
+    ]
+
+
+def test_estimate_and_act_xml_answer_damage_with_valueerror() -> None:
+    rng = random.Random(SEED)
+    gge = (EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_bytes()
+    ks2 = (EXAMPLES / "ks2_07_overpayment.xml").read_bytes()
+    for blob in mutations(gge, rng, ROUNDS // 2):
+        text = blob.decode("utf-8", errors="replace")
+        answers_with_valueerror(parse_estimate_full, text)
+        answers_with_valueerror(audit_construction_package, text, [ks2.decode("utf-8")])
+    for blob in mutations(ks2, rng, ROUNDS // 2):
+        text = blob.decode("utf-8", errors="replace")
+        answers_with_valueerror(parse_ks2_act_full, text)
+        answers_with_valueerror(audit_construction_package, gge.decode("utf-8"), [text])
+        answers_with_valueerror(
+            ConstructionAnonymizer(shift_days=7, price_scale=Decimal("1.3")).anonymize_xml_str, text
+        )
+
+
+def test_csv_and_ks6a_files_answer_damage_with_valueerror(tmp_path: Path) -> None:
+    rng = random.Random(SEED + 1)
+    target = tmp_path / "act.csv"
+    for blob in mutations((EXAMPLES / "ks2_from_1c.csv").read_bytes(), rng):
+        target.write_bytes(blob)
+        answers_with_valueerror(tabular_ks2_to_xml, target)
+        answers_with_valueerror(load_tabular_ks6a, target)
+        answers_with_valueerror(ConstructionAnonymizer(salt="fuzz").anonymize_csv_bytes, blob)
+
+
+def test_damaged_xlsx_workbooks_answer_with_valueerror(tmp_path: Path) -> None:
+    rows = _example_rows()
+    target = tmp_path / "act.xlsx"
+    target.write_bytes(workbook(rows))
+    assert "<" in tabular_ks2_to_xml(target)  # the intact workbook is read through to the act XML
+    rng = random.Random(SEED + 2)
+    for blob in mutations(workbook(rows), rng, ROUNDS // 2):  # the archive itself
+        target.write_bytes(blob)
+        answers_with_valueerror(read_xlsx_rows, target)
+        answers_with_valueerror(tabular_ks2_to_xml, target)
+    sheet = "\n".join(";".join(r) for r in rows).encode("utf-8")
+    for blob in mutations(sheet, rng, ROUNDS // 2):  # the cells: odd text, numbers and row lengths
+        damaged = [line.split(";") for line in blob.decode("utf-8", errors="replace").splitlines()]
+        target.write_bytes(workbook(damaged or [[""]]))
+        answers_with_valueerror(tabular_ks2_to_xml, target)
+
+
+def _signed_protocol() -> bytes:
+    contract = WDLContract(
+        contract_id="urn:provero:construction:ks2-audit:v1",
+        intent="Deterministic KS-2 verification against Minstroy .gge",
+        executor_id="contractor_submission_intake",
+        verifier_id="provero_deterministic_verifier_v1",
+        min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
+        autonomy_level="A3",
+        hard_ruin_limit_rub=Decimal("5000000"),
+    )
+    report = ProveroKernel(autonomy_level=AutonomyLevel.A3_BOUNDED_FINANCE).run_construction_audit(
+        contract,
+        gge_xml=(EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        ks2_acts_xml=[(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
+    )
+    protocol = to_1c_protocol(report, signing_key=b"fuzz-key", require_hmac=True)
+    return json.dumps(protocol, ensure_ascii=False).encode("utf-8")
+
+
+def test_notary_reports_damaged_protocols_without_raising() -> None:
+    rng = random.Random(SEED + 3)
+    protocol = _signed_protocol()
+    assert verify_1c_protocol_independently(protocol, signing_key=b"fuzz-key", require_hmac=True).ok
+    for blob in mutations(protocol, rng):
+        result = verify_1c_protocol_independently(blob, signing_key=b"fuzz-key", require_hmac=True)
+        assert blob == protocol or not result.ok, "a damaged protocol must not verify"
+
+
+def test_cli_answers_a_damaged_workbook_with_a_message(tmp_path: Path, capsys: Any) -> None:
+    broken = tmp_path / "act.xlsx"
+    broken.write_bytes(b"PK\x03\x04 not really a workbook")
+    code = cli_main(
+        ["audit", "--gge", str(EXAMPLES / "moscow_minstroy_rim_301.gge.xml"), "--ks2", str(broken)]
+    )
+    answer = json.loads(capsys.readouterr().out)
+    assert code == 1  # an input error, not a verdict and not a traceback
+    assert answer["code"] == "CLI_INPUT_ERROR"
+    assert "act.xlsx" in answer["error"]
+
+
+def test_cli_writes_utf8_whatever_the_console_code_page(tmp_path: Path) -> None:
+    """A redirected stdout on a Russian Windows is cp1251, which has no "₽" and garbles Cyrillic for 1C."""
+    estimate = tmp_path / "estimate.xml"
+    estimate.write_text(
+        '<GgeEstimate objectId="OBJ-1"><Item code="C1" unit="т" qty="10" unitPrice="100.00"/></GgeEstimate>',
+        encoding="utf-8",
+    )
+    act = tmp_path / "act.xml"
+    act.write_text(
+        '<KS2Act actId="A-1"><Line lineNo="1" code="C1" unit="т" qty="2" unitPrice="150.00" total="300.00"/></KS2Act>',
+        encoding="utf-8",
+    )
+    env = {**os.environ, "PYTHONIOENCODING": "cp1251"}
+    env.pop("PROVERO_SIGNING_KEY", None)
+    argv = ["audit", "--gge", str(estimate), "--ks2", str(act), "--format", "1c-json"]
+    run = subprocess.run(  # noqa: S603 - the interpreter running the tests and fixed arguments
+        [sys.executable, "-m", "provero.cli", *argv], capture_output=True, env=env, check=False
+    )
+    assert run.returncode == 2, run.stderr.decode("utf-8", "replace")
+    protocol = json.loads(run.stdout.decode("utf-8"))
+    assert protocol["СтрокиРасхождений"][0]["ТипНарушения"] == "PRICE_OVERCHARGE"
+    assert "₽" in protocol["СтрокиРасхождений"][0]["Обоснование"]

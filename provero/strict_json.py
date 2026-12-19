@@ -66,9 +66,7 @@ def _validate_structure_iterative(root: Any, max_depth: int = MAX_JSON_DEPTH) ->
             continue
         elif isinstance(node, int):
             if abs(node) > MAX_SAFE_INTEGER:
-                raise StrictJsonError(
-                    f"Integer {node} outside RFC 7493 safe range +/-{MAX_SAFE_INTEGER}"
-                )
+                raise StrictJsonError(f"Integer {node} outside RFC 7493 safe range +/-{MAX_SAFE_INTEGER}")
         elif isinstance(node, float):
             if not math.isfinite(node):
                 raise StrictJsonError(f"Non-finite float rejected (RFC 7493): {node!r}")
@@ -173,6 +171,7 @@ def _jcs_number(value: int | float) -> str:
 
 def canonical_jcs(obj: Any, *, max_depth: int = MAX_JSON_DEPTH) -> str:
     """Serialize a JSON-compatible object into deterministic RFC 8785 (JCS) string."""
+
     def _emit(node: Any, depth: int) -> str:
         if depth > max_depth:
             raise StrictJsonError(f"Object nesting depth exceeds {max_depth}")
@@ -191,10 +190,7 @@ def canonical_jcs(obj: Any, *, max_depth: int = MAX_JSON_DEPTH) -> str:
                     raise StrictJsonError(f"JCS object key must be str, got {type(k).__name__}")
                 items.append((_utf16_sort_key(k), k, v))
             items.sort(key=lambda t: t[0])
-            parts = [
-                f"{_jcs_escape_string(k)}:{_emit(v, depth + 1)}"
-                for _, k, v in items
-            ]
+            parts = [f"{_jcs_escape_string(k)}:{_emit(v, depth + 1)}" for _, k, v in items]
             return "{" + ",".join(parts) + "}"
         if isinstance(node, Sequence) and not isinstance(node, (bytes, bytearray)):
             return "[" + ",".join(_emit(item, depth + 1) for item in node) + "]"

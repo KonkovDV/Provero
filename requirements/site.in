@@ -1,0 +1,3 @@
+# Проверка сайта в браузере (scripts/check_site.py) и экспорт PDF из site/pitch.html.
+# Версия совпадает с браузером Chromium, который ставит `python -m playwright install chromium`.
+playwright==1.63.0

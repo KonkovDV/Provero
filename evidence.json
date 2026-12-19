@@ -1,7 +1,7 @@
 {
   "schema": "provero.evidence.v1",
   "project": "provero-mvk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "runtime_dependencies": [],
   "runtime_dependency_count": 0,
   "kernel_modules": [
@@ -12,6 +12,7 @@
     "gge_parser.py",
     "kernel.py",
     "mandat_engine.py",
+    "messages_ru.py",
     "notary.py",
     "onec_bridge.py",
     "report_generator.py",
@@ -20,7 +21,8 @@
     "unit_normalizer.py",
     "wdl.py"
   ],
-  "pytest_test_functions": 62,
+  "package_module_count": 16,
+  "pytest_tests": 112,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,
@@ -28,6 +30,7 @@
     "real_format_adversarial_cases": 80,
     "construction_false_acceptance_rate": 0.0,
     "construction_false_rejections": 0,
+    "construction_latency_p95_ms": 0.198,
     "red_team_total": 200,
     "red_team_blocked": 200,
     "zero_regex_structural_evasions_blocked": 50,

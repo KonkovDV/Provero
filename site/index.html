@@ -1,485 +1,210 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none';">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Проверо.Строй (Provero) — Сметный файрвол перед оплатой КС-2 в 1С</title>
-  <meta name="description" content="Проверо.Строй — отечественный on-premise сметный файрвол перед оплатой актов КС-2 в 1С (.gge Минстроя, Гранд-Смета, Excel, CSV, 425-ФЗ НДС 22%). 0 облаков, 0 сторонних зависимостей, 62 автотеста в CI.">
-  <meta name="author" content="Dmitry Konkov">
-  <meta name="color-scheme" content="light dark">
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Проверо.Строй (Provero)">
-  <meta property="og:title" content="Проверо.Строй — Сметный файрвол перед оплатой КС-2 в 1С">
-  <meta property="og:description" content="За 48 часов в закрытом Docker-контейнере проверяем КС-2 против .gge, «Гранд-Сметы», Excel и КС-6а с учётом НДС 22% (425-ФЗ) без доступа к боевой 1С.">
-  <meta property="og:url" content="https://konkovdv.github.io/Provero/">
-  <meta name="twitter:card" content="summary">
-  <link rel="canonical" href="https://konkovdv.github.io/Provero/">
-  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-  <link rel="stylesheet" href="assets/styles.css">
-  <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Provero.Stroy","codeRepository":"https://github.com/KonkovDV/Provero","programmingLanguage":["Python"],"url":"https://konkovdv.github.io/Provero/","version":"0.1.0","inLanguage":["ru","en"],"author":{"@type":"Person","name":"Dmitry Konkov"},"description":"Deterministic on-premise construction estimate firewall verifying KS-2 certificates against .gge, Grand-Smeta, Excel/CSV, KS-6a and 20%/22% VAT before 1C payment."}
-  </script>
-</head>
-<body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <a href="index.html" class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <path d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z" stroke="#10B981" stroke-width="2" stroke-linejoin="round"/>
-            <path d="M8.5 12.2L11 14.7L15.8 9.8" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </span>
-        <span>Проверо <span class="brand-sub">PROVERO</span></span>
-      </a>
-
-      <nav class="nav-links" aria-label="Разделы">
-        <a href="#problem">Рынок и ЦБ РФ</a>
-        <a href="#product">Как работает</a>
-        <a href="#roi">Калькулятор ROI</a>
-        <a href="#reliability">CI-бенчмарк</a>
-        <a href="#docs">Материалы</a>
-      </nav>
-
-      <div class="nav-actions">
-        <button id="theme-toggle" type="button" class="btn btn-outline" aria-label="Переключить светлую или тёмную тему" style="padding:8px 12px;">Тема</button>
-        <a href="pitch.html" class="btn btn-outline">Презентация (12 слайдов)</a>
-        <a href="demo.html" class="btn btn-primary">Интерактивное демо</a>
-      </div>
-    </div>
-  </header>
-
-  <main>
-    <!-- HERO -->
-    <section class="hero">
-      <div class="container">
-        <div class="hero-grid">
-          <div>
-            <span class="eyebrow"><span class="dot"></span> Проверо.Строй · Детерминированный сметный файрвол перед оплатой в 1С</span>
-            <h1>Сметный файрвол перед оплатой в 1С: сверка КС-2 с .gge, Гранд-Сметой и Excel</h1>
-            <p class="hero-lead">
-              <span class="hero-slogan">Находим и доказываем необоснованные выплаты по строительным актам КС-2 до того, как деньги уйдут из 1С.</span>
-              За 48 часов прогона архива (без подключения к 1С) проверяем многораздельные сметы Минстроя <span class="mono">.gge</span> (РИМ/БИМ), «Гранд-Смету», Excel <span class="mono">.xlsx</span> и <span class="mono">CSV</span> с конвертацией единиц (<span class="mono">100 м3 ↔ м³</span>), индексами, НДС и сторно. Работает в изолированном <span class="mono">--read-only</span> Docker-контейнере.
-            </p>
-            <div class="hero-cta">
-              <a href="demo.html" class="btn btn-primary btn-lg">Открыть интерактивное демо (4 режима)</a>
-              <a href="pitch.html" class="btn btn-navy btn-lg">12-слайдовый питч-дек / Экспорт PDF</a>
-              <a href="https://github.com/KonkovDV/Provero" class="btn btn-outline btn-lg" target="_blank" rel="noopener">GitHub репозиторий</a>
-            </div>
-            <div class="hero-meta">
-              <span class="pill pill-green">On-Premise Docker · 0 байт во внешние облака</span>
-              <span class="pill">Тест-стенд в CI: 62 pytest + 1 050 синтетических кейсов</span>
-              <span class="pill">100% Clean-Room IP (Python MVK + MIT-задел)</span>
-            </div>
-          </div>
-
-          <aside class="hero-card" aria-label="Результат типового прогона на 10 документах">
-            <div class="hero-card-title">Демо-кейс · Проверо.Строй MVP (10 документов)</div>
-            <div class="case-preview-row">
-              <span>6 типовых актов КС-2 vs XML .gge</span>
-              <strong style="color:#34d399;">VERIFIED · 1.2 сек</strong>
-            </div>
-            <div class="case-preview-row">
-              <span>Вызовы LLM на структурированной смете</span>
-              <strong style="color:#34d399;">0 (точный код)</strong>
-            </div>
-            <div class="case-alert">
-              <div class="case-alert-num">1 850 000 ₽ заблокировано</div>
-              <div class="case-alert-sub">Акт КС-2 № 7: 1 365 000 ₽ подтверждённого двойного актирования бетона В25 + 485 000 ₽ оценочного риска подмены арматуры А500С → А400</div>
-            </div>
-            <div class="case-shield">
-              <strong>Защита от скрытых подмен в PDF:</strong> скрытая инструкция на замену расчётного счёта в допсоглашении остановлена — у ИИ физически нет прав менять реквизиты или одобрять платёж.
-            </div>
-          </aside>
-        </div>
-
-        <div class="kpi-band">
-          <div class="kpi-card">
-            <div class="kpi-value green">0 LLM</div>
-            <div class="kpi-label">Детерминированный движок .gge / Excel / CSV и НДС 20%/22% (425-ФЗ)</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-value">48 часов</div>
-            <div class="kpi-label">Офлайн Shadow Audit архива без доступа к 1С (от 200 тыс. ₽)</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-value green">3.0–7.8 млн ₽</div>
-            <div class="kpi-label">Два тарифа подписки Проверо.Строй (маржа ПО 75–80%)</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-value">10–20 млрд ₽</div>
-            <div class="kpi-label">Целевой SAM РФ (~2 500 застройщиков, техзаказчиков и банков 214-ФЗ)</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- PROBLEM & MOSCOW -->
-    <section id="problem" class="section">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker">Макротриггер конца 2026 года и эффекты для Москвы</div>
-          <h2>Почему контроль КС-2 и смет ПСД стал приоритетом № 1 для застройщиков, Москвы и банков 214-ФЗ</h2>
-          <p>Данные Банка России (9М 2026) и Стройкомплекса Москвы фиксируют историческое давление на себестоимость и залоговое обеспечение строек.</p>
-        </div>
-
-        <div class="grid-4">
-          <div class="card">
-            <div class="metric-big red">3–12%</div>
-            <h3>Утечка бюджета объекта</h3>
-            <p>Двойное актирование объёмов в КС-2, подмена материалов и расхождения с допсоглашениями при ручной проверке до 6 000 ₽ за пакет.</p>
-          </div>
-          <div class="card">
-            <div class="metric-big">11.6 трлн ₽</div>
-            <h3>Портфель 214-ФЗ (ЦБ РФ)</h3>
-            <p>Новые выдачи за 9М 2026 — 4.7 трлн ₽, а покрытие долга эскроу упало до <strong>65% (−4.4 п.п.)</strong>: каждый лишний рубль бьёт по залогу банка.</p>
-          </div>
-          <div class="card">
-            <div class="metric-big green">1.43 трлн ₽</div>
-            <h3>Реновация Москвы и НДС 22%</h3>
-            <p>Бюджет реновации на 2026–2028 гг. плюс повышение НДС с 20% до <strong>22% с 01.01.2026 (425-ФЗ)</strong> — волна ошибок в переходных КС-2.</p>
-          </div>
-          <div class="card">
-            <div class="metric-big">10–20 млрд ₽</div>
-            <h3>Целевой SAM РФ</h3>
-            <p>На базе стройки РФ <strong>18.82 трлн ₽</strong> (Росстат, 2025). Мировые аналоги (Trimble/Document Crunch, Trunk Tools $40M) недоступны в РФ.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- HOW IT WORKS -->
-    <section id="product" class="section section-alt">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker">Честная граница: работающий MVP v0.1 vs этап пилотов v0.2</div>
-          <h2>Точная математика проверяет сметы и КС-2 уже сегодня — локальный OCR для сканов добавляется в v0.2</h2>
-          <p>Контейнер разворачивается полностью в закрытом контуре заказчика (<span class="mono">--read-only --network none</span> Docker, 0 сторонних runtime-пакетов) поверх 1С, «Гранд-Сметы» и любых СОД.</p>
-        </div>
-
-        <div class="grid-3">
-          <div class="card">
-            <div class="step-num green">1</div>
-            <h3>Работает в v0.1 · Сметный движок</h3>
-            <p>XML-сметы Минстроя (<span class="mono">.gge</span> 783/пр — обязательный XML ВОР для госэкспертизы с 11.01.2025), «Гранд-Смета», Excel <span class="mono">.xlsx</span> и <span class="mono">CSV</span> из 1С проверяются на <span class="mono">Decimal</span> (единицы, индексы, сторно, <strong>НДС 20%/22%</strong>) без вызова LLM.</p>
-          </div>
-          <div class="card">
-            <div class="step-num">2</div>
-            <h3>Работает в v0.1 · Отчёт CFO и 1С</h3>
-            <p>Ядро разделяет подтверждённую переплату и оценочный риск подмены материала, формирует отчёт CFO (Markdown/HTML), подписанный протокол для 1С (<span class="mono">HMAC-SHA256</span>) и журнал <span class="mono">RFC 6962 SHA-256</span>.</p>
-          </div>
-          <div class="card">
-            <div class="step-num">3</div>
-            <h3>Этап v0.2 · Локальный OCR и .cfe</h3>
-            <p>На пилотах H1 2027 добавляются локальный OCR/VLM-контур для неструктурированных PDF-сканов (с изоляцией ИИ от платежей), штатное расширение <span class="mono">1С (.cfe)</span> и WORM (<span class="mono">S3 Object Lock</span>).</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- INTERACTIVE ROI CALCULATOR -->
-    <section id="roi" class="section">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker">Проверяемая юнит-экономика и мост Land-and-Expand</div>
-          <h2>Интерактивный расчёт окупаемости «Проверо» для заказчика и банка 214-ФЗ</h2>
-          <p>Измените объём пакетов КС-2 и бюджет стройки — пересчёт трудозатрат, сохранённого кэша, выручки «Проверо» и срока окупаемости выполняется мгновенно.</p>
-        </div>
-
-        <div class="calc-box">
-          <div>
-            <div class="slider-group">
-              <div class="slider-label">
-                <span>Сложных пакетов КС-2 / контрактов в месяц</span>
-                <span id="val-packets">300 пакетов</span>
-              </div>
-              <input id="in-packets" type="range" min="50" max="1000" step="50" value="300">
-            </div>
-
-            <div class="slider-group">
-              <div class="slider-label">
-                <span>Годовой бюджет контролируемых строек</span>
-                <span id="val-budget">2.0 млрд ₽</span>
-              </div>
-              <input id="in-budget" type="range" min="0.5" max="15" step="0.5" value="2.0">
-            </div>
-
-            <label class="toggle-row">
-              <input id="in-bank" type="checkbox">
-              <span>Добавить опцию Фазы 2 (2028+) «Проверо.Мандат» в банке 214-ФЗ поверх операторов МЧД</span>
-            </label>
-
-            <p style="margin-top:14px; font-size:0.84rem; color:var(--muted);">
-              База расчёта: ручная проверка пакета 6 000 ₽ vs 3 470 ₽ с «Проверо» (−42%); консервативный порог предотвращённых переплат — 1.5% бюджета объекта (отраслевой диапазон 3–12%).
-            </p>
-          </div>
-
-          <div class="calc-results">
-            <div class="calc-tile">
-              <div class="calc-tile-val" id="out-labor">9.1 млн ₽</div>
-              <div class="calc-tile-lbl">Прямая экономия ФОТ контроля / год</div>
-            </div>
-            <div class="calc-tile highlight">
-              <div class="calc-tile-val" id="out-leak">30.0 млн ₽</div>
-              <div class="calc-tile-lbl">Сохранённый бюджет от переплат / год</div>
-            </div>
-            <div class="calc-tile">
-              <div class="calc-tile-val" id="out-arr">7.8 млн ₽</div>
-              <div class="calc-tile-lbl">Выручка «Проверо» (ARR, маржа 77–82%)</div>
-            </div>
-            <div class="calc-tile highlight">
-              <div class="calc-tile-val" id="out-roi">5.0× · &lt;1 мес</div>
-              <div class="calc-tile-lbl">Совокупный ROI клиента и срок окупаемости</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- MATURITY & RELIABILITY LAB -->
-    <section id="reliability" class="section">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker">Воспроизводимый внутренний тест-стенд · Provero Reliability Lab (CI)</div>
-          <h2>Чёткая граница между проверенным на тест-стенде и задачами живых пилотов</h2>
-          <p>В репозитории опубликован исполняемый Python MVP (<span class="mono">provero/</span>: Минстрой <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV, НДС 20%/22%, подписанный протокол для <span class="mono">1С:ERP/УСО</span>, офлайн-анонимайзер <span class="mono">anonymize</span>, AST-изолированный «Нотариус» <span class="mono">verify-protocol</span> и отчёты CFO), pinned read-only <span class="mono">Dockerfile</span>, 62 автотеста <span class="mono">pytest</span>, статический контроль (<span class="mono">ruff/mypy/bandit/gitleaks/CodeQL</span>) и внутренний синтетический тест-стенд <span class="mono">Reliability Lab</span> (1 050 кейсов в CI). Полевая обкатка на реальных архивах заказчиков — ключевая цель пилотов H1 2027.</p>
-        </div>
-
-        <div class="grid-4" style="margin-bottom:24px;">
-          <div class="card">
-            <div class="metric-big green">0 / 800</div>
-            <h3>Пропусков на тест-стенде</h3>
-            <p>0 пропущенных дефектов на 600 синтетических строительных пакетах (.gge/КС-2/КС-6а) и 200 кейсах полномочий в CI.</p>
-          </div>
-          <div class="card">
-            <div class="metric-big">0.20 мс</div>
-            <h3>Латентность ядра p95</h3>
-            <p>Измеренная скорость детерминированного парсера на точной арифметике Decimal (0.198 мс, 0 вызовов LLM).</p>
-          </div>
-          <div class="card">
-            <div class="metric-big green">200 / 200</div>
-            <h3>Защита от атак на тест-стенде</h3>
-            <p>100% блокировка синтетических скрытых инструкций в PDF и превышений лимитов прав ИИ в CI.</p>
-          </div>
-          <div class="card">
-            <div class="metric-big">100%</div>
-            <h3>Контроль целостности архива</h3>
-            <p>50/50 обнаружений подмены 1 байта в истории проверок (неизменяемый журнал SHA-256 / RFC 6962).</p>
-          </div>
-        </div>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Этап зрелости</th>
-                <th>Состав возможностей</th>
-                <th>Подтверждение</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr class="row-highlight">
-                <td><strong>1. Реализовано и проверяется в CI</strong></td>
-                <td>Python MVP (<span class="mono">provero/</span>), Минстрой <span class="mono">.gge</span> (РИМ/БИМ), Гранд-Смета, Excel/CSV, НДС 20%/22%, подписанный JSON-протокол 1С (<span class="mono">onec_bridge.py</span>), отчёты CFO (<span class="mono">report_generator.py</span>), <span class="mono">Strict I-JSON RFC 7493 / JCS RFC 8785</span>, AST-изолированный «Нотариус» (<span class="mono">verify-protocol</span>), офлайн-анонимайзер (<span class="mono">anonymize</span>), <span class="mono">CaMeL</span>, <span class="mono">RFC 6962/9162 Merkle Ledger</span>, JSON Schema, CycloneDX SBOM, pinned read-only <span class="mono">Dockerfile</span>, 62 теста <span class="mono">pytest</span>, <span class="mono">ruff/mypy/bandit/gitleaks/CodeQL</span> и 1 050 кейсов тест-стенда</td>
-                <td><a href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener" class="mono" style="color:var(--emerald-dark); font-weight:700;">BENCHMARK_REPORT.md →</a></td>
-              </tr>
-              <tr>
-                <td><strong>2. Калибровка на пилотах (H1 2027)</strong></td>
-                <td>Полевая точность локальной LLM на реальных сканах договоров/уставов заказчиков (30% потока), подтверждение конверсии расхождений в удержания</td>
-                <td>48ч Shadow Audits + отраслевые пилоты</td>
-              </tr>
-              <tr>
-                <td><strong>3. Масштабирование (2028–2031)</strong></td>
-                <td><span class="mono">Provero Guard</span> (MCP/A2A шлюз), распределённый кластер Temporal + PostgreSQL + Cedar, экспорт в MENA, киберфизика</td>
-                <td>Архитектура <span class="mono">docs/01–18</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- TRL 4 FOUNDATION -->
-    <section id="trl4" class="section section-alt">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker">Подтверждённый инженерный задел TRL 4 (100% Clean-Room IP)</div>
-          <h2>Открытые MIT-модули основателя Дмитрия Конькова (<span class="mono">github.com/KonkovDV</span>)</h2>
-          <p>Открытый код на GitHub с культурой CI, автотестов и статического анализа безопасности — коммерческое ядро «Проверо.Строй» строится на чистом Clean-Room коде без копилефт-зависимостей.</p>
-        </div>
-
-        <div class="grid-4">
-          <a class="card doc-link-card" href="https://github.com/KonkovDV/AeroBIM" target="_blank" rel="noopener">
-            <div>
-              <span class="pill pill-green" style="margin-bottom:10px;">MIT · Стройка</span>
-              <h3>AeroBIM</h3>
-              <p>Кросс-форматный строительный верификатор (ISO-19650, IFC/IDS) с React-интерфейсом доказательных расхождений.</p>
-            </div>
-            <span class="mono" style="color:var(--emerald-dark); font-weight:600;">github.com/KonkovDV/AeroBIM →</span>
-          </a>
-
-          <a class="card doc-link-card" href="https://github.com/KonkovDV/Vesta" target="_blank" rel="noopener">
-            <div>
-              <span class="pill pill-green" style="margin-bottom:10px;">MIT · Ядро v4.8.4</span>
-              <h3>Vesta</h3>
-              <p>Event-sourced серверное ядро (PostgreSQL + Transactional Outbox) и жёсткий шлюз одобрения вызовов агентов.</p>
-            </div>
-            <span class="mono" style="color:var(--emerald-dark); font-weight:600;">github.com/KonkovDV/Vesta →</span>
-          </a>
-
-          <a class="card doc-link-card" href="https://github.com/KonkovDV/Mandat" target="_blank" rel="noopener">
-            <div>
-              <span class="pill pill-green" style="margin-bottom:10px;">MIT · 39 правил</span>
-              <h3>Mandat</h3>
-              <p>Рабочий движок банковских полномочий (МЧД + ЕГРЮЛ + уставы), OpenAPI 3.1, CodeQL, видео-демо 2.5 мин.</p>
-            </div>
-            <span class="mono" style="color:var(--emerald-dark); font-weight:600;">github.com/KonkovDV/Mandat →</span>
-          </a>
-
-          <a class="card doc-link-card" href="https://github.com/KonkovDV/fsp-talent" target="_blank" rel="noopener">
-            <div>
-              <span class="pill pill-green" style="margin-bottom:10px;">MIT · 152-ФЗ</span>
-              <h3>fsp-talent</h3>
-              <p>Отработанный паттерн 1-кликового «Режима жюри» без регистрации и криптографических верифицируемых свидетельств.</p>
-            </div>
-            <span class="mono" style="color:var(--emerald-dark); font-weight:600;">github.com/KonkovDV/fsp-talent →</span>
-          </a>
-        </div>
-      </div>
-    </section>
-
-    <!-- DOCS & DATA ROOM -->
-    <section id="docs" class="section">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker">Документация, CI-отчёты и VC Data Room</div>
-          <h2>Прямая навигация для экспертов, корпоративных заказчиков и инвесторов</h2>
-          <p>Независимый комплект материалов «Проверо»: от 10-секундного обзора и живого стенда до исполняемого Python-ядра, отчёта <span class="mono">Reliability Lab</span>, <span class="mono">LIMITS.md</span> и 18 документов архитектуры.</p>
-        </div>
-
-        <div class="grid-3">
-          <a class="doc-link-card" href="demo.html">
-            <strong>Интерактивный демо-стенд (4 режима)</strong>
-            <span>Бизнес-сверка КС-2 `.gge` (1.85 млн ₽), тест атаки в PDF, банковский `Mandat` и отчёт 1 050 автотестов CI.</span>
-          </a>
-          <a class="doc-link-card" href="pitch.html">
-            <strong>Питч-дек на 12 слайдов (16:9 + PDF)</strong>
-            <span>Автономная презентация с 1-кликовым переключателем 12-го слайда под инвесторов, корпорации и акселераторы.</span>
-          </a>
-          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md" target="_blank" rel="noopener">
-            <strong>Отчёт Provero Reliability Lab (1 050 кейсов)</strong>
-            <span>Внутренний синтетический тест-стенд в CI: 62 автотеста + 1 050 кейсов (вкл. 50/50 обходов без regex), 0 пропусков и 100% детекция подмены архива.</span>
-          </a>
-          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/CLAIMS_REGISTRY.md" target="_blank" rel="noopener">
-            <strong>Реестр утверждений и evidence.json</strong>
-            <span>Каждое число проекта с командой воспроизведения, официальным источником и CI-проверкой BANNED_CLAIMS.txt.</span>
-          </a>
-          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/examples/sample_shadow_audit_report.md" target="_blank" rel="noopener">
-            <strong>Образец управленческого отчёта CFO</strong>
-            <span>Готовый протокол Shadow Audit: 1 365 000 ₽ подтверждённой переплаты + 485 000 ₽ риска + 1С HMAC-протокол.</span>
-          </a>
-          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/PROVENANCE.md" target="_blank" rel="noopener">
-            <strong>PROVENANCE.md, SBOM и JSON Schema</strong>
-            <span>Происхождение всех 15 модулей ядра (0 runtime-зависимостей), CycloneDX 1.5 SBOM, контракты 1С и gitleaks/CodeQL/Scorecard.</span>
-          </a>
-          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/provero/anonymizer.py" target="_blank" rel="noopener">
-            <strong>Офлайн-анонимайзер и «Нотариус» (CLI)</strong>
-            <span>Локальное обезличивание смет перед Shadow Audit (provero anonymize) и AST-изолированная проверка протокола 1С (verify-protocol).</span>
-          </a>
-          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/startup/02_ai_cohort11_application.md" target="_blank" rel="noopener">
-            <strong>Заявка 11-го потока МИК и LIMITS.md</strong>
-            <span>Анкета проекта, Мотивационное письмо, 12 ответов Murder Board и честные инженерные границы v0.1 vs v0.2.</span>
-          </a>
-          <a class="doc-link-card" href="https://github.com/KonkovDV/Provero/blob/main/README.en.md" target="_blank" rel="noopener">
-            <strong>English Overview (README.en.md)</strong>
-            <span>Краткая международная карточка проекта, быстрый старт, ссылки на evidence.json, анонимайзер и «Нотариус».</span>
-          </a>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="container footer-inner">
+<!--page
+title: Проверо.Строй — проверка акта КС-2 до оплаты в 1С
+description: Сверяет акт КС-2 со сметой (.gge, «Гранд-Смета», Excel, CSV) и накопительной КС-6а до копейки, в закрытом контуре заказчика. Деньги считает код, а не нейросеть; итог — подписанный протокол для 1С.
+scripts: index.js
+jsonld: yes
+-->
+<section class="hero">
+  <div class="container">
+    <div class="hero-grid">
       <div>
-        <strong style="color:#ffffff;">Проверо (Provero)</strong> · Не догадка ИИ, а доказанный рубль<br>
-        <span>© 2026 Дмитрий Владимирович Коньков · Автономный Deep-Tech стартап (100% Clean-Room IP)</span>
+        <p class="eyebrow"><span class="dot" aria-hidden="true"></span> Проверо.Строй · версия {{version}}</p>
+        <h1>Проверка акта КС-2 до&nbsp;оплаты в&nbsp;1С</h1>
+        <p class="hero-lead">Сверяет акт со сметой и с накопительной КС-6а до копейки — до того, как деньги уйдут подрядчику. Работает в закрытом контуре заказчика: деньги считает код, а не нейросеть. Итог — подписанный протокол для 1С с решением, можно ли платить по акту, и отчёт для финансового директора.</p>
+        <div class="hero-cta">
+          <a href="demo.html" class="btn btn-primary btn-lg">Открыть демо</a>
+          <a href="report.html" class="btn btn-outline btn-lg">Образец отчёта</a>
+          <a href="pilot.html" class="btn btn-outline btn-lg">Пилот на ваших актах</a>
+        </div>
       </div>
-      <div class="footer-links">
-        <a href="demo.html">Интерактивное демо</a>
-        <a href="pitch.html">Презентация PDF</a>
-        <a href="https://github.com/KonkovDV/Provero" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/KonkovDV" target="_blank" rel="noopener">Портфолио KonkovDV</a>
+
+      <aside class="hero-card" aria-labelledby="case-title">
+        <h2 class="hero-card-title" id="case-title">Демо-комплект: акт КС-2 № 7</h2>
+        <div class="case-preview-row"><span>Подтверждённая переплата</span><strong>{{demo_confirmed}}</strong></div>
+        <p class="case-note">Бетон: с учётом КС-6а оплачено 1&nbsp;560&nbsp;м³ при лимите сметы 1&nbsp;140&nbsp;м³.</p>
+        <div class="case-preview-row"><span>Оценочный риск</span><strong>{{demo_risk}}</strong></div>
+        <p class="case-note">Арматура: в смете A500C, в акте A400. Нужна проверка на объекте.</p>
+        <div class="case-alert">
+          <div class="case-alert-num">Оплату остановить</div>
+          <div class="case-alert-sub">Так решил протокол для 1С, посчитанный кодом этой версии при сборке сайта. Данные модельные.</div>
+        </div>
+        <p class="case-link"><a href="report.html">Отчёт по этому акту</a> · <a href="protocol-demo.json">протокол для 1С (JSON)</a></p>
+      </aside>
+    </div>
+
+    <ul class="kpi-band" aria-label="Проверяемые числа этой версии">
+      <li class="kpi-card"><span class="kpi-value">{{tests}}</span> <span class="kpi-label">{{tests_word}} в CI на каждом коммите</span></li>
+      <li class="kpi-card"><span class="kpi-value">{{lab_cases}}</span> <span class="kpi-label">кейсов на синтетическом тест-стенде</span></li>
+      <li class="kpi-card"><span class="kpi-value">{{lab_p95}}&nbsp;мс</span> <span class="kpi-label">p95 проверки акта на тест-стенде</span></li>
+      <li class="kpi-card"><span class="kpi-value">{{deps}}</span> <span class="kpi-label">внешних библиотек при работе: только стандартный Python</span></li>
+    </ul>
+  </div>
+</section>
+
+<section id="how" class="section" aria-labelledby="how-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="section-kicker">Как это работает</p>
+      <h2 id="how-title">Четыре шага от выгрузки до решения об оплате</h2>
+    </div>
+    <ol class="steps">
+      <li>
+        <h3>Обезличивание</h3>
+        <p>Команда <code>provero anonymize</code> на стороне заказчика заменяет названия, сдвигает даты и масштабирует суммы. Ключ остаётся у заказчика.</p>
+      </li>
+      <li>
+        <h3>Проверка в закрытом контуре</h3>
+        <p>Контейнер без сети и с файловой системой только для чтения сверяет акт со сметой и КС-6а: объёмы, марки материалов, арифметику, НДС 20 и 22&nbsp;%.</p>
+      </li>
+      <li>
+        <h3>Вердикт</h3>
+        <p>Подтверждённая переплата (доказана документами) отделена от оценочного риска (нужна проверка на объекте). Протокол для 1С подписан HMAC.</p>
+      </li>
+      <li>
+        <h3>Журнал и «Нотариус»</h3>
+        <p>Каждый вывод записан в журнал Меркла по RFC 6962/9162. Команда <code>provero verify-protocol</code> показывает, что протокол не меняли после проверки.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section id="checks" class="section section-alt" aria-labelledby="checks-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="section-kicker">Что проверяется</p>
+      <h2 id="checks-title">Форматы и проверки версии {{version}}</h2>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Читает</h3>
+        <ul class="list-yes">
+          <li>Сметы Минстроя <code>.gge</code> по приказу № 783/пр (ресурсно-индексный и базисно-индексный методы).</li>
+          <li>Многораздельные выгрузки «Гранд-Сметы» с индексами пересчёта.</li>
+          <li>Excel <code>.xlsx</code> с защитой от zip-бомб и CSV из 1С в cp1251 и UTF-8.</li>
+          <li>Накопительную ведомость КС-6а и корректировочные акты.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Находит</h3>
+        <ul class="list-yes">
+          <li>Объём сверх сметы с учётом уже оплаченного по КС-6а, в том числе повторное предъявление.</li>
+          <li>Цену выше сметной и подмену марки материала: в акте не то, что в смете.</li>
+          <li>Ошибки арифметики и НДС 0, 20 и 22&nbsp;% (425-ФЗ), повторный номер акта.</li>
+          <li>Расхождение единиц (<span class="mono">100&nbsp;м³</span> и <span class="mono">м³</span>, <span class="mono">т</span> и <span class="mono">кг</span>) и сторно без ссылки на исходный акт или сверх него.</li>
+        </ul>
       </div>
     </div>
-  </footer>
+  </div>
+</section>
 
-  <script>
-    (function () {
-      const inPackets = document.getElementById("in-packets");
-      const inBudget = document.getElementById("in-budget");
-      const inBank = document.getElementById("in-bank");
+<section id="who" class="section" aria-labelledby="who-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="section-kicker">Кому</p>
+      <h2 id="who-title">Тем, кто подписывает платёж и отвечает за него</h2>
+    </div>
+    <div class="grid-3">
+      <div class="card"><h3>Финансовый директор</h3><p>Видит переплату до платежа, а не на аудите через год. Отчёт — на одной странице.</p></div>
+      <div class="card"><h3>Внутренний аудит и служба безопасности</h3><p>Получают доказательства: протокол, журнал проверок и прогон, который можно повторить.</p></div>
+      <div class="card"><h3>Технический заказчик и девелопер</h3><p>Сверяет объёмы каждого акта с КС-6а по всем объектам, а не выборочно.</p></div>
+    </div>
+  </div>
+</section>
 
-      const valPackets = document.getElementById("val-packets");
-      const valBudget = document.getElementById("val-budget");
-      const outLabor = document.getElementById("out-labor");
-      const outLeak = document.getElementById("out-leak");
-      const outArr = document.getElementById("out-arr");
-      const outRoi = document.getElementById("out-roi");
+<section id="roi" class="section section-alt" aria-labelledby="roi-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="section-kicker">Окупаемость</p>
+      <h2 id="roi-title">Когда подписка окупает себя</h2>
+      <p>Долю переплат на реальных архивах мы ещё не измеряли. Задайте свою оценку — калькулятор покажет срок окупаемости и порог, начиная с которого подписка выгодна.</p>
+    </div>
+    <div class="calc-box">
+      <div class="calc-form">
+        <fieldset class="tariff">
+          <legend>Тариф</legend>
+          <label><input type="radio" name="tariff" value="4.2" checked> <span>50–100 актов в месяц: 3,0–4,2&nbsp;млн&nbsp;₽ в год (считаем по верхней границе)</span></label>
+          <label><input type="radio" name="tariff" value="7.8"> <span>200–300 актов в месяц: 7,8&nbsp;млн&nbsp;₽ в год</span></label>
+        </fieldset>
+        <div class="slider-group">
+          <div class="slider-label"><label for="in-budget">Оплаты по актам КС-2 за год</label><output id="val-budget" for="in-budget">2,0&nbsp;млрд&nbsp;₽</output></div>
+          <input id="in-budget" type="range" min="0.5" max="30" step="0.5" value="2">
+        </div>
+        <div class="slider-group">
+          <div class="slider-label"><label for="in-rate">Доля переплаты, которую найдёт проверка</label><output id="val-rate" for="in-rate">0,5&nbsp;%</output></div>
+          <input id="in-rate" type="range" min="0.1" max="3" step="0.1" value="0.5">
+        </div>
+      </div>
+      <div class="calc-results">
+        <div class="calc-tile highlight"><div class="calc-tile-val" id="out-found">10,0&nbsp;млн&nbsp;₽</div><div class="calc-tile-lbl">Найдено переплат за год</div></div>
+        <div class="calc-tile"><div class="calc-tile-val" id="out-price">4,2&nbsp;млн&nbsp;₽</div><div class="calc-tile-lbl">Подписка за год</div></div>
+        <div class="calc-tile highlight"><div class="calc-tile-val" id="out-payback">5,0&nbsp;мес.</div><div class="calc-tile-lbl">Срок окупаемости</div></div>
+        <div class="calc-tile"><div class="calc-tile-val" id="out-threshold">0,21&nbsp;%</div><div class="calc-tile-lbl">Порог: доля оплат, при которой подписка окупается за год</div></div>
+      </div>
+    </div>
+    <p class="roi-summary" id="roi-summary" aria-live="polite">Подписка окупается за 5,0 мес.; порог — 0,21 % оплат.</p>
+    <p class="calc-note">Формулы: найдено = оплаты × доля; срок = 12 × цена ÷ найдено; порог = цена ÷ оплаты. Экономию времени инженеров не учитываем — её мы тоже не измеряли.</p>
+  </div>
+</section>
 
-      function updateCalc() {
-        const packets = Number(inPackets.value);
-        const budgetBln = Number(inBudget.value);
-        const includeBank = inBank.checked;
+<section id="pilot" class="section" aria-labelledby="pilot-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="section-kicker">Как начать</p>
+      <h2 id="pilot-title">Shadow Audit: архив ваших актов за 48 часов</h2>
+      <p>Проверяем архив одного объекта в вашем контуре, без подключения к 1С. Первые два аудита — 200&nbsp;тыс.&nbsp;₽, далее 400–500&nbsp;тыс.&nbsp;₽. Подписка после пилота — 3,0–4,2 или 7,8&nbsp;млн&nbsp;₽ в год, в зависимости от числа актов.</p>
+    </div>
+    <div class="cta-row">
+      <a href="pilot.html" class="btn btn-primary">Как проходит пилот</a>
+      <a href="pilot.html#security" class="btn btn-outline">Вопросы службы безопасности</a>
+    </div>
+  </div>
+</section>
 
-        valPackets.textContent = packets + " пакетов";
-        valBudget.textContent = budgetBln.toFixed(1) + " млрд ₽";
+<section id="status" class="section section-alt" aria-labelledby="status-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="section-kicker">Честный статус</p>
+      <h2 id="status-title">Что есть в версии {{version}} и чего пока нет</h2>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Есть и проверяется в CI</h3>
+        <ul class="list-yes">
+          <li>Детерминированное ядро на <code>Decimal</code> и разбор четырёх форматов выгрузок.</li>
+          <li>Подписанный протокол для 1С, отчёт для финансового директора, журнал Меркла.</li>
+          <li>Обезличивание данных и проверка протокола командой <code>verify-protocol</code>.</li>
+          <li>Docker-образ без сети, {{tests}} {{tests_word}} и тест-стенд на {{lab_cases}} кейсов.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Пока нет</h3>
+        <ul class="list-no">
+          <li>Распознавания сканов (OCR): нужны XML, Excel или CSV.</li>
+          <li>Расширения 1С (<code>.cfe</code>): протокол загружается файлом, расширение — в v0.2.</li>
+          <li>WORM-хранилища для журнала.</li>
+          <li>Прогонов на живых архивах заказчиков, пользователей и выручки.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="calc-note">Подробно — в <a href="{{repo}}/blob/main/LIMITS.md">границах версии</a> и на странице <a href="evidence.html">доказательств</a>.</p>
+  </div>
+</section>
 
-        // Construction module: 6000 -> 3470 RUB TCO per packet (2530 RUB labor savings/packet)
-        const constrLaborMln = (packets * 12 * 2530) / 1e6;
-        // Conservative 1.5% overpayment prevention on construction budget
-        const constrLeakMln = budgetBln * 1000 * 0.015;
-        // Provero.Stroy ARR: 350k/mo base + 1000 RUB/packet
-        const constrArrMln = (350000 * 12 + packets * 12 * 1000) / 1e6;
-
-        // Optional Provero.Mandat bank module: 66M/yr savings, +18M ARR
-        const bankSavingsMln = includeBank ? 66.0 : 0;
-        const bankArrMln = includeBank ? 18.0 : 0;
-
-        const totalLaborMln = constrLaborMln + bankSavingsMln;
-        const totalArrMln = constrArrMln + bankArrMln;
-        const totalBenefitMln = totalLaborMln + constrLeakMln;
-        const roi = totalBenefitMln / totalArrMln;
-        const paybackWeeks = Math.max(1, Math.round((totalArrMln / totalBenefitMln) * 52));
-
-        outLabor.textContent = totalLaborMln.toFixed(1) + " млн ₽";
-        outLeak.textContent = constrLeakMln.toFixed(1) + " млн ₽";
-        outArr.textContent = totalArrMln.toFixed(1) + " млн ₽";
-        outRoi.textContent = roi.toFixed(1) + "× · ~" + paybackWeeks + " нед.";
-      }
-
-      inPackets.addEventListener("input", updateCalc);
-      inBudget.addEventListener("input", updateCalc);
-      inBank.addEventListener("change", updateCalc);
-      updateCalc();
-
-      const themeBtn = document.getElementById("theme-toggle");
-      const savedTheme = (function () { try { return localStorage.getItem("provero-theme"); } catch (_) { return null; } })();
-      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-      function applyTheme(mode) {
-        document.documentElement.setAttribute("data-theme", mode);
-        if (themeBtn) themeBtn.textContent = mode === "dark" ? "Светлая" : "Тёмная";
-        try { localStorage.setItem("provero-theme", mode); } catch (_) {}
-      }
-      applyTheme(savedTheme || (prefersDark ? "dark" : "light"));
-      if (themeBtn) {
-        themeBtn.addEventListener("click", function () {
-          const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-          applyTheme(cur);
-        });
-      }
-    })();
-  </script>
-</body>
-</html>
+<section id="team" class="section" aria-labelledby="team-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="section-kicker">Кто делает</p>
+      <h2 id="team-title">Основатель и исходный код</h2>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Дмитрий Коньков</h3>
+        <p>Архитектура, ядро, тесты. Другие проекты автора — в <a href="https://github.com/KonkovDV">профиле на GitHub</a>. Команда пока из одного человека: ищем партнёра с опытом продаж в строительстве или внедрения 1С.</p>
+      </div>
+      <div class="card">
+        <h3>Исходный код</h3>
+        <p>Код открыт для проверки: <a href="{{repo}}">репозиторий на GitHub</a>, лицензия для оценки и пилотов. Каждое число на этом сайте собрано из <code>evidence.json</code> этого коммита.</p>
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,3 @@
+# Сборочный бэкенд из [build-system] в pyproject.toml. Пакет ставится с --no-build-isolation,
+# иначе pip скачал бы бэкенд без проверки хешей.
+setuptools>=80

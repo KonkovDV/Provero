@@ -1,46 +1,90 @@
-"""Build and verify machine-readable evidence.json for Provero.Stroy (KonkovDV standard).
+"""Build and verify evidence.json, then check every number the texts quote from it.
 
-Collects reproducible facts directly from the repository and test/benchmark runs:
-- Runtime dependency count from pyproject.toml (`dependencies = []`)
-- Pytest test count collected from tests/
-- Reliability Lab metrics (1,050 cases, 80 real-format Russian cases, 50/50 zero-regex evasions)
-- SHA-256 digests of canonical construction example fixtures
+evidence.json holds the facts the texts rely on, each computed from the repository:
+- runtime dependencies (pyproject.toml) and the modules of the provero package;
+- the pytest count as ``pytest --collect-only`` reports it, the number CI prints as "N passed";
+- Reliability Lab metrics from reliability_lab/reports/latest_benchmark.json;
+- SHA-256 of the example fixtures.
+
+``--verify`` rebuilds the file and compares it with the committed one, then scans every
+Markdown and HTML text for test counts, module counts and the p95 latency and compares
+each with the evidence (the KonkovDV/SynAPS-ProgramPlan COUNT_PATTERNS standard).
+CHANGELOG.md is history, so its old numbers are not checked.
 
 Usage:
     python scripts/build_evidence.py           # writes evidence.json
-    python scripts/build_evidence.py --verify  # verifies evidence.json matches current repo state
+    python scripts/build_evidence.py --verify  # checks evidence.json and the texts
 """
 
 from __future__ import annotations
 
 import argparse
-import ast
 import hashlib
 import json
+import re
+import subprocess  # nosec B404 - runs pytest from this interpreter, no shell
 import sys
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 
+FIXTURE_FILES = [
+    "examples/moscow_zhk_estimate.gge.xml",
+    "examples/moscow_minstroy_rim_301.gge.xml",
+    "examples/grand_smeta_export.xml",
+    "examples/grand_smeta_2026_vat22.xml",
+    "examples/ks2_07_overpayment.xml",
+    "examples/ks2_from_1c.csv",
+    "examples/ks6a_prior.json",
+]
+
+TEXT_SUFFIXES = {".md", ".html"}
+SKIP_DIRS = {".git", ".venv", "var", "_site", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache"}
+# History keeps the numbers that were true when each version shipped.
+SKIP_FILES = {"CHANGELOG.md"}
+# Lines that describe other repositories quote their own test counts.
+SKIP_LINE = re.compile(r"DeftSort")
+
+# A number as the texts write it: "73" or, with a thousands space, "1 050".
+NUM = r"(?<!\d)(?<!\d )(\d{1,3}(?: \d{3})+|\d+)"
+# Each pattern captures one number the texts take from evidence.json.
+TEST_PATTERNS = [
+    re.compile(NUM + r"\s+(?:автотест|авто-тест)"),
+    re.compile(NUM + r"(?:/" + NUM + r")?\s+`?pytest\b"),
+    re.compile(NUM + r"\s+(?:тест(?:а|ов)?|tests?)\s+`?pytest\b"),
+    re.compile(NUM + r"\s+(?:automated|unit)\s+tests"),
+]
+# Markup between a number and its word hides it from the patterns: «**62** автотеста», «<b>62</b> автотеста».
+_MARKUP = re.compile(r"<[^<>]*>|\*\*|__|&nbsp;")
+MODULE_PATTERNS = [
+    re.compile(r"mypy`?\s*\((\d+)\s+(?:модул|modules)"),
+    re.compile(r"(\d+)\s+модул[а-я]*\s+ядра"),
+]
+P95_PATTERN = re.compile(r"p95[^0-9\n]{0,12}(\d+[.,]\d+)\s*(?:мс|ms)\b")
+
 
 def _sha256_file(path: Path) -> str:
-    # Normalize CRLF -> LF so digest is platform-independent across Windows and Linux CI
+    # Normalize CRLF -> LF so the digest is the same on Windows and Linux CI.
     data = path.read_bytes().replace(b"\r\n", b"\n")
     return hashlib.sha256(data).hexdigest()
 
 
-def _count_pytest_functions(tests_dir: Path) -> int:
-    total = 0
-    for py_file in sorted(tests_dir.glob("test_*.py")):
-        tree = ast.parse(py_file.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
-                "test_"
-            ):
-                total += 1
-    return total
+def collected_tests() -> int:
+    """Number of tests pytest collects: parametrized cases count one by one, as in CI."""
+    proc = subprocess.run(  # nosec B603 - fixed argument list, no shell
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-o", "addopts=", "-p", "no:cacheprovider"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    match = re.search(r"(\d+) tests? collected", proc.stdout + proc.stderr)
+    if proc.returncode != 0 or match is None:
+        raise SystemExit(f"pytest --collect-only failed:\n{proc.stdout}\n{proc.stderr}")
+    return int(match.group(1))
 
 
 def build_evidence_dict() -> dict[str, Any]:
@@ -48,19 +92,8 @@ def build_evidence_dict() -> dict[str, Any]:
     bench = json.loads(
         (ROOT / "reliability_lab" / "reports" / "latest_benchmark.json").read_text(encoding="utf-8")
     )
-    provero_modules = sorted(
-        p.name for p in (ROOT / "provero").glob("*.py") if p.name != "__init__.py"
-    )
-    fixture_files = [
-        "examples/moscow_zhk_estimate.gge.xml",
-        "examples/moscow_minstroy_rim_301.gge.xml",
-        "examples/grand_smeta_export.xml",
-        "examples/grand_smeta_2026_vat22.xml",
-        "examples/ks2_07_overpayment.xml",
-        "examples/ks2_from_1c.csv",
-        "examples/ks6a_prior.json",
-    ]
-    fixture_hashes = {rel: _sha256_file(ROOT / rel) for rel in fixture_files}
+    package_files = sorted(p.name for p in (ROOT / "provero").glob("*.py"))
+    kernel_modules = [name for name in package_files if name != "__init__.py"]
 
     c = bench["suites"]["construction_audit"]
     r = bench["suites"]["owasp_red_team"]
@@ -70,11 +103,15 @@ def build_evidence_dict() -> dict[str, Any]:
     return {
         "schema": "provero.evidence.v1",
         "project": pyproject["project"]["name"],
-        "version": pyproject["project"]["version"],
+        # pyproject.toml reads the version from the package (dynamic = ["version"]): one source.
+        "version": re.search(
+            r'__version__ = "([^"]+)"', (ROOT / "provero" / "__init__.py").read_text(encoding="utf-8")
+        )[1],  # type: ignore[index]
         "runtime_dependencies": pyproject["project"]["dependencies"],
         "runtime_dependency_count": len(pyproject["project"]["dependencies"]),
-        "kernel_modules": provero_modules,
-        "pytest_test_functions": _count_pytest_functions(ROOT / "tests"),
+        "kernel_modules": kernel_modules,
+        "package_module_count": len(package_files),
+        "pytest_tests": collected_tests(),
         "reliability_lab": {
             "seed": bench["seed"],
             "total_cases": bench["total_cases"],
@@ -82,6 +119,7 @@ def build_evidence_dict() -> dict[str, Any]:
             "real_format_adversarial_cases": c["categories"]["REAL_FORMAT_ADVERSARIAL"],
             "construction_false_acceptance_rate": c["false_acceptance_rate"],
             "construction_false_rejections": c["false_rejections"],
+            "construction_latency_p95_ms": c["latency_ms"]["p95"],
             "red_team_total": r["total_attacks"],
             "red_team_blocked": r["blocked"],
             "zero_regex_structural_evasions_blocked": r["zero_regex_structural_evasions_blocked"],
@@ -91,7 +129,7 @@ def build_evidence_dict() -> dict[str, Any]:
             "merkle_tamper_detected": k["tamper_detected"],
             "merkle_tamper_trials": k["total_tamper_trials"],
         },
-        "example_fixtures_sha256": fixture_hashes,
+        "example_fixtures_sha256": {rel: _sha256_file(ROOT / rel) for rel in FIXTURE_FILES},
         "scope_note": (
             "All metrics in this file reflect deterministic verification on v0.1 internal "
             "unit tests and synthetic/adversarial test benches in CI; field OCR/LLM accuracy "
@@ -100,12 +138,54 @@ def build_evidence_dict() -> dict[str, Any]:
     }
 
 
+def _texts() -> Iterator[Path]:
+    for path in sorted(ROOT.rglob("*")):
+        rel = path.relative_to(ROOT)
+        if path.suffix not in TEXT_SUFFIXES or not path.is_file():
+            continue
+        if any(part in SKIP_DIRS for part in rel.parts) or rel.name in SKIP_FILES:
+            continue
+        yield path
+
+
+def text_gaps(evidence: dict[str, Any]) -> list[str]:
+    """Every quoted test count, module count and p95 latency that differs from evidence.json."""
+    tests = evidence["pytest_tests"]
+    modules = evidence["package_module_count"]
+    p95 = f"{evidence['reliability_lab']['construction_latency_p95_ms']:.2f}"
+    gaps: list[str] = []
+    for path in _texts():
+        rel = path.relative_to(ROOT).as_posix()
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if SKIP_LINE.search(line):
+                continue
+            plain = _MARKUP.sub(lambda m: " " if m.group(0) == "&nbsp;" else "", line)
+            plain = plain.replace("\u00a0", " ").replace("\u202f", " ")
+            for pattern in TEST_PATTERNS:
+                for match in pattern.finditer(plain):
+                    for value in filter(None, match.groups()):
+                        if int(value.replace(" ", "")) != tests:
+                            gaps.append(f"{rel}:{lineno}: {value} tests quoted, pytest collects {tests}")
+            for pattern in MODULE_PATTERNS:
+                for match in pattern.finditer(plain):
+                    if int(match.group(1)) != modules:
+                        gaps.append(
+                            f"{rel}:{lineno}: {match.group(1)} modules quoted, provero/ has {modules}"
+                        )
+            for match in P95_PATTERN.finditer(plain):
+                if match.group(1).replace(",", ".") != p95:
+                    gaps.append(
+                        f"{rel}:{lineno}: p95 {match.group(1)} ms quoted, the benchmark says {p95} ms"
+                    )
+    return gaps
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build or verify Provero evidence.json")
     parser.add_argument(
         "--verify",
         action="store_true",
-        help="Verify committed evidence.json matches freshly computed values.",
+        help="Check that evidence.json matches the repository and that the texts quote it correctly.",
     )
     args = parser.parse_args(argv)
 
@@ -114,21 +194,36 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.verify:
         if not target.exists():
-            print("ERROR: evidence.json does not exist. Run python scripts/build_evidence.py", file=sys.stderr)
+            print(
+                "ERROR: evidence.json does not exist. Run python scripts/build_evidence.py", file=sys.stderr
+            )
             return 1
         committed = json.loads(target.read_text(encoding="utf-8"))
+        failed = False
         if committed != fresh:
-            print("ERROR: evidence.json is stale! Re-run python scripts/build_evidence.py", file=sys.stderr)
+            changed = sorted(
+                key for key in fresh.keys() | committed.keys() if fresh.get(key) != committed.get(key)
+            )
+            print(f"ERROR: evidence.json is stale ({', '.join(changed)}).", file=sys.stderr)
+            print("Re-run: python scripts/build_evidence.py", file=sys.stderr)
+            failed = True
+        gaps = text_gaps(fresh)
+        for gap in gaps:
+            print(f"ERROR: {gap}", file=sys.stderr)
+        if failed or gaps:
             return 1
         print(
-            f"evidence.json verified: {fresh['pytest_test_functions']} pytest, "
+            f"evidence.json verified: {fresh['pytest_tests']} pytest, "
+            f"{fresh['package_module_count']} modules, "
             f"{fresh['reliability_lab']['total_cases']} lab cases, "
-            f"{fresh['runtime_dependency_count']} runtime deps."
+            f"{fresh['runtime_dependency_count']} runtime deps; the texts quote the same numbers."
         )
         return 0
 
     target.write_text(json.dumps(fresh, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"Wrote {target} ({fresh['pytest_test_functions']} pytest, {fresh['reliability_lab']['total_cases']} lab cases).")
+    print(
+        f"Wrote {target} ({fresh['pytest_tests']} pytest, {fresh['reliability_lab']['total_cases']} lab cases)."
+    )
     return 0
 
 

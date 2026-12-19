@@ -1,0 +1,173 @@
+"""Repository hygiene: old brand names, <br> tags in Markdown and the files a release must contain.
+
+This was an inline script in the CI workflow; it lives here so ``make claims`` runs the same check.
+
+Usage:
+    python scripts/check_repo.py
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "var",
+    "node_modules",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+}
+
+OLD_BRAND = re.compile(r"NeuroStaffing|NeuroStaff|НейроСтаффинг|urn:ns:")
+BR_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
+FENCE = re.compile(r"^\s*(```|~~~)")
+
+REQUIRED = [
+    # Kernel: 0 runtime dependencies, typed package.
+    "provero/__init__.py",
+    "provero/kernel.py",
+    "provero/gge_parser.py",
+    "provero/camel_guard.py",
+    "provero/mandat_engine.py",
+    "provero/evidence_ledger.py",
+    "provero/onec_bridge.py",
+    "provero/report_generator.py",
+    "provero/messages_ru.py",
+    "provero/unit_normalizer.py",
+    "provero/tabular_io.py",
+    "provero/strict_json.py",
+    "provero/notary.py",
+    "provero/anonymizer.py",
+    "provero/py.typed",
+    # Contracts, provenance and supply chain.
+    "schemas/1c_protocol.schema.json",
+    "schemas/evidence_bundle.schema.json",
+    "sbom.cdx.json",
+    "PROVENANCE.md",
+    "Makefile",
+    ".gitleaks.toml",
+    ".github/workflows/secret-scan.yml",
+    ".github/workflows/security.yml",
+    "requirements/dev.lock",
+    "requirements/build.lock",
+    "requirements/site.lock",
+    "requirements/tools.lock",
+    # Fixtures and reports the texts cite.
+    "examples/moscow_minstroy_rim_301.gge.xml",
+    "examples/grand_smeta_export.xml",
+    "examples/grand_smeta_2026_vat22.xml",
+    "examples/ks2_from_1c.csv",
+    "examples/sample_shadow_audit_report.md",
+    "reliability_lab/runner.py",
+    "reliability_lab/reports/BENCHMARK_REPORT.md",
+    "reliability_lab/reports/latest_benchmark.json",
+    "tests/test_provero_mvk.py",
+    "Dockerfile",
+    "pyproject.toml",
+    # GitHub Pages.
+    "site/index.html",
+    "site/demo.html",
+    "site/pilot.html",
+    "site/evidence.html",
+    "site/pitch.html",
+    "site/404.html",
+    "site/assets/js/theme.js",
+    "site/assets/js/site.js",
+    "site/assets/fonts/OFL-GolosText.txt",
+    "scripts/build_site.py",
+    "scripts/check_site.py",
+    "scripts/package.json",
+    "scripts/package-lock.json",
+    "scripts/export_pitch_pdf.py",
+    "scripts/make_example_xlsx.py",
+    "examples/ks2_from_1c.xlsx",
+    "tests/test_fuzz_parsers.py",
+    "tests/test_anonymizer_invariance.py",
+    "AGENTS.md",
+    "tests/test_output_schemas.py",
+    "docs/pilot_security_brief.md",
+    "docs/field_pilot_runbook.md",
+    "docs/video_script_90s.md",
+    "academy/README.md",
+    "academy/1-presentation/provero-academy-pitch.pdf",
+    "academy/1-presentation/speaker-notes.md",
+    "academy/2-academy-application/application-texts.md",
+    "academy/2-academy-application/academy-fit.md",
+    "academy/3-other-programs/provero-1c-ai-challenge-pitch.pdf",
+    "academy/3-other-programs/provero-mts-startup-hub-pitch.pdf",
+    "site/assets/styles.css",
+    "site/assets/favicon.svg",
+    "docs/assets/logo.svg",
+    "docs/assets/logo-on-dark.svg",
+    # Claims discipline and community files.
+    "README.en.md",
+    "CLAIMS_REGISTRY.md",
+    "BANNED_CLAIMS.txt",
+    "evidence.json",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
+    "SUPPORT.md",
+    "LICENSE",
+    "LIMITS.md",
+    "NOTICE.md",
+    "SECURITY.md",
+    "CITATION.cff",
+]
+
+
+def main() -> int:
+    errors: list[str] = []
+    md_files = [
+        path
+        for path in sorted(ROOT.rglob("*.md"))
+        if not any(part in SKIP_DIRS for part in path.relative_to(ROOT).parts)
+    ]
+    for md in md_files:
+        rel = md.relative_to(ROOT).as_posix()
+        in_code = False
+        for lineno, line in enumerate(md.read_text(encoding="utf-8").splitlines(), start=1):
+            if FENCE.match(line):
+                in_code = not in_code
+                continue
+            if in_code:
+                continue
+            if OLD_BRAND.search(line):
+                errors.append(f"{rel}:{lineno}: old brand name")
+            if BR_TAG.search(line):
+                errors.append(f"{rel}:{lineno}: <br> tag (use a list or a new paragraph)")
+    errors += [f"missing required file: {req}" for req in REQUIRED if not (ROOT / req).exists()]
+
+    # One version: provero/__init__.py; pyproject reads it, CITATION.cff and CHANGELOG.md must state it.
+    version = re.search(
+        r'__version__ = "([^"]+)"', (ROOT / "provero" / "__init__.py").read_text(encoding="utf-8")
+    )
+    if version is None:
+        errors.append("provero/__init__.py: no __version__")
+    else:
+        v = version.group(1)
+        if f'version: "{v}"' not in (ROOT / "CITATION.cff").read_text(encoding="utf-8"):
+            errors.append(f"CITATION.cff does not state version {v}")
+        if f"## [{v}]" not in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"):
+            errors.append(f"CHANGELOG.md has no section [{v}]")
+        project = re.search(
+            r"(?ms)^\[project\]$(.*?)(?=^\[)", (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        if project is None or re.search(r"(?m)^version\s*=", project.group(1)):
+            errors.append('pyproject.toml states a version of its own: keep dynamic = ["version"]')
+    for error in errors:
+        print(f"ERROR: {error}", file=sys.stderr)
+    if errors:
+        return 1
+    print(f"Repository check passed: {len(md_files)} Markdown files, {len(REQUIRED)} required files present.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

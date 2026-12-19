@@ -79,9 +79,7 @@ def _parse_kopecks(raw: Any, field_name: str, violations: list[str]) -> Decimal 
 
 
 def _hash_merkle_node(left_hex: str, right_hex: str) -> str:
-    return hashlib.sha256(
-        b"\x01" + bytes.fromhex(left_hex) + bytes.fromhex(right_hex)
-    ).hexdigest()
+    return hashlib.sha256(b"\x01" + bytes.fromhex(left_hex) + bytes.fromhex(right_hex)).hexdigest()
 
 
 def _verify_rfc9162_inclusion_independent(
@@ -215,14 +213,12 @@ def verify_1c_protocol_independently(
     # 3. Independent cryptographic payload seal (SHA-256 + optional HMAC-SHA256)
     expected_sha = doc.get("КонтрольнаяСуммаПротоколаSHA256")
     unsigned = {
-        k: v
-        for k, v in doc.items()
-        if k not in {"КонтрольнаяСуммаПротоколаSHA256", "ПодписьHMACSHA256"}
+        k: v for k, v in doc.items() if k not in {"КонтрольнаяСуммаПротоколаSHA256", "ПодписьHMACSHA256"}
     }
     # Match canonical UTF-8 sorted-key serialization used by 1C exchange protocol
-    canonical_bytes = json.dumps(
-        unsigned, sort_keys=True, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
+    canonical_bytes = json.dumps(unsigned, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode(
+        "utf-8"
+    )
     actual_sha = hashlib.sha256(canonical_bytes).hexdigest()
     if not _is_hex64(expected_sha) or not hmac.compare_digest(actual_sha, str(expected_sha).lower()):
         violations.append("Independent SHA-256 checksum mismatch (payload tampered)")
@@ -306,7 +302,9 @@ def verify_1c_protocol_independently(
     if status_1c not in _ALLOWED_STATUSES:
         violations.append(f"Unknown СтатусВерификации: {status_1c!r}")
     if llm_calls != 0 or isinstance(llm_calls, bool):
-        violations.append(f"Deterministic construction firewall invariant broken: ВызововLLMНаСмете={llm_calls!r}")
+        violations.append(
+            f"Deterministic construction firewall invariant broken: ВызововLLMНаСмете={llm_calls!r}"
+        )
     else:
         checks_passed += 1
 
@@ -322,9 +320,13 @@ def verify_1c_protocol_independently(
                 checks_passed += 1
         else:
             if not payment_blocked:
-                violations.append(f"Fail-closed violation: non-VERIFIED verdict {verdict!r} has ЗапретОплаты=False")
+                violations.append(
+                    f"Fail-closed violation: non-VERIFIED verdict {verdict!r} has ЗапретОплаты=False"
+                )
             elif status_1c == "ПровереноБезРасхождений":
-                violations.append(f"Fail-closed violation: non-VERIFIED verdict {verdict!r} mapped to clean 1C status")
+                violations.append(
+                    f"Fail-closed violation: non-VERIFIED verdict {verdict!r} mapped to clean 1C status"
+                )
             else:
                 checks_passed += 1
 

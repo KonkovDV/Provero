@@ -113,9 +113,7 @@ def parse_unit(raw_unit: str) -> CanonicalUnit:
             except InvalidOperation as exc:
                 raise ValueError(f"Invalid numeric unit prefix in {raw_unit!r}") from exc
             if not prefix_mult.is_finite() or prefix_mult <= Decimal("0"):
-                raise ValueError(
-                    f"Unit scale multiplier must be strictly positive, got {raw_unit!r}"
-                )
+                raise ValueError(f"Unit scale multiplier must be strictly positive, got {raw_unit!r}")
             token = rest
 
     compact = token.replace(" ", "")

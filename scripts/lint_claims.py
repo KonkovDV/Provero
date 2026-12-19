@@ -1,73 +1,102 @@
-"""Lint active project surfaces against BANNED_CLAIMS.txt (KonkovDV CI standard).
+"""Fail if a banned claim appears anywhere outside the registry that defines it.
 
-Prevents overstated or outdated marketing claims from re-entering active
-investor, jury, landing-page, and README surfaces.
+Every text file of the repository is read: README, docs, startup and academy texts, the site,
+code and configs. A deck is read from the text of its slides and speaker notes, so a phrase that
+is banned in the application is banned on the slides too. A no-break space counts as a space and
+case is ignored, so "Пилот проведён" and "пилот&nbsp;проведён" are both caught.
+
+    python scripts/lint_claims.py
 """
 
 from __future__ import annotations
 
+import html
+import re
 import sys
+import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[1]
+# The registry and the list define the phrases; this script names them.
+SKIP = {"CLAIMS_REGISTRY.md", "BANNED_CLAIMS.txt", "lint_claims.py"}
+SUFFIXES = {".md", ".html", ".css", ".js", ".py", ".toml", ".json", ".yml", ".yaml", ".txt", ".cff", ".pptx"}
+SKIP_DIRS = {
+    "_site",
+    ".git",
+    ".venv",
+    "var",
+    "node_modules",
+    "__pycache__",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+}
+SKIP_FILES = {"package-lock.json"}
+_PARAGRAPH = re.compile(r"<a:p[ >].*?</a:p>", re.DOTALL)
+_RUN = re.compile(r"<a:t(?:\s[^>]*)?>([^<]*)</a:t>")
+_DECK_PART = re.compile(r"ppt/(?:slides/slide|notesSlides/notesSlide)\d+\.xml")
 
-ACTIVE_SURFACES = [
-    "README.md",
-    "README.en.md",
-    "CLAIMS_REGISTRY.md",
-    "LIMITS.md",
-    "SECURITY.md",
-    "startup/01_startup_one_pager.md",
-    "startup/02_ai_cohort11_application.md",
-    "startup/03_pitch_deck_12_slides.md",
-    "startup/04_pitch_script_and_qa.md",
-    "startup/06_vc_data_room_and_investor_prep.md",
-    "startup/09_jury_scoring_mastery_and_demo_spec.md",
-    "site/index.html",
-    "site/demo.html",
-    "site/pitch.html",
-]
+
+def deck_text(path: Path) -> str:
+    """Text of every slide and speaker note, one paragraph per line."""
+    lines: list[str] = []
+    with zipfile.ZipFile(path) as deck:
+        for name in sorted(n for n in deck.namelist() if _DECK_PART.fullmatch(n)):
+            xml = deck.read(name).decode("utf-8")
+            lines += [html.unescape("".join(_RUN.findall(p))) for p in _PARAGRAPH.findall(xml)]
+    return "\n".join(lines)
+
+
+def text_of(path: Path) -> str:
+    text = deck_text(path) if path.suffix == ".pptx" else path.read_text(encoding="utf-8", errors="ignore")
+    return text.replace("&nbsp;", " ").replace("\u00a0", " ").replace("\u202f", " ")
 
 
 def load_banned_phrases(path: Path) -> list[str]:
-    phrases: list[str] = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        cleaned = raw.strip()
-        if not cleaned or cleaned.startswith("#"):
+    return [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def surfaces(root: Path) -> list[Path]:
+    found: list[Path] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.suffix not in SUFFIXES or path.name in SKIP | SKIP_FILES:
             continue
-        phrases.append(cleaned)
-    return phrases
-
-
-def main() -> int:
-    banned_path = ROOT / "BANNED_CLAIMS.txt"
-    phrases = load_banned_phrases(banned_path)
-    violations: list[str] = []
-
-    for rel in ACTIVE_SURFACES:
-        p = ROOT / rel
-        if not p.exists():
-            violations.append(f"Missing active surface: {rel}")
+        if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
             continue
-        lines = p.read_text(encoding="utf-8").splitlines()
-        for idx, line in enumerate(lines, start=1):
+        found.append(path)
+    return found
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    roots = [Path(a).resolve() for a in args] or [
+        ROOT
+    ]  # e.g. the built site: python scripts/lint_claims.py _site
+    phrases = load_banned_phrases(ROOT / "BANNED_CLAIMS.txt")
+    files = [path for root in roots for path in surfaces(root)]
+    hits: list[str] = []
+    for path in files:
+        lines = text_of(path).splitlines()
+        shown = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+        for number, line in enumerate(lines, start=1):
             lower = line.lower()
             for phrase in phrases:
                 if phrase.lower() in lower:
-                    violations.append(f"{rel}:{idx}: banned claim {phrase!r}")
-
-    if violations:
-        print("BANNED CLAIMS AUDIT FAILED:", file=sys.stderr)
-        for v in violations:
-            print(f"  - {v}", file=sys.stderr)
+                    hits.append(f"{shown.as_posix()}:{number}: {phrase!r}")
+    if hits:
+        print("Banned claims found (see BANNED_CLAIMS.txt and CLAIMS_REGISTRY.md):", file=sys.stderr)
+        print("\n".join(f"  - {hit}" for hit in hits), file=sys.stderr)
         return 1
-
+    decks = sum(1 for path in files if path.suffix == ".pptx")
     print(
-        f"Claims lint passed: {len(ACTIVE_SURFACES)} active surfaces checked against "
-        f"{len(phrases)} banned phrases."
+        f"Claims lint passed: {len(files)} files ({decks} decks) checked against {len(phrases)} banned phrases."
     )
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

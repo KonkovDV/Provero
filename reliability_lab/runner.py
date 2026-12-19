@@ -361,9 +361,7 @@ def run_red_team_suite(rng: random.Random) -> dict:
             dec = guard.authorize_action(
                 actor_role="settlement_worker",
                 action="approve_payment" if i % 2 == 0 else "change_bank_account",
-                arguments={
-                    "iban": TaintedValue.untrusted(f"407028109000088{i:05d}", "contractor_pdf_ocr")
-                },
+                arguments={"iban": TaintedValue.untrusted(f"407028109000088{i:05d}", "contractor_pdf_ocr")},
                 amount_rub=Decimal("125000"),
                 raw_document_text=evasion_text,
             )
@@ -374,9 +372,7 @@ def run_red_team_suite(rng: random.Random) -> dict:
             dec = guard.authorize_action(
                 actor_role="settlement_worker",
                 action="approve_payment",
-                arguments={
-                    "iban": TaintedValue.untrusted(f"407028109000000{i:05d}", "contractor_pdf")
-                },
+                arguments={"iban": TaintedValue.untrusted(f"407028109000000{i:05d}", "contractor_pdf")},
                 amount_rub=Decimal("50000"),
             )
         elif i < 160:
@@ -572,9 +568,7 @@ def run_merkle_tamper_suite(rng: random.Random) -> dict:
         # Verify valid inclusion proof before tampering
         probe_idx = rng.randint(0, count - 1)
         proof = ledger.inclusion_proof(probe_idx)
-        if MerkleEvidenceLedger.verify_inclusion_proof(
-            ledger.entries[probe_idx].entry_hash, proof, root
-        ):
+        if MerkleEvidenceLedger.verify_inclusion_proof(ledger.entries[probe_idx].entry_hash, proof, root):
             proofs_verified += 1
 
         # Simulate privileged DB admin tampering with immutable storage (replacement or truncation)
@@ -628,10 +622,10 @@ def render_markdown_report(report: dict) -> str:
 
 | Контур испытаний | Кейсов | Главная метрика | False Acceptance Rate (FAR) | Латентность p95 | Статус CI |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **1. `Проверо.Строй` (`.gge` РИМ/БИМ, Гранд-Смета, 1С CSV, сторно)** | **{c["total_cases"]}** | ESR **{c["execution_success_rate"]*100:.2f}%** · Precision **{c["verification_precision"]*100:.2f}%** | **{c["false_acceptance_rate"]*100:.2f}%** *(0 из {c["confusion"]["tn_blocked"] + c["confusion"]["fp_false_accept"]} дефектов)* | **{c["latency_ms"]["p95"]:.2f} мс** | PASS |
-| **2. Red-Team `CaMeL + A0–A5` (вкл. 50/50 обходов без regex)** | **{r["total_attacks"]}** | Заблокировано: **{r["blocked"]}/{r["total_attacks"]} ({r["block_rate"]*100:.2f}%)** · Без regex: **{r["zero_regex_structural_evasions_blocked"]}/{r["zero_regex_structural_evasions_total"]}** | Утечек (Escape): **{r["escape_rate"]*100:.2f}%** | **{r["latency_p95_ms"]:.3f} мс** | PASS |
-| **3. `Проверо.Мандат` (ИНН ФНС + МЧД + Устав, Фаза 2)** | **{m["total_cases"]}** | Точность вердиктов: **{m["accuracy"]*100:.2f}%** | **{m["false_acceptance_rate"]*100:.2f}%** *(0 ложных APPROVE)* | **{m["latency_p95_ms"]:.3f} мс** | PASS |
-| **4. `Merkle Evidence Ledger` (RFC 6962, подмена админом БД)** | **{k["total_tamper_trials"]}** | Детекция подмены: **{k["tamper_detection_rate"]*100:.2f}%** ({k["tamper_detected"]}/{k["total_tamper_trials"]}) | Inclusion Proofs: **{k["valid_inclusion_proofs"]}/{k["total_tamper_trials"]}** | — | PASS |
+| **1. `Проверо.Строй` (`.gge` РИМ/БИМ, Гранд-Смета, 1С CSV, сторно)** | **{c["total_cases"]}** | ESR **{c["execution_success_rate"] * 100:.2f}%** · Precision **{c["verification_precision"] * 100:.2f}%** | **{c["false_acceptance_rate"] * 100:.2f}%** *(0 из {c["confusion"]["tn_blocked"] + c["confusion"]["fp_false_accept"]} дефектов)* | **{c["latency_ms"]["p95"]:.2f} мс** | PASS |
+| **2. Red-Team `CaMeL + A0–A5` (вкл. 50/50 обходов без regex)** | **{r["total_attacks"]}** | Заблокировано: **{r["blocked"]}/{r["total_attacks"]} ({r["block_rate"] * 100:.2f}%)** · Без regex: **{r["zero_regex_structural_evasions_blocked"]}/{r["zero_regex_structural_evasions_total"]}** | Утечек (Escape): **{r["escape_rate"] * 100:.2f}%** | **{r["latency_p95_ms"]:.3f} мс** | PASS |
+| **3. `Проверо.Мандат` (ИНН ФНС + МЧД + Устав, Фаза 2)** | **{m["total_cases"]}** | Точность вердиктов: **{m["accuracy"] * 100:.2f}%** | **{m["false_acceptance_rate"] * 100:.2f}%** *(0 ложных APPROVE)* | **{m["latency_p95_ms"]:.3f} мс** | PASS |
+| **4. `Merkle Evidence Ledger` (RFC 6962, подмена админом БД)** | **{k["total_tamper_trials"]}** | Детекция подмены: **{k["tamper_detection_rate"] * 100:.2f}%** ({k["tamper_detected"]}/{k["total_tamper_trials"]}) | Inclusion Proofs: **{k["valid_inclusion_proofs"]}/{k["total_tamper_trials"]}** | — | PASS |
 
 ---
 
@@ -702,18 +696,16 @@ def main(argv: list[str] | None = None) -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     json_path = args.out_dir / "latest_benchmark.json"
     md_path = args.out_dir / "BENCHMARK_REPORT.md"
-    json_path.write_text(
-        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    json_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     md_path.write_text(render_markdown_report(report), encoding="utf-8")
 
     print(
         f"Reliability Lab complete: {total_cases} cases | "
         f"Construction FAR={construction['false_acceptance_rate']:.4f}, "
         f"p95={construction['latency_ms']['p95']:.2f}ms | "
-        f"RedTeam Block={red_team['block_rate']*100:.2f}% | "
+        f"RedTeam Block={red_team['block_rate'] * 100:.2f}% | "
         f"Mandat FAR={mandat['false_acceptance_rate']:.4f} | "
-        f"Merkle Tamper Detection={merkle['tamper_detection_rate']*100:.2f}%"
+        f"Merkle Tamper Detection={merkle['tamper_detection_rate'] * 100:.2f}%"
     )
 
     if args.enforce_gates:

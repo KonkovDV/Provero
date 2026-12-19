@@ -1,39 +1,48 @@
 name: "CI - MVK Tests, Reliability Lab, Docker & Docs Audit"
 
+# Every push and every pull request: a branch is checked before it reaches main.
 on:
   push:
-    branches:
-      - main
   pull_request:
-    branches:
-      - main
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   mvk-and-reliability-lab:
-    name: MVK Tests, Reliability Lab (1,050 cases) & Docker Build
-    runs-on: ubuntu-latest
+    name: MVK tests on Python ${{ matrix.python-version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.11 is the system Python of Astra Linux SE 1.8 and RED OS 8, the on-premise target.
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Setup Python 3.12
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - name: Setup Python ${{ matrix.python-version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
 
-      - name: Install package and dev/security tooling
+      - name: Install package and dev/security tooling (hash-pinned)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          python -m pip install --require-hashes -r requirements/dev.lock -r requirements/build.lock
+          python -m pip install --no-deps --no-build-isolation -e .
 
-      - name: Static lint, type check & security scan (ruff, mypy, bandit)
+      - name: Lint, format, type check & security scan (ruff, mypy, bandit)
         run: |
           ruff check provero reliability_lab tests scripts
+          ruff format --check provero reliability_lab tests scripts
           mypy provero
           bandit -r provero -ll
 
@@ -45,6 +54,7 @@ jobs:
 
       - name: CLI smoke test on Moscow .gge / KS-2 fixtures (native + signed 1C JSON + Notary + Anonymizer)
         env:
+          # A test value, not a secret: it only checks that the signed 1C protocol verifies.
           PROVERO_SIGNING_KEY: ci-demo-secret
         run: |
           set +e
@@ -89,132 +99,133 @@ jobs:
           test "$EXIT_GS" -eq 0
           python -c "import json; from provero.onec_bridge import verify_1c_protocol; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; c=json.load(open('/tmp/cli_1c.json')); assert c['ЗапретОплаты'] is True; assert c['ИтогоВыявленоПереплатРуб']=='1850000.06'; ok, msg = verify_1c_protocol(c, signing_key=b'ci-demo-secret', require_hmac=True); assert ok, msg; n=json.load(open('/tmp/cli_notary.json')); assert n['ok'] is True and n['verdict_code']=='NOTARY_VERIFIED'; a=json.load(open('/tmp/cli_anon.json')); assert a['mapping_persisted'] is False and a['files_processed']==2; g=json.load(open('/tmp/cli_gs.json')); assert g['ЗапретОплаты'] is False and verify_1c_protocol(g, signing_key=b'ci-demo-secret', require_hmac=True)[0]; print('CLI native + Minstroy RIM 3.01 + Notary + Anonymizer + Grand-Smeta/1C CSV smoke tests verified!')"
 
-      - name: Build and verify air-gapped on-premise Docker image (read-only container)
-        run: |
-          docker build -t provero-mvk:ci .
-          set +e
-          docker run --rm --read-only --network none provero-mvk:ci audit \
-            --gge examples/moscow_minstroy_rim_301.gge.xml \
-            --ks2 examples/ks2_07_overpayment.xml \
-            --ks6a examples/ks6a_prior.json \
-            --format 1c-json > /tmp/docker_1c.json
-          DOCKER_EXIT=$?
-          set -e
-          test "$DOCKER_EXIT" -eq 2
-          python -c "import json; c=json.load(open('/tmp/docker_1c.json')); assert c['ЗапретОплаты'] is True and c['ИтогоВыявленоПереплатРуб']=='1850000.06'; print('Air-gapped read-only Docker container verified!')"
-
-  docs-and-site-audit:
-    name: Docs, Brand & GitHub Pages Integrity
-    runs-on: ubuntu-latest
+  docker:
+    name: Docker image, offline and read-only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Verify evidence.json and banned claims registry (KonkovDV CI standard)
-        run: |
-          python3 scripts/build_evidence.py --verify
-          python3 scripts/lint_claims.py
+      - name: Build the image (the wheel is built from hash-pinned requirements/build.lock)
+        run: docker build -t provero-mvk:ci .
 
-      - name: Run brand, link, and repo asset checks
+      # The customer's flow in the container: no network, read-only root, no capabilities, uid 10001.
+      - name: Audit the demo act, then anonymize an .xlsx package, audit it and verify the signed protocol
+        env:
+          # A test value, not a secret: it only checks that the signed 1C protocol verifies.
+          PROVERO_SIGNING_KEY: ci-demo-secret
         run: |
-          python3 - << 'EOF'
-          import re, sys
+          flow="$RUNNER_TEMP/flow"
+          mkdir -p "$flow" && chmod 0777 "$flow"
+          run() {
+            docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-privileges \
+              -v "$flow:/flow" -e PROVERO_SIGNING_KEY provero-mvk:ci "$@"
+          }
+          test "$(docker run --rm --entrypoint id provero-mvk:ci -u)" = "10001"
+          set +e
+          run audit --gge examples/moscow_minstroy_rim_301.gge.xml --ks2 examples/ks2_07_overpayment.xml \
+            --ks6a examples/ks6a_prior.json --format 1c-json --out /flow/demo.json
+          code=$?
+          set -e
+          test "$code" -eq 2
+          run anonymize --gge examples/grand_smeta_export.xml --ks2 examples/ks2_from_1c.xlsx \
+            --out-dir /flow/anon --shift-days 90 --price-scale 0.8 > "$flow/anonymize.json"
+          run audit --gge /flow/anon/anon_grand_smeta_export.xml --ks2 /flow/anon/anon_ks2_from_1c.csv \
+            --format 1c-json --out /flow/anon_protocol.json
+          run verify-protocol --protocol /flow/anon_protocol.json --require-hmac --max-age-seconds 300 \
+            > "$flow/notary.json"
+          python3 - "$flow" <<'PY'
+          import json, sys
           from pathlib import Path
+          flow = Path(sys.argv[1])
+          demo = json.loads((flow / "demo.json").read_text(encoding="utf-8"))
+          assert demo["ЗапретОплаты"] is True and demo["ИтогоВыявленоПереплатРуб"] == "1850000.06", demo
+          anon = json.loads((flow / "anonymize.json").read_text(encoding="utf-8"))
+          assert anon["status"] == "ANONYMIZED" and anon["mapping_persisted"] is False, anon
+          protocol = json.loads((flow / "anon_protocol.json").read_text(encoding="utf-8"))
+          assert protocol["ЗапретОплаты"] is False and protocol["СтрокиРасхождений"] == [], protocol
+          notary = json.loads((flow / "notary.json").read_text(encoding="utf-8"))
+          assert notary["ok"] is True and notary["verdict_code"] == "NOTARY_VERIFIED", notary
+          print("Container flow verified: audit, anonymize (.xlsx), audit, verify-protocol.")
+          PY
 
-          root = Path(".")
-          md_files = sorted(root.rglob("*.md"))
-          errors = []
+  windows:
+    name: MVK tests on Windows (Python 3.12)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-          old_brand = re.compile(r"NeuroStaffing|NeuroStaff|НейроСтаффинг|urn:ns:")
-          br_tag = re.compile(r"<br\s*/?>", re.IGNORECASE)
-          link_re = re.compile(r"\[[^\]]*\]\(([^)#\s]+\.md)(?:#[^)]*)?\)")
-          fence = chr(96) * 3
+      - name: Setup Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
 
-          for md in md_files:
-              text = md.read_text(encoding="utf-8")
-              in_code = False
-              for idx, line in enumerate(text.splitlines(), start=1):
-                  if line.strip().startswith(fence):
-                      in_code = not in_code
-                      continue
-                  if in_code:
-                      continue
-                  if old_brand.search(line):
-                      errors.append(f"Old brand reference in {md}:{idx}")
-                  if br_tag.search(line):
-                      errors.append(f"Disallowed <br> tag in {md}:{idx}")
-                  for m in link_re.finditer(line):
-                      rel = m.group(1)
-                      if rel.startswith(("http://", "https://", "file:", "mailto:")):
-                          continue
-                      target = (md.parent / rel).resolve()
-                      if not target.exists():
-                          errors.append(f"Broken relative link in {md}:{idx} -> {rel}")
+      - name: Install package and test tooling (hash-pinned)
+        run: |
+          python -m pip install --require-hashes -r requirements/dev.lock -r requirements/build.lock
+          python -m pip install --no-deps --no-build-isolation -e .
 
-          required = [
-              "provero/__init__.py",
-              "provero/kernel.py",
-              "provero/gge_parser.py",
-              "provero/camel_guard.py",
-              "provero/mandat_engine.py",
-              "provero/evidence_ledger.py",
-              "provero/onec_bridge.py",
-              "provero/report_generator.py",
-              "provero/unit_normalizer.py",
-              "provero/tabular_io.py",
-              "provero/strict_json.py",
-              "provero/notary.py",
-              "provero/anonymizer.py",
-              "provero/py.typed",
-              "schemas/1c_protocol.schema.json",
-              "schemas/evidence_bundle.schema.json",
-              "sbom.cdx.json",
-              "PROVENANCE.md",
-              "Makefile",
-              ".gitleaks.toml",
-              ".github/workflows/secret-scan.yml",
-              "examples/moscow_minstroy_rim_301.gge.xml",
-              "examples/grand_smeta_export.xml",
-              "examples/grand_smeta_2026_vat22.xml",
-              "examples/ks2_from_1c.csv",
-              "examples/sample_shadow_audit_report.md",
-              "reliability_lab/runner.py",
-              "reliability_lab/reports/BENCHMARK_REPORT.md",
-              "reliability_lab/reports/latest_benchmark.json",
-              "tests/test_provero_mvk.py",
-              "Dockerfile",
-              "pyproject.toml",
-              "site/.nojekyll",
-              "site/index.html",
-              "site/demo.html",
-              "site/pitch.html",
-              "site/assets/styles.css",
-              "site/assets/favicon.svg",
-              "docs/assets/logo.svg",
-              "docs/assets/logo-on-dark.svg",
-              "README.en.md",
-              "CLAIMS_REGISTRY.md",
-              "BANNED_CLAIMS.txt",
-              "evidence.json",
-              "CHANGELOG.md",
-              "CONTRIBUTING.md",
-              "CODE_OF_CONDUCT.md",
-              "SUPPORT.md",
-              "LICENSE",
-              "LIMITS.md",
-              "NOTICE.md",
-              "SECURITY.md",
-              "CITATION.cff",
-          ]
-          for req in required:
-              if not (root / req).exists():
-                  errors.append(f"Missing required asset: {req}")
+      - name: Run the test suite (pytest)
+        run: pytest -q
 
-          if errors:
-              print("\n".join(errors))
-              sys.exit(1)
+      - name: CLI on the demo act (payment stopped, exit code 2, UTF-8 output)
+        run: |
+          set +e
+          python -m provero.cli audit --gge examples/moscow_zhk_estimate.gge.xml \
+            --ks2 examples/ks2_07_overpayment.xml --ks6a examples/ks6a_prior.json --format 1c-json > protocol.json
+          code=$?
+          set -e
+          test "$code" -eq 2
+          python -c "import json; c = json.load(open('protocol.json', encoding='utf-8')); assert c['ИтогоВыявленоПереплатРуб'] == '1850000.06', c"
 
-          print(f"Docs & assets audit passed: {len(md_files)} markdown files and {len(required)} core assets verified.")
-          EOF
+  docs-and-site-audit:
+    name: Evidence, claims, links & submission package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install package (hash-pinned tooling)
+        run: |
+          python -m pip install --require-hashes -r requirements/dev.lock -r requirements/build.lock
+          python -m pip install --no-deps --no-build-isolation -e .
+
+      # evidence.json is rebuilt from the code and compared; every number in the texts is compared with it.
+      - name: Verify evidence.json and the numbers in every text
+        run: python scripts/build_evidence.py --verify
+
+      - name: Banned claims in every text, slide and speaker note
+        run: python scripts/lint_claims.py
+
+      - name: Relative links and anchors in Markdown and HTML
+        run: python scripts/check_links.py
+
+      - name: Brand, <br> tags and required repository assets
+        run: python scripts/check_repo.py
+
+      - name: Application texts fit the form (character counts)
+        run: python scripts/check_application.py

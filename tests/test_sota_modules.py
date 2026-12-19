@@ -56,12 +56,8 @@ def test_strict_json_rejects_duplicate_keys_nan_surrogates_and_depth() -> None:
 def test_rfc8785_jcs_utf16_key_ordering_and_numbers() -> None:
     # RFC 8785 section 3.2.3: keys sorted by UTF-16 code units (BMP < supplementary)
     obj = {"\u20ac": "Euro", "\r": "CR", "\n": "LF", "1": "One", "\U0001f600": "Emoji", "\u0080": "Ctrl"}
-    assert canonical_jcs(obj) == (
-        '{"\\n":"LF","\\r":"CR","1":"One","\u0080":"Ctrl","€":"Euro","😀":"Emoji"}'
-    )
-    assert canonical_jcs({"z": -0.0, "a": 1.0, "b": True, "c": None}) == (
-        '{"a":1,"b":true,"c":null,"z":0}'
-    )
+    assert canonical_jcs(obj) == ('{"\\n":"LF","\\r":"CR","1":"One","\u0080":"Ctrl","€":"Euro","😀":"Emoji"}')
+    assert canonical_jcs({"z": -0.0, "a": 1.0, "b": True, "c": None}) == ('{"a":1,"b":true,"c":null,"z":0}')
     with pytest.raises(StrictJsonError):
         canonical_jcs({"big": 2**53})
 
@@ -99,9 +95,7 @@ def test_merkle_compact_inclusion_and_consistency_proofs() -> None:
         assert MerkleEvidenceLedger.verify_compact_inclusion(
             ledger.entries[idx].entry_hash, idx, tree_size, proof, full_root
         )
-        assert not MerkleEvidenceLedger.verify_compact_inclusion(
-            "0" * 64, idx, tree_size, proof, full_root
-        )
+        assert not MerkleEvidenceLedger.verify_compact_inclusion("0" * 64, idx, tree_size, proof, full_root)
 
     # RFC 6962/9162 consistency proofs across all (old_size, new_size) pairs
     for old_size in (1, 2, 3, 4, 5, 7, 8, 10, 11):
@@ -219,8 +213,7 @@ def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: P
         gge_xml=gge_src,
         ks2_acts_xml=[ks2_file.read_text(encoding="utf-8")],
         prior_ks6a_cumulative={
-            k: Decimal(str(v))
-            for k, v in json.loads(ks6a_file.read_text(encoding="utf-8")).items()
+            k: Decimal(str(v)) for k, v in json.loads(ks6a_file.read_text(encoding="utf-8")).items()
         },
     )
     anon_report = kernel.run_construction_audit(

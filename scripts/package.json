@@ -1,0 +1,9 @@
+{
+  "name": "provero-site-check",
+  "private": true,
+  "description": "axe-core for the accessibility pass of scripts/check_site.py (the browser itself is Python Playwright from requirements/site.lock)",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "axe-core": "4.14.1"
+  }
+}

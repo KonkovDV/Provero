@@ -1,0 +1,49 @@
+name: Security
+
+# Secrets are scanned by secret-scan.yml (gitleaks, whole history); this workflow audits dependencies.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  python-dependencies:
+    name: Known vulnerabilities in pinned dependencies (pip-audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pip-audit into its own environment (hash-pinned)
+        run: |
+          python -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/python" -m pip install --require-hashes -r requirements/tools.lock
+      # The kernel has no runtime dependencies (evidence.json: runtime_dependency_count = 0);
+      # every lock the CI installs from is audited instead.
+      - name: Audit every lock file
+        run: |
+          for lock in requirements/dev.lock requirements/build.lock requirements/site.lock requirements/tools.lock; do
+            echo "::group::$lock"
+            "$RUNNER_TEMP/tools/bin/pip-audit" --require-hashes --disable-pip -r "$lock"
+            echo "::endgroup::"
+          done
+      - name: CycloneDX SBOM of the CI toolchain
+        run: |
+          "$RUNNER_TEMP/tools/bin/cyclonedx-py" requirements requirements/dev.lock --output-format JSON --output-file sbom-dev.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom-dev.cdx.json
+          retention-days: 30

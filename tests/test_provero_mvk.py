@@ -266,9 +266,7 @@ def test_merkle_ledger_detects_single_byte_admin_tampering() -> None:
     _, root = ledger.anchor_root()
     for idx in range(6):
         proof = ledger.inclusion_proof(idx)
-        assert MerkleEvidenceLedger.verify_inclusion_proof(
-            ledger.entries[idx].entry_hash, proof, root
-        )
+        assert MerkleEvidenceLedger.verify_inclusion_proof(ledger.entries[idx].entry_hash, proof, root)
     assert ledger.verify_integrity() == (True, "OK")
 
     # Mutating caller copy of payload MUST NOT affect immutable frozen entry
@@ -472,7 +470,9 @@ def test_minstroy_nested_xxe_rejected() -> None:
     <!DOCTYPE Construction [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
     <Construction><Object><ObjectCode>&xxe;</ObjectCode></Object></Construction>
     """
-    res = audit_construction_package(malicious, ["<KS2Act actId='A1'><Line code='X' unit='м3' qty='1' unitPrice='1' total='1'/></KS2Act>"])
+    res = audit_construction_package(
+        malicious, ["<KS2Act actId='A1'><Line code='X' unit='м3' qty='1' unitPrice='1' total='1'/></KS2Act>"]
+    )
     assert res.verdict == "BLOCKED_MALFORMED"
     assert res.findings[0].finding_type == "MALFORMED_XML"
 
@@ -485,12 +485,16 @@ def test_minstroy_nested_xxe_rejected() -> None:
 def test_f01_rejects_negative_ks2_qty_and_negative_ks6a() -> None:
     gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
     neg_act = '<KS2Act actId="NEG"><Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-500" unitPrice="3250.00" total="-1625000.00"/></KS2Act>'
-    res = audit_construction_package(gge, [neg_act], prior_ks6a_cumulative={"GESN-06-01-001": Decimal("1140")})
+    res = audit_construction_package(
+        gge, [neg_act], prior_ks6a_cumulative={"GESN-06-01-001": Decimal("1140")}
+    )
     assert res.verdict == "BLOCKED_MALFORMED"
 
     res_ks6a = audit_construction_package(
         gge,
-        ['<KS2Act actId="OK"><Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="10" unitPrice="3250.00" total="32500.00"/></KS2Act>'],
+        [
+            '<KS2Act actId="OK"><Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="10" unitPrice="3250.00" total="32500.00"/></KS2Act>'
+        ],
         prior_ks6a_cumulative={"GESN-06-01-001": Decimal("-100")},
     )
     assert res_ks6a.verdict == "BLOCKED_MALFORMED"
@@ -499,9 +503,15 @@ def test_f01_rejects_negative_ks2_qty_and_negative_ks6a() -> None:
 def test_f02_verdict_never_downgrades_and_wdl_enforced() -> None:
     gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
     ks2 = (ROOT / "examples" / "ks2_07_overpayment.xml").read_text(encoding="utf-8")
-    ks6a = {"GESN-06-01-001": Decimal("1140"), "GESN-06-01-019": Decimal("0"), "GESN-08-02-001": Decimal("400")}
+    ks6a = {
+        "GESN-06-01-001": Decimal("1140"),
+        "GESN-06-01-019": Decimal("0"),
+        "GESN-08-02-001": Decimal("400"),
+    }
     # Kernel has A5/50M default, but contract strictly restricts to A2 / 100k -> HITL triggered on payment
-    kernel = ProveroKernel(autonomy_level=AutonomyLevel.A5_RESTRICTED, hard_ruin_limit_rub=Decimal("50000000"))
+    kernel = ProveroKernel(
+        autonomy_level=AutonomyLevel.A5_RESTRICTED, hard_ruin_limit_rub=Decimal("50000000")
+    )
     contract = WDLContract(
         contract_id="urn:provero:test:no-downgrade",
         intent="Audit must not downgrade overpayment to HITL",
@@ -618,14 +628,22 @@ def test_f05_f13_mandat_nan_dynamic_date_and_inn_checksum() -> None:
 def test_f07_late_doctype_after_2048_chars_rejected() -> None:
     pad = "<!-- " + ("X" * 3000) + " -->"
     late_xxe = f'<?xml version="1.0"?>{pad}<!DOCTYPE foo [<!ENTITY e "1">]><GgeEstimate objectId="X"><Item code="A" unit="м3" qty="1" unitPrice="1"/></GgeEstimate>'
-    res = audit_construction_package(late_xxe, ['<KS2Act actId="A1"><Line code="A" unit="м3" qty="1" unitPrice="1" total="1"/></KS2Act>'])
+    res = audit_construction_package(
+        late_xxe, ['<KS2Act actId="A1"><Line code="A" unit="м3" qty="1" unitPrice="1" total="1"/></KS2Act>']
+    )
     assert res.verdict == "BLOCKED_MALFORMED"
 
 
 def test_f10_f15_f16_dedup_duplicate_code_empty_package_and_salami() -> None:
     # F-15: Duplicate code in .gge rejected
     dup_gge = '<GgeEstimate objectId="D"><Item code="A" unit="м3" qty="10" unitPrice="100"/><Item code="A" unit="м3" qty="99" unitPrice="100"/></GgeEstimate>'
-    assert audit_construction_package(dup_gge, ['<KS2Act actId="1"><Line code="A" unit="м3" qty="1" unitPrice="100" total="100"/></KS2Act>']).verdict == "BLOCKED_MALFORMED"
+    assert (
+        audit_construction_package(
+            dup_gge,
+            ['<KS2Act actId="1"><Line code="A" unit="м3" qty="1" unitPrice="100" total="100"/></KS2Act>'],
+        ).verdict
+        == "BLOCKED_MALFORMED"
+    )
 
     # F-16: Empty acts list rejected
     ok_gge = '<GgeEstimate objectId="O"><Item code="A" unit="м3" grade="B25" qty="10" unitPrice="100.00"/></GgeEstimate>'
@@ -776,7 +794,7 @@ def _write_minimal_xlsx(path: Path, rows: list[list[str]], *, inject_xxe: bool =
         '<?xml version="1.0" encoding="UTF-8"?>'
         f"{doctype}"
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        f'<sheetData>{"".join(row_xml_parts)}</sheetData></worksheet>'
+        f"<sheetData>{''.join(row_xml_parts)}</sheetData></worksheet>"
     )
     ss_items = "".join(f"<si><t>{s}</t></si>" for s in strings)
     ss_xml = (
@@ -934,7 +952,9 @@ def test_excel_xlsx_xxe_rejected(tmp_path: Path) -> None:
 def test_cp1251_semicolon_csv_1c_export_audit(tmp_path: Path) -> None:
     csv_path = tmp_path / "ks2_cp1251.csv"
     ks6a_csv = tmp_path / "ks6a_cp1251.csv"
-    csv_text = "Шифр;Ед. изм.;Марка;Количество;Цена;Сумма\nGESN-06-01-001;куб. м;B25;100;3 250,00;325 000,00\n"
+    csv_text = (
+        "Шифр;Ед. изм.;Марка;Количество;Цена;Сумма\nGESN-06-01-001;куб. м;B25;100;3 250,00;325 000,00\n"
+    )
     ks6a_text = "Шифр;Выполнено\nGESN-06-01-001;500\n"
     csv_path.write_bytes(csv_text.encode("cp1251"))
     ks6a_csv.write_bytes(ks6a_text.encode("cp1251"))
@@ -973,9 +993,7 @@ def test_scaled_unit_price_overcharge_caught_accurately() -> None:
     assert res.findings[0].finding_type == "PRICE_OVERCHARGE"
 
 
-def test_cli_grand_smeta_csv_1c_protocol_smoke(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_grand_smeta_csv_1c_protocol_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out_1c = tmp_path / "gs_1c.json"
     monkeypatch.setenv("PROVERO_SIGNING_KEY", "gs-key")
     code = cli_main(
@@ -1172,9 +1190,7 @@ def test_n04_xlsx_uncached_formula_and_missing_total_or_qty_rejected(tmp_path: P
 
     # 3. CSV work row with missing qty must fail (never silently dropped)
     missing_qty_csv = tmp_path / "missing_qty.csv"
-    missing_qty_csv.write_text(
-        "Код;Кол-во;Цена;Сумма\nGESN-06-01-001;;3250;32500\n", encoding="utf-8"
-    )
+    missing_qty_csv.write_text("Код;Кол-во;Цена;Сумма\nGESN-06-01-001;;3250;32500\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Incomplete KS-2 work row"):
         tabular_ks2_to_xml(missing_qty_csv)
 
@@ -1347,9 +1363,10 @@ def test_n08_onec_bridge_empty_key_require_hmac_and_replay_window() -> None:
     # Signed protocol contains UUID4 nonce & UTC timestamp and passes freshness window
     signed = to_1c_protocol(report, signing_key=b"secret-key", require_hmac=True)
     assert len(signed["ИдентификаторПротокола"]) >= 32
-    assert verify_1c_protocol(
-        signed, signing_key=b"secret-key", require_hmac=True, max_age_seconds=300
-    ) == (True, "OK")
+    assert verify_1c_protocol(signed, signing_key=b"secret-key", require_hmac=True, max_age_seconds=300) == (
+        True,
+        "OK",
+    )
 
     # Tampered stale timestamp fails freshness check (even if checksum is recomputed)
     stale = dict(signed)
@@ -1441,9 +1458,7 @@ def test_f10_confirmed_overpayment_separated_from_material_risk_reserve() -> Non
     ks2 = (ROOT / "examples" / "ks2_07_overpayment.xml").read_text(encoding="utf-8")
     ks6a = {
         k: Decimal(str(v))
-        for k, v in json.loads(
-            (ROOT / "examples" / "ks6a_prior.json").read_text(encoding="utf-8")
-        ).items()
+        for k, v in json.loads((ROOT / "examples" / "ks6a_prior.json").read_text(encoding="utf-8")).items()
     }
     res = audit_construction_package(gge, [ks2], prior_ks6a_cumulative=ks6a)
     assert res.verdict == "BLOCKED_OVERPAYMENT"
@@ -1565,9 +1580,3 @@ def test_ext03_425fz_2026_vat_22_and_transitional_20_mismatch() -> None:
     res_bad = audit_construction_package(est_22, [wrong_20_act])
     assert res_bad.verdict == "BLOCKED_OVERPAYMENT"
     assert any(f.finding_type == "VAT_MISMATCH" for f in res_bad.findings)
-
-
-
-
-
-

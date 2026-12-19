@@ -101,9 +101,7 @@ class ProveroKernel:
         )
 
         # 2. CaMeL payment/document authorization gate + mandatory Hard Ruin Boundary check (N-10)
-        effective_amount = (
-            audit.total_claimed_rub if payment_amount_rub is None else payment_amount_rub
-        )
+        effective_amount = audit.total_claimed_rub if payment_amount_rub is None else payment_amount_rub
         exceeds_hard_ruin = (
             effective_amount.is_finite() and effective_amount > active_guard.hard_ruin_limit_rub
         )

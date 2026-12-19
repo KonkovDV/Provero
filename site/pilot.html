@@ -1,0 +1,106 @@
+<!--page
+title: Пилот: Shadow Audit за 48 часов — Проверо.Строй
+description: Как проходит пилот «Проверо.Строй»: архив актов КС-2 одного объекта проверяется в контуре заказчика за 48 часов, без подключения к 1С. Шаги, ответы службе безопасности, цены.
+-->
+<section class="page-hero">
+  <div class="container">
+    <p class="section-kicker">Пилот</p>
+    <h1>Shadow Audit: архив ваших актов за 48&nbsp;часов</h1>
+    <p class="lead">Проверяем архив актов КС-2 одного объекта в вашем контуре — без подключения к 1С и без передачи данных нам. Результат: отчёт для финансового директора и протокол по каждому акту.</p>
+  </div>
+</section>
+
+<section id="steps" class="section" aria-labelledby="steps-title">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="steps-title">Как проходит</h2>
+    </div>
+    <ol class="steps">
+      <li><h3>Договор и NDA</h3><p>Фиксируем объект, период и состав выгрузки. Решение о пилоте принимает финансовый директор или служба безопасности.</p></li>
+      <li><h3>Выгрузка</h3><p>Смета (<code>.gge</code>, «Гранд-Смета», Excel), акты КС-2 и КС-6а за период. По желанию — обезличивание командой <code>provero anonymize</code> на вашей стороне.</p></li>
+      <li><h3>Прогон, 48 часов</h3><p>Контейнер запускается на вашем сервере или ноутбуке службы безопасности без сети и с файловой системой только для чтения.</p></li>
+      <li><h3>Разбор</h3><p>Отчёт и находки разбираем с вашими инженерами: что подтверждено документами, что нужно проверить на объекте.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section id="deliverables" class="section section-alt" aria-labelledby="deliverables-title">
+  <div class="container">
+    <div class="grid-2">
+      <div class="card">
+        <h2 id="deliverables-title" class="h3">Что вы получаете</h2>
+        <ul class="list-yes">
+          <li>Отчёт для финансового директора — как <a href="report.html">образец на демо-комплекте</a>.</li>
+          <li>Протокол для 1С по каждому акту, подписанный вашим ключом.</li>
+          <li>Журнал проверок, который можно перепроверить без нас.</li>
+          <li>Список находок: подтверждённые отдельно от оценочных.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2 class="h3">Что нужно от вас</h2>
+        <ul class="list-yes">
+          <li>Выгрузки сметы, актов КС-2 и КС-6а одного объекта.</li>
+          <li>Сервер или виртуальная машина с Docker либо ноутбук службы безопасности.</li>
+          <li>Ответственный со стороны заказчика.</li>
+          <li>Около двух часов инженера-сметчика на разбор находок.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="security" class="section" aria-labelledby="security-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="section-kicker">Служба безопасности и ИТ</p>
+      <h2 id="security-title">Шесть вопросов, которые задают до пилота</h2>
+    </div>
+    <div class="grid-2 qa">
+      <div class="card"><h3>Данные уйдут наружу?</h3><p>Нет. Контейнер запускается с <code>--network none --read-only</code>; проверку можно провести на обезличенных данных, ключ обезличивания остаётся у вас.</p></div>
+      <div class="card"><h3>Нейросеть ошибётся в деньгах?</h3><p>Нейросети в расчёте нет. Суммы считает детерминированный код на <code>Decimal</code>: один и тот же вход даёт один и тот же результат.</p></div>
+      <div class="card"><h3>Что-то изменится в 1С?</h3><p>Нет. В версии {{version}} подключения к 1С нет: протокол — это файл, который вы загружаете сами. Расширение <code>.cfe</code> появится в v0.2.</p></div>
+      <div class="card"><h3>Как понять, что отчёт не подменили?</h3><p>Протокол подписан HMAC вашим ключом, выводы записаны в журнал Меркла, а команда <code>provero verify-protocol</code> проверяет и то и другое.</p></div>
+      <div class="card"><h3>Что внутри образа?</h3><p>Исходный код открыт для проверки, внешних библиотек при работе {{deps}}, состав зафиксирован в SBOM, а <a href="{{repo}}/blob/main/Dockerfile">Dockerfile</a> лежит в репозитории.</p></div>
+      <div class="card"><h3>Что останется у нас после пилота?</h3><p>Ничего. Отчёты, протоколы и журнал остаются у вас; копий данных мы не храним.</p></div>
+    </div>
+    <p class="calc-note">Подробнее — в <a href="{{repo}}/blob/main/SECURITY.md">политике безопасности</a> и <a href="{{repo}}/blob/main/LIMITS.md">границах версии</a>.</p>
+  </div>
+</section>
+
+<section id="prices" class="section section-alt" aria-labelledby="prices-title">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="prices-title">Цены</h2>
+      <p>Цены предварительные и уточняются по итогам первых пилотов.</p>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="prices-title">
+      <table>
+        <thead><tr><th scope="col">Что</th><th scope="col">Объём</th><th scope="col">Цена</th></tr></thead>
+        <tbody>
+          <tr><td>Shadow Audit, первые два заказчика</td><td>архив одного объекта, 48 часов</td><td>200&nbsp;тыс.&nbsp;₽</td></tr>
+          <tr><td>Shadow Audit</td><td>архив одного объекта, 48 часов</td><td>400–500&nbsp;тыс.&nbsp;₽</td></tr>
+          <tr><td>Подписка, тариф 1</td><td>50–100 актов в месяц</td><td>3,0–4,2&nbsp;млн&nbsp;₽ в год</td></tr>
+          <tr><td>Подписка, тариф 2</td><td>200–300 актов в месяц</td><td>7,8&nbsp;млн&nbsp;₽ в год</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="limits" class="section" aria-labelledby="limits-title">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="limits-title">Ограничения пилота на версии {{version}}</h2>
+    </div>
+    <ul class="list-no">
+      <li>Сканы PDF не читаются: нужны XML, Excel или CSV.</li>
+      <li>Протокол загружается в 1С файлом; штатного расширения пока нет.</li>
+      <li>Журнал хранится в файлах, без WORM-хранилища.</li>
+      <li>На живых архивах заказчиков ядро ещё не работало — пилот и есть первая такая проверка.</li>
+    </ul>
+    <div class="cta-row">
+      <a href="demo.html" class="btn btn-primary">Попробовать на демо-комплекте</a>
+      <a href="https://github.com/KonkovDV" class="btn btn-outline">Связаться через GitHub</a>
+    </div>
+  </div>
+</section>

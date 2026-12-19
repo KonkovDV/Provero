@@ -7,6 +7,7 @@
 !provero/
 !reliability_lab/
 !examples/
+!requirements/build.lock
 
 **/__pycache__
 **/*.py[cod]

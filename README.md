@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://konkovdv.github.io/Provero/"><img alt="Сайт GitHub Pages" src="https://img.shields.io/badge/%D1%81%D0%B0%D0%B9%D1%82-GitHub_Pages-059669?style=for-the-badge"></a>
   <a href="https://konkovdv.github.io/Provero/demo.html"><img alt="Интерактивное демо" src="https://img.shields.io/badge/%D0%B4%D0%B5%D0%BC%D0%BE-%D0%BE%D1%84%D0%BB%D0%B0%D0%B9%D0%BD_%D1%81%D1%82%D0%B5%D0%BD%D0%B4-0F172A?style=for-the-badge"></a>
-  <a href="https://konkovdv.github.io/Provero/pitch.html"><img alt="Презентация 12 слайдов" src="https://img.shields.io/badge/%D0%BF%D0%B8%D1%82%D1%87--%D0%B4%D0%B5%D0%BA-12_%D1%81%D0%BB%D0%B0%D0%B9%D0%B4%D0%BE%D0%B2_%2F_PDF-2563EB?style=for-the-badge"></a>
+  <a href="https://konkovdv.github.io/Provero/pitch.html"><img alt="Презентация 11 слайдов" src="https://img.shields.io/badge/%D0%BF%D0%B8%D1%82%D1%87--%D0%B4%D0%B5%D0%BA-11_%D1%81%D0%BB%D0%B0%D0%B9%D0%B4%D0%BE%D0%B2_%2F_PDF-2563EB?style=for-the-badge"></a>
   <a href="examples/sample_shadow_audit_report.md"><img alt="Отчёт CFO" src="https://img.shields.io/badge/%D0%BE%D1%82%D1%87%D1%91%D1%82_CFO-Shadow_Audit-B45309?style=for-the-badge"></a>
 </p>
 
@@ -43,7 +43,7 @@
 | :--- | :--- | :--- |
 | **Витрина проекта + Калькулятор ROI** | 10-секундный обзор «Проверо.Строй», матрица зрелости и калькулятор окупаемости | **[konkovdv.github.io/Provero](https://konkovdv.github.io/Provero/)** *(локально: [site/index.html](site/index.html))* |
 | **Интерактивное демо (офлайн в браузере)** | Проверка КС-2 + `.gge` (`1 365 000 ₽` + `485 000 ₽`), загрузка своих XML/CSV, протокол 1С | **[konkovdv.github.io/Provero/demo.html](https://konkovdv.github.io/Provero/demo.html)** *(локально: [site/demo.html](site/demo.html))* |
-| **12-слайдовая презентация (16:9 + PDF)** | Питч-дек под 11-й поток МИК и пилоты с экспортом в PDF в 1 клик | **[konkovdv.github.io/Provero/pitch.html](https://konkovdv.github.io/Provero/pitch.html)** *(локально: [site/pitch.html](site/pitch.html))* |
+| **11-слайдовая презентация (16:9 + PDF)** | Питч-дек под 11-й поток МИК и пилоты с экспортом в PDF в 1 клик (готовые PDF — в [academy/](academy/)) | **[konkovdv.github.io/Provero/pitch.html](https://konkovdv.github.io/Provero/pitch.html)** *(локально: [site/pitch.html](site/pitch.html))* |
 | **Образец отчёта CFO (Shadow Audit)** | Готовый управленческий протокол с раздельным учётом переплат, 1С-статусом и RFC 6962 | **[examples/sample_shadow_audit_report.md](examples/sample_shadow_audit_report.md)** |
 | **Реестр утверждений и `evidence.json`** | Каждое число с командой воспроизведения, источником и CI-проверкой `BANNED_CLAIMS.txt` | **[CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md)** · **[evidence.json](evidence.json)** |
 | **Отчёт `Provero Reliability Lab` (CI)** | Внутренний тест-стенд **1 050 кейсов** (вкл. 80 на реальных форматах РФ и 50/50 обходов без regex) | **[reliability_lab/reports/BENCHMARK_REPORT.md](reliability_lab/reports/BENCHMARK_REPORT.md)** |
@@ -68,7 +68,7 @@
 
 | Уровень зрелости | Состав возможностей | Способ независимой проверки |
 | :--- | :--- | :--- |
-| **1. Реализовано в `v0.1` и проверяется в CI (декабрь 2026)** | Исполняемый Python MVP ([provero/](provero/)): валидатор `WDL 1.0`, детерминированный парсер `.gge` (Минстрой РИМ/БИМ 783/пр, Гранд-Смета, Excel `.xlsx`, 1С CSV, **НДС 20%/22% 425-ФЗ**) на `Decimal`, подписанный JSON-протокол для `1С:ERP`/`1С:УСО` ([onec_bridge.py](provero/onec_bridge.py)), **AST-изолированный верификатор «Нотариус»** ([notary.py](provero/notary.py), `verify-protocol`), **офлайн-анонимайзер архивов** ([anonymizer.py](provero/anonymizer.py), `anonymize`), **Strict I-JSON RFC 7493 / JCS RFC 8785** ([strict_json.py](provero/strict_json.py)), генератор отчётов CFO ([report_generator.py](provero/report_generator.py)), `CaMeL` + `A0–A5`, fail-safe `Mandat`, `RFC 6962 / 9162 Merkle Ledger` (включая компактные доказательства включения и согласованности), JSON Schema ([schemas/](schemas/)), CycloneDX [sbom.cdx.json](sbom.cdx.json), [Dockerfile](Dockerfile) с SHA-256 пиннингом, **62 автотеста** [pytest](tests/), **`ruff` + `mypy` + `bandit` + `gitleaks`**, **1 050 кейсов** [Reliability Lab](reliability_lab/reports/BENCHMARK_REPORT.md) | `make check`, `ruff`, `mypy`, `bandit`, `gitleaks`, `pytest -v` и `reliability_lab.runner --enforce-gates` (исполняется в GitHub Actions CI) |
+| **1. Реализовано в `v0.1` и проверяется в CI (декабрь 2026)** | Исполняемый Python MVP ([provero/](provero/)): валидатор `WDL 1.0`, детерминированный парсер `.gge` (Минстрой РИМ/БИМ 783/пр, Гранд-Смета, Excel `.xlsx`, 1С CSV, **НДС 20%/22% 425-ФЗ**) на `Decimal`, подписанный JSON-протокол для `1С:ERP`/`1С:УСО` ([onec_bridge.py](provero/onec_bridge.py)), **AST-изолированный верификатор «Нотариус»** ([notary.py](provero/notary.py), `verify-protocol`), **офлайн-анонимайзер архивов** ([anonymizer.py](provero/anonymizer.py), `anonymize`), **Strict I-JSON RFC 7493 / JCS RFC 8785** ([strict_json.py](provero/strict_json.py)), генератор отчётов CFO ([report_generator.py](provero/report_generator.py)), `CaMeL` + `A0–A5`, fail-safe `Mandat`, `RFC 6962 / 9162 Merkle Ledger` (включая компактные доказательства включения и согласованности), JSON Schema ([schemas/](schemas/)), CycloneDX [sbom.cdx.json](sbom.cdx.json), [Dockerfile](Dockerfile) с SHA-256 пиннингом, **112 автотестов** [pytest](tests/), **`ruff` + `mypy` + `bandit` + `gitleaks`**, **1 050 кейсов** [Reliability Lab](reliability_lab/reports/BENCHMARK_REPORT.md) | `make check`, `ruff`, `mypy`, `bandit`, `gitleaks`, `pytest -v` и `reliability_lab.runner --enforce-gates` (исполняется в GitHub Actions CI) |
 | **2. Этап `v0.2` и полевая калибровка (H1 2027)** | Обкатка парсера на 2–3 живых архивах заказчиков, подключение локального OCR/VLM-контура для PDF-сканов договоров, штатное расширение `1С` (`.cfe`) и промышленный WORM (`S3 Object Lock` / SIEM) | 2–4 платных 48-часовых Shadow Audit (`0.8–1.2 млн ₽`) + 1–2 пилота на площадках МИК |
 | **3. Платформенный горизонт (2028–2031)** | Горизонтальный шлюз `Provero Guard` (MCP/A2A), распределённый кластер `Temporal + PostgreSQL + Cedar`, экспорт в MENA, киберфизический контур (`VDA 5050` / `Open-RMF`) и межорганизационный клиринг | Архитектурные спецификации [docs/01–18](docs/04_master_architecture.md) |
 
@@ -94,7 +94,7 @@ PROVERO_SIGNING_KEY=demo-key python -m provero.cli audit \
 
 | Статус внедрения | Конкретные технологии и стандарты | Где проверяется |
 | :--- | :--- | :--- |
-| **1. Реализовано в коде MVK и проверяется в CI** | Python 3.11+ (`0` сторонних runtime-зависимостей, `py.typed`, CycloneDX [sbom.cdx.json](sbom.cdx.json)), `WDL 1.0-rc`, `.gge` (783/пр + Гранд-Смета + `.xlsx`/CSV), `Decimal`, `Strict I-JSON RFC 7493` + `JCS RFC 8785`, `AST`-изолированный `Нотариус` (`verify-protocol`), офлайн-анонимайзер (`anonymize`), `CaMeL` + `A0–A5`, fail-safe `Mandat`, `RFC 6962 / 9162` Merkle Ledger (inclusion + consistency), `1С` JSON Schema + `HMAC`, `Dockerfile` (digest-pinning + `--read-only --network none`), `ruff` + `mypy` + `bandit` + `gitleaks` + `CodeQL` + `Scorecard` | `provero/`, `schemas/`, `tests/` (62 `pytest`), `reliability_lab/` (1 050 кейсов), `docker build` + GitHub Actions CI |
+| **1. Реализовано в коде MVK и проверяется в CI** | Python 3.11+ (`0` сторонних runtime-зависимостей, `py.typed`, CycloneDX [sbom.cdx.json](sbom.cdx.json)), `WDL 1.0-rc`, `.gge` (783/пр + Гранд-Смета + `.xlsx`/CSV), `Decimal`, `Strict I-JSON RFC 7493` + `JCS RFC 8785`, `AST`-изолированный `Нотариус` (`verify-protocol`), офлайн-анонимайзер (`anonymize`), `CaMeL` + `A0–A5`, fail-safe `Mandat`, `RFC 6962 / 9162` Merkle Ledger (inclusion + consistency), `1С` JSON Schema + `HMAC`, `Dockerfile` (digest-pinning + `--read-only --network none`), `ruff` + `mypy` + `bandit` + `gitleaks` + `CodeQL` + `Scorecard` | `provero/`, `schemas/`, `tests/` (112 `pytest`), `reliability_lab/` (1 050 кейсов), `docker build` + GitHub Actions CI |
 | **2. Действующие MIT-прототипы основателя (TRL 4)** | `PostgreSQL + Transactional Outbox + Tool Approval Gate` (`Vesta`), `39 правил МЧД/ЕГРЮЛ/Устав + OpenAPI 3.1` (`Mandat`), `ISO-19650 / IFC / React Diff UI` (`AeroBIM`), `W3C VC 2.0 + 152-ФЗ` (`fsp-talent`), `ROS 2 + Isaac Sim` (`DeftSort`) | Реестр commit SHA в [NOTICE.md](NOTICE.md) и [docs/18](docs/18_founder_engineering_assets_and_ip_audit.md) |
 | **3. Выбрано для промышленного релиза (2027–2028)** | `Temporal` (durable execution), `Cedar / OPA` (политики), `MCP / A2A` шлюз (`Provero Guard`), `SPIFFE` (идентичность сервисов), `OpenTelemetry GenAI`, локальные open-weights LLM (vLLM) | [docs/04](docs/04_master_architecture.md), [docs/06](docs/06_verification_trust_security.md), [docs/10](docs/10_strategy_wedge_and_roadmap_5y.md) |
 | **4. Исследовательский горизонт (2029–2031)** | `OCEL 2.0` process mining, `VDA 5050` / `Open-RMF` / `Simplex Safety` (Physical AI), формальная верификация TLA+/Lean 4, межорганизационный клиринг | [docs/07](docs/07_physical_ai_and_robotics.md), [docs/05](docs/05_wdl_and_formal_model.md) |
@@ -152,27 +152,32 @@ Provero/
 ├── reliability_lab/                # Внутренний тест-стенд (1 050 кейсов, 80 реальных форматов, 50 обходов без regex)
 │   ├── runner.py                   # Воспроизводимый раннер с жёсткими порогами CI (`--enforce-gates`)
 │   └── reports/                    # Автоматические отчёты BENCHMARK_REPORT.md и latest_benchmark.json
-├── tests/                          # 62 автотеста pytest (форматы РФ, 425-ФЗ, AST-изоляция, RFC 8785/9162, анонимайзер, F-01..N-12)
-├── examples/                       # Фикстуры (.gge, Гранд-Смета, 425-ФЗ НДС 22%, 1С CSV) + sample_shadow_audit_report.md
+├── tests/                          # 112 автотестов pytest (форматы РФ, 425-ФЗ, AST-изоляция, RFC 8785/9162, анонимайзер, F-01..N-12)
+├── examples/                       # Фикстуры (.gge, Гранд-Смета, 425-ФЗ НДС 22%, 1С CSV и .xlsx) + sample_shadow_audit_report.md
 ├── .github/workflows/
-│   ├── docs-audit.yml              # CI: ruff + mypy + bandit + 62 pytest + Reliability Lab + Docker + claims lint
+│   ├── docs-audit.yml              # CI: Python 3.11–3.13, Windows, Docker-цепочка без сети, 112 pytest, Reliability Lab, гейты чисел и утверждений
+│   ├── security.yml                # pip-audit по lock-файлам и SBOM (CycloneDX)
 │   ├── codeql.yml                  # Статический анализ безопасности CodeQL (Python + JS)
 │   ├── scorecard.yml               # Еженедельный аудит цепочки поставок OpenSSF Scorecard
 │   ├── secret-scan.yml             # Сканирование секретов gitleaks (SHA-256 pinned) по всей истории git
-│   └── pages.yml                   # Автодеплой каталога site/ на GitHub Pages
-├── site/                           # Автономная витрина GitHub Pages (работает и 100% офлайн)
-│   ├── index.html                  # Лендинг, матрица зрелости и интерактивный калькулятор ROI
-│   ├── demo.html                   # 4-режимный «Режим жюри» (Бизнес, ИБ, Банк, CI-бенчмарк)
-│   ├── pitch.html                  # 12-слайдовая презентация 16:9 с 1-кликовым экспортом в PDF
-│   └── assets/styles.css           # Дизайн-система «Проверо»
+│   └── pages.yml                   # Сборка сайта из шаблонов, проверка в браузере, деплой из main
+├── site/                           # Шаблоны витрины GitHub Pages; числа подставляет scripts/build_site.py (site/README.md)
+│   ├── index.html                  # Лендинг и калькулятор окупаемости
+│   ├── demo.html                   # Проверка демо-акта и своих файлов в браузере, без сети
+│   ├── pilot.html                  # Пилот: шаги, вопросы службы безопасности, цены, ограничения
+│   ├── evidence.html               # Числа сборки и как их повторить
+│   └── pitch.html                  # Презентация 16:9, 11 слайдов по памятке Академии
+├── academy/                        # Пакет подачи: PDF презентации, тексты заявки, чек-лист и сроки (academy/README.md)
+├── scripts/                        # Сборка и проверки: evidence, утверждения, ссылки, сайт, презентация, тексты заявки
 ├── startup/                        # Конкурсный пакет 11-го потока «Академии инноваторов» (S1–S9)
-└── docs/                           # Академическая, архитектурная и инвестиционная база (01–18)
+├── docs/                           # Академическая, архитектурная и инвестиционная база (01–18)
+└── AGENTS.md                       # Правила для ИИ-агентов, которые работают в репозитории
 ```
 
 ### Локальный запуск стенда и экспорт презентации в PDF
 
-* **Автономный «Режим жюри»:** откройте локальный файл [site/demo.html](site/demo.html) в любом современном браузере — все три сценария проверки, хэширование `SHA-256` и выгрузка `Evidence Bundle (.json)` работают полностью офлайн без сервера и интернета.
-* **Экспорт презентации PDF под любую программу:** откройте [site/pitch.html](site/pitch.html) в Chrome/Edge, выберите нужный пресет 12-го слайда (Универсальный, «1С: ИИ Вызов» / Сколково, Build UP / ДОМ.РФ, Корпоративные акселераторы или МИК), нажмите **«Сохранить в PDF (16:9)»** (`Ctrl+P`), выберите *Поля: Нет* и включите *Фоновая графика*.
+* **Демо локально:** `make site` собирает сайт из шаблонов в `_site/` (числа берутся из `evidence.json`), `make site-check` открывает каждую страницу в браузере на 8 ширинах и в двух темах. Опубликованная версия — [konkovdv.github.io/Provero/demo.html](https://konkovdv.github.io/Provero/demo.html): проверка идёт в браузере, файлы не уходят в сеть.
+* **Презентация в PDF:** `make deck` печатает [site/pitch.html](site/pitch.html) в `academy/1-presentation/provero-academy-pitch.pdf` и в варианты для «1С: ИИ Вызов» и МТС StartUp Hub (`academy/3-other-programs/`) и проверяет каждый файл: 11 страниц, 16:9, встроенные шрифты, до 10 МБ.
 
 ---
 
@@ -183,7 +188,7 @@ Provero/
 | № | Файл | Содержание | Назначение |
 | :-: | :--- | :--- | :--- |
 | **S1** | [01_startup_one_pager.md](startup/01_startup_one_pager.md) | **Универсальный One-Pager:** 10-секундная суть `Проверо.Строй`, макроданные ЦБ РФ и Росстата, 48ч Shadow Audit, 2 тарифа и вехи H1 2027 | Рассылка в любые акселераторы, корпорации, банки и фонды |
-| **S3** | [03_pitch_deck_12_slides.md](startup/03_pitch_deck_12_slides.md) | **Автономный питч-дек (12 слайдов):** единый фокус на `Проверо.Строй` (`3.0–4.2` и `7.8 млн ₽ ARR`), НДС 22% (425-ФЗ), карта конкурентов РФ и модульный Слайд 12 | Текстовая основа (интерактивная PDF-вёрстка — в [site/pitch.html](site/pitch.html)) |
+| **S3** | [03_pitch_deck_12_slides.md](startup/03_pitch_deck_12_slides.md) | **Исходный сценарий питч-дека на 12 слайдов** (версия для подачи — 11 слайдов по памятке Академии, [academy/](academy/README.md)): единый фокус на `Проверо.Строй` (`3.0–4.2` и `7.8 млн ₽ ARR`), НДС 22% (425-ФЗ), карта конкурентов РФ и модульный Слайд 12 | Текстовая основа (интерактивная PDF-вёрстка — в [site/pitch.html](site/pitch.html)) |
 | **S4** | [04_pitch_script_and_qa.md](startup/04_pitch_script_and_qa.md) | **Скрипты выступления (1 мин и 3 мин) + 12 ответов Murder Board + 20 возражений** (экономика, 1С, команда, `Verification SLA`, ИБ и Pre-Seed) | Подготовка к защитам, корпоративным встречам и Демо-дням |
 | **S6** | [06_vc_data_room_and_investor_prep.md](startup/06_vc_data_room_and_investor_prep.md) | **Комплект к венчурным фондам:** структура VC Data Room (12 разделов), Partner Meeting, 3-сценарная финмодель, каптейбл и 15 пунктов DD | Подготовка к Pre-Seed (35–60 млн ₽) |
 | **S7** | [07_custdev_loi_and_cto_kit.md](startup/07_custdev_loi_and_cto_kit.md) | **Операционный комплект:** карта ЛПР, скрипты CustDev, шаблон LoI, шаблон эдвайзера, 3-ролевой план команды, **`Verification SLA`** и чек-лист ФСИ | Продажи Shadow Audit, команда и подача в ФСИ «Старт-ИИ-1» |
@@ -250,11 +255,14 @@ flowchart TB
 | **16** | [16_strategic_synthesis_and_dual_track_gtm.md](docs/16_strategic_synthesis_and_dual_track_gtm.md) | Системный синтез стратегии: отстройка от `1С:РПД` (3.50 ₽/стр.), карта `MCP Security`, двухконтурный выход и 5 приоритетных действий до 25 января | Основатель / Руководство |
 | **17** | [17_academy_cohorts_8_9_10_and_global_benchmarks.md](docs/17_academy_cohorts_8_9_10_and_global_benchmarks.md) | Эмпирический разбор награждений 8–10 потоков АИ (все 9 лауреатов МВФ), макроданные ЦБ РФ и Москвы (2026), пилоты и гранты МИК, мировые сделки 2025–2026 (`Trimble/Document Crunch`, `Trunk Tools`, `Check Point/Lakera`, `Palo Alto/Protect AI`) и стандарты (`OWASP Agentic 2026`, `NIST`) | Основатель / Отбор МИК / VC |
 | **18** | [18_founder_engineering_assets_and_ip_audit.md](docs/18_founder_engineering_assets_and_ip_audit.md) | Аудит 29 публичных репозиториев основателя (`KonkovDV`), готовые MIT-модули TRL 4 (`Vesta`, `Mandat`, `AeroBIM`, `SynAPS`, `fsp-talent`, `DeftSort`), Clean-Room IP Firewall и OSINT-проверка бренда | Основатель / Юрист IP / VC |
+| **П1** | [pilot_security_brief.md](docs/pilot_security_brief.md) | Справка для службы безопасности и ИТ перед пилотом: запуск без сети, шесть вопросов и где проверить каждый ответ |
+| **П2** | [field_pilot_runbook.md](docs/field_pilot_runbook.md) | Порядок полевого пилота за 48 часов: комплект файлов, обезличивание, проверка, разбор с заказчиком, итог |
+| **П3** | [video_script_90s.md](docs/video_script_90s.md) | Сценарий видео на 90 секунд по демонстрационным файлам |
 
 ---
 
 ## 7. Маршруты чтения по задачам
 
-* **Подача в акселераторы и корпоративные пилоты (Дек 2026 — Q2 2027):** [Витрина](site/index.html) $\rightarrow$ [Интерактивное демо](site/demo.html) $\rightarrow$ [Презентация 12 слайдов / PDF](site/pitch.html) $\rightarrow$ [S10 (Мультиакселераторный комплект: МТС, 1С/Сколково, Build UP, МИК, ФСИ, ФРИИ, Sber500)](startup/10_multi_accelerator_submission_kit.md) $\rightarrow$ [S7 (CustDev, LoI, Verification SLA, команда)](startup/07_custdev_loi_and_cto_kit.md) $\rightarrow$ [S2 (Профильный трек МИК)](startup/02_ai_cohort11_application.md).
+* **Подача в акселераторы и корпоративные пилоты (Дек 2026 — Q2 2027):** [Витрина](site/index.html) $\rightarrow$ [Интерактивное демо](site/demo.html) $\rightarrow$ [Презентация 11 слайдов / PDF](site/pitch.html) $\rightarrow$ [Пакет подачи academy/](academy/README.md) $\rightarrow$ [S10 (Мультиакселераторный комплект: МТС, 1С/Сколково, Build UP, МИК, ФСИ, ФРИИ, Sber500)](startup/10_multi_accelerator_submission_kit.md) $\rightarrow$ [S7 (CustDev, LoI, Verification SLA, команда)](startup/07_custdev_loi_and_cto_kit.md) $\rightarrow$ [S2 (Профильный трек МИК)](startup/02_ai_cohort11_application.md).
 * **Инвестиционная оценка (VC Due Diligence):** [12 (Манифест)](docs/12_first_principles_and_reliability_theory.md) $\rightarrow$ [14 (Мегатренды и аналоги)](docs/14_global_megatrends_ai_insurance_and_vc_comps.md) $\rightarrow$ [S6 (VC Data Room)](startup/06_vc_data_room_and_investor_prep.md) $\rightarrow$ [09 (Инвестмемо и экономика)](docs/09_vc_investment_memo.md) $\rightarrow$ [18 (Аудит IP и TRL 4)](docs/18_founder_engineering_assets_and_ip_audit.md).
 * **Техническая и ИБ-экспертиза (CTO / Архитектор / CISO):** [SECURITY.md](SECURITY.md) $\rightarrow$ [LIMITS.md](LIMITS.md) $\rightarrow$ [04 (5-плоскостная архитектура)](docs/04_master_architecture.md) $\rightarrow$ [05 (WDL 1.0 и 4 теоремы)](docs/05_wdl_and_formal_model.md) $\rightarrow$ [06 (CaMeL, порог $\tau^*$, RFC 6962)](docs/06_verification_trust_security.md) $\rightarrow$ [07 (Simplex / Physical AI)](docs/07_physical_ai_and_robotics.md).

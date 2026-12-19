@@ -1,0 +1,269 @@
+"""Russian wording of finding and policy details for people: the CFO report and the 1C protocol.
+
+The kernel writes every detail in English: tests, the evidence ledger and machine consumers rely
+on those exact strings. A finance director reading the Shadow Audit report and an accountant
+reading the 1C protocol need the same fact in Russian. Each rule below rewrites one English
+template; numbers, codes and units are carried over unchanged. A string that matches no rule is
+returned as it is, so a new template never loses information in the report.
+"""
+
+from __future__ import annotations
+
+import re
+
+_Q = r"(?:'[^']*'|\"[^\"]*\")"
+_NUM = r"-?\d+(?:\.\d+)?"
+
+
+# Messages of the expat XML parser (xml.etree), as Python reports them.
+_EXPAT = {
+    "unclosed token": "незакрытый тег",
+    "not well-formed (invalid token)": "нарушена структура XML",
+    "syntax error": "синтаксическая ошибка",
+    "mismatched tag": "непарный закрывающий тег",
+    "no element found": "документ пуст или оборван",
+    "junk after document element": "лишние данные после корневого элемента",
+    "undefined entity": "неизвестная сущность",
+    "duplicate attribute": "повторяющийся атрибут",
+}
+
+
+def _unquote(value: str) -> str:
+    """'A400' -> «A400» (a Python repr of a str becomes Russian quotes)."""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        return f"«{value[1:-1]}»"
+    return value
+
+
+_RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(pattern, re.DOTALL), template)
+    for pattern, template in (
+        # Construction audit (provero/gge_parser.py)
+        (
+            rf"^Cumulative billed (?P<new>{_NUM}) (?P<unit>.+?) exceeds approved estimate limit "
+            rf"(?P<lim>{_NUM}) (?P=unit) by \+(?P<excess>{_NUM})$",
+            "Накопленный объём {new} {uq} превышает лимит сметы {lim} {uq} на {excess} {uq}",
+        ),
+        (
+            rf"^Material grade substituted: billed (?P<billed>{_Q}) vs approved \.gge (?P<approved>{_Q}) "
+            rf"\(estimated (?P<pct>\d+)% risk reserve\)$",
+            "Подмена марки материала: в акте {billed}, в смете {approved} (оценочный резерв риска {pct} %)",
+        ),
+        (
+            rf"^Scaled unit price (?P<price>{_NUM}) / (?P<unit>.+?) exceeds approved estimate "
+            rf"(?P<ref>{_NUM}) / (?P=unit)$",
+            "Цена за единицу после пересчёта единиц {price} ₽ за {unit} выше сметной {ref} ₽ за {unit}",
+        ),
+        (
+            rf"^Claimed total (?P<claimed>{_NUM}) != qty\*price (?P<expected>{_NUM})$",
+            "Сумма строки {claimed} ₽ не равна произведению объёма на цену {expected} ₽",
+        ),
+        (
+            rf"^Incompatible or invalid units: billed (?P<billed>{_Q}) vs approved (?P<approved>{_Q})$",
+            "Несовместимые единицы измерения: в акте {billed}, в смете {approved}",
+        ),
+        (
+            rf"^Work code (?P<code>{_Q}) is absent from approved estimate$",
+            "Кода работ {code} нет в утверждённой смете",
+        ),
+        (
+            rf"^Work code (?P<code>{_Q}) exists in multiple estimate sections; "
+            r"KS-2 line must specify explicit section attribute$",
+            "Код работ {code} есть в нескольких разделах сметы: в строке КС-2 нужно указать раздел",
+        ),
+        (
+            rf"^Cumulative act arithmetic drift (?P<drift>{_NUM}) RUB exceeds 1\.00 RUB "
+            rf"\(claimed (?P<claimed>{_NUM}) vs expected (?P<expected>{_NUM})\)$",
+            "Арифметика акта расходится на {drift} ₽, допуск 1,00 ₽ (заявлено {claimed} ₽, расчёт {expected} ₽)",
+        ),
+        (
+            rf"^Declared VAT (?P<declared>{_NUM}) RUB != expected (?P<expected>{_NUM}) RUB "
+            rf"at (?P<rate>{_NUM})%$",
+            "НДС в акте {declared} ₽ не равен расчётному {expected} ₽ по ставке {rate} %",
+        ),
+        (
+            rf"^Duplicate actId (?P<act>{_Q}) detected in package \(replay blocked\)$",
+            "Акт {act} повторяется в пакете: повторная подача заблокирована",
+        ),
+        (
+            rf"^Storno act (?P<act>{_Q}) references unknown or unverified base act (?P<ref>{_Q}) "
+            r"\(not in known_prior_act_ids or prior verified acts\)$",
+            "Сторно-акт {act} ссылается на неизвестный или непроверенный акт {ref}: "
+            "его нет среди ранее принятых актов",
+        ),
+        (
+            rf"^Storno price (?P<price>{_NUM}) / (?P<unit>.+?) does not match approved estimate price "
+            rf"(?P<ref>{_NUM}) / (?P=unit) \(price arbitrage blocked\)$",
+            "Цена в сторно {price} ₽ за {unit} не совпадает с ценой сметы {ref} ₽ за {unit}: "
+            "сторно по другой цене заблокировано",
+        ),
+        (
+            rf"^Storno material grade (?P<billed>{_Q}) does not match approved (?P<approved>{_Q})$",
+            "Марка материала в сторно {billed} не совпадает с утверждённой {approved}",
+        ),
+        (
+            rf"^Storno adjustment (?P<qty>{_NUM}) (?P<unit>.+?) \(ref (?P<ref>.+?)\) exceeds previously "
+            rf"billed cumulative (?P<prev>{_NUM}) (?P=unit)$",
+            "Сторно {qty} {uq} к акту {ref} больше ранее предъявленного объёма {prev} {uq}",
+        ),
+        (
+            r"^No KS-2 acts supplied; empty package cannot be marked VERIFIED$",
+            "Не передано ни одного акта КС-2: пустой пакет не может получить статус VERIFIED",
+        ),
+        (r"^Invalid KS-6a ledger value: (?P<error>.+)$", "Некорректное значение в ведомости КС-6а: {error}"),
+        (r"^Invalid estimate XML: (?P<error>.+)$", "Некорректный XML сметы: {error}"),
+        (r"^Invalid KS-2 XML: (?P<error>.+)$", "Некорректный XML акта КС-2: {error}"),
+        # Reasons a document could not be read (the text after "Invalid ... XML: ")
+        (
+            r"^Disallowed XML DOCTYPE/ENTITY declaration detected$",
+            "в XML запрещены объявления DOCTYPE и ENTITY (защита от XXE)",
+        ),
+        (r"^Empty XML payload$", "пустой XML-документ"),
+        (r"^XML payload exceeds safety limit \((?P<n>\d+) bytes\)$", "XML больше допустимых {n} байт"),
+        (
+            r"^XML element count exceeds safety limit \((?P<n>\d+)\)$",
+            "в XML больше допустимых {n} элементов",
+        ),
+        (
+            rf"^Negative value disallowed for (?P<field>\S+): (?P<value>{_NUM})$",
+            "отрицательное значение недопустимо: {field} = {value}",
+        ),
+        (
+            r"^Duplicate lineNo (?P<line>\S+) detected in KS-2 act (?P<act>.+)$",
+            "номер строки {line} повторяется в акте {act}",
+        ),
+        (
+            r"^VatRate must be in \[0, 100\], got (?P<value>.+)$",
+            "ставка НДС должна быть от 0 до 100 %, получено {value}",
+        ),
+        (
+            r"^Price index must be strictly positive for (?P<field>\S+), got (?P<value>.+)$",
+            "индекс пересчёта должен быть больше нуля: {field} = {value}",
+        ),
+        (
+            r"^Estimate XML contains zero <Item>/<Position> records$",
+            "в смете нет ни одной позиции <Item> или <Position>",
+        ),
+        (
+            r"^KS-2 act (?P<act>.+) contains zero <Line> entries$",
+            "в акте КС-2 {act} нет ни одной строки <Line>",
+        ),
+        (
+            r"^Storno KS-2 act (?P<act>.+) requires non-empty refActId attribute$",
+            "сторно-акт КС-2 {act} должен ссылаться на исходный акт (refActId)",
+        ),
+        (
+            r"^Storno KS-2 act (?P<act>.+) line (?P<line>\S+) must have strictly negative qty and total$",
+            "в сторно-акте КС-2 {act} строка {line} должна иметь отрицательные объём и сумму",
+        ),
+        (
+            r"^Invalid decimal value for (?P<field>\S+): (?P<raw>.+)$",
+            "некорректное число в поле {field}: {raw}",
+        ),
+        (
+            r"^Non-finite decimal value for (?P<field>\S+): (?P<raw>.+)$",
+            "недопустимое число в поле {field}: {raw}",
+        ),
+        (r"^Missing decimal value for (?P<field>\S+)$", "не заполнено числовое поле {field}"),
+        (
+            rf"^Duplicate estimate item code (?P<code>{_Q}) in section (?P<section>{_Q})$",
+            "код позиции {code} повторяется в разделе {section}",
+        ),
+        (r"^Estimate <(?P<tag>[^>]+)> missing required code / <Code>$", "у позиции сметы <{tag}> нет кода"),
+        (
+            r"^Missing price or Cost for estimate item (?P<code>.+)$",
+            "у позиции сметы {code} нет цены и стоимости",
+        ),
+        (
+            r"^Cannot derive unitPrice when quantity <= 0 for (?P<code>.+)$",
+            "нельзя рассчитать цену за единицу при объёме не больше нуля: {code}",
+        ),
+        (
+            rf"^Invalid numeric unit prefix in (?P<unit>{_Q})$",
+            "некорректный числовой множитель в единице {unit}",
+        ),
+        (
+            rf"^Unit scale multiplier must be strictly positive, got (?P<unit>{_Q})$",
+            "множитель единицы должен быть больше нуля: {unit}",
+        ),
+        (
+            rf"^Computed non-positive unit scale for (?P<unit>{_Q})$",
+            "множитель единицы {unit} не больше нуля",
+        ),
+        (
+            r"^(?P<what>[a-z][a-z ()-]+): line (?P<line>\d+), column (?P<col>\d+)$",
+            "ошибка синтаксиса XML ({what}): строка {line}, позиция {col}",
+        ),
+        # Policy decisions (provero/camel_guard.py)
+        (
+            rf"^OWASP ASI01 blocked: privileged action (?P<action>{_Q}) refused untrusted argument "
+            rf"(?P<arg>{_Q}) from source (?P<src>{_Q})\.$",
+            "OWASP ASI01: привилегированное действие {action} отклонено, аргумент {arg} "
+            "пришёл из недоверенного источника {src}",
+        ),
+        (
+            rf"^OWASP ASI01 blocked: adversarial directive (?P<directive>{_Q}) detected in untrusted "
+            r"document payload\.$",
+            "OWASP ASI01: в недоверенном документе найдена инструкция-подмена {directive}, действие заблокировано",
+        ),
+        (
+            rf"^Privileged action (?P<action>{_Q}) is never permitted autonomously under level "
+            r"(?P<level>\S+); human approval required\.$",
+            "Привилегированное действие {action} не выполняется автоматически на уровне {level}: "
+            "нужно решение человека",
+        ),
+        (
+            rf"^Amount (?P<amount>{_NUM}) RUB exceeds hard ruin boundary (?P<limit>{_NUM}) RUB; "
+            r"mandatory human sign-off required\.$",
+            "Сумма {amount} ₽ выше жёсткого лимита {limit} ₽: обязательна подпись ответственного лица",
+        ),
+        (
+            rf"^Amount (?P<amount>{_NUM}) RUB exceeds autonomy level (?P<level>\S+) ceiling "
+            rf"\((?P<ceiling>{_NUM}) RUB\); escalated to Evidence-Diff HITL\.$",
+            "Сумма {amount} ₽ выше потолка уровня {level} ({ceiling} ₽): передано на проверку человеку",
+        ),
+        (
+            rf"^Action (?P<action>{_Q}) authorized under (?P<level>\S+)\.$",
+            "Действие {action} разрешено на уровне {level}",
+        ),
+        (
+            rf"^Action (?P<action>{_Q}) is not registered in policy allowlist\.$",
+            "Действия {action} нет в списке разрешённых",
+        ),
+        (
+            rf"^Role (?P<role>{_Q}) is not in allowed_roles for privileged action (?P<action>{_Q})\.$",
+            "Роли {role} не разрешено привилегированное действие {action}",
+        ),
+        (
+            r"^Quarantined LLM has empty capability set and cannot invoke tools\.$",
+            "Изолированная языковая модель не имеет прав и не может вызывать инструменты",
+        ),
+        (
+            r"^Evidence ledger is append-only; deletion is forbidden\.$",
+            "Журнал доказательств только дополняется: удаление записей запрещено",
+        ),
+    )
+)
+
+
+def _fields(groups: dict[str, str]) -> dict[str, str]:
+    fields = {key: _unquote(value) for key, value in groups.items()}
+    if "error" in fields:
+        fields["error"] = detail_ru(groups["error"])
+    if "what" in fields:
+        fields["what"] = _EXPAT.get(groups["what"], groups["what"])
+    if "unit" in fields:
+        # "7 100 м3" in a scaled unit means 7 x 100 м3: the sign keeps it from reading as 7100 м3.
+        unit = fields["unit"]
+        fields["uq"] = f"× {unit}" if unit[:1].isdigit() else unit
+    return fields
+
+
+def detail_ru(detail: object) -> str:
+    """Russian wording of a kernel detail string; an unknown string is returned unchanged."""
+    text = str(detail)
+    for pattern, template in _RULES:
+        match = pattern.match(text)
+        if match is not None:
+            return template.format(**_fields(match.groupdict()))
+    return text

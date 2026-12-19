@@ -1,13 +1,35 @@
 version: 2
 updates:
+  # All actions in one weekly PR. The codeql-action steps (init, analyze, upload-sarif) must share
+  # one version, otherwise CodeQL fails with "Loaded a configuration file for version ...".
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"
 
+  # The digest of the python:3.12-slim base image. A new Python minor version is a deliberate
+  # change together with the CI matrix in docs-audit.yml, not an automatic bump.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # The deck build (pptxgenjs, qrcode) for the submission package.
+  - package-ecosystem: "npm"
+    directory: "/scripts"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    groups:
+      deck:
+        patterns:
+          - "*"

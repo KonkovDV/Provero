@@ -22,7 +22,7 @@ Handles the real Russian construction data zoo using exact Decimal arithmetic (0
 from __future__ import annotations
 
 import time
-import xml.etree.ElementTree as ET  # nosec B405 - guarded by _safe_parse_xml (DOCTYPE/ENTITY + byte/element caps)
+import xml.etree.ElementTree as ET  # nosec B405
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
@@ -30,6 +30,30 @@ from provero.unit_normalizer import conversion_factor
 
 MAX_XML_BYTES = 10 * 1024 * 1024  # 10 MiB hard DoS limit
 MAX_XML_ELEMENTS = 50_000
+# A line's total may differ from quantity x price (rounded to the kopeck) by this much.
+LINE_ARITHMETIC_TOLERANCE_RUB = Decimal("0.02")
+
+# Every name the parser reads money from, as an attribute or an element (matched without case).
+# The anonymizer scales exactly these, so an anonymized package gives the same findings with every
+# amount scaled (tests/test_anonymizer_invariance.py); a new alias added here is scaled there too.
+ESTIMATE_PRICE_FIELDS = ("unitPrice", "priceCurr", "pricePerUnit", "price")
+ESTIMATE_BASE_PRICE_FIELDS = ("basePrice", "priceBase", "pz")
+ESTIMATE_COST_FIELDS = ("Total", "Current", "Cost")
+ACT_QTY_FIELDS = ("qty", "quantity")
+ACT_PRICE_FIELDS = ("unitPrice", "price")
+ACT_TOTAL_FIELDS = ("total", "sum")
+ACT_VAT_FIELDS = ("vatTotal", "ndsTotal")
+MONEY_FIELDS = frozenset(
+    name.lower()
+    for name in (
+        *ESTIMATE_PRICE_FIELDS,
+        *ESTIMATE_BASE_PRICE_FIELDS,
+        *ESTIMATE_COST_FIELDS,
+        *ACT_PRICE_FIELDS,
+        *ACT_TOTAL_FIELDS,
+        *ACT_VAT_FIELDS,
+    )
+)
 
 
 @dataclass(frozen=True)
@@ -163,7 +187,12 @@ def _safe_parse_xml(xml_text: str) -> ET.Element:
     upper = xml_text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise ValueError("Disallowed XML DOCTYPE/ENTITY declaration detected")
-    root = ET.fromstring(xml_text)  # nosec B314 - full-payload DOCTYPE/ENTITY rejection & size cap enforced above
+    # Full-payload DOCTYPE/ENTITY rejection and the size cap are enforced above. The expat
+    # message is kept word for word: callers prefix it and messages_ru translates it.
+    try:
+        root = ET.fromstring(xml_text)  # nosec B314
+    except ET.ParseError as exc:
+        raise ValueError(str(exc)) from exc
     count = 0
     for _ in root.iter():
         count += 1
@@ -293,11 +322,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
             if not code:
                 raise ValueError(f"Estimate <{tag}> missing required code / <Code>")
 
-            name = (
-                _attr_ci(node, "name", "caption")
-                or _child_text(node, "Name", "Caption")
-                or ""
-            ).strip()
+            name = (_attr_ci(node, "name", "caption") or _child_text(node, "Name", "Caption") or "").strip()
             unit = (
                 _attr_ci(node, "unit", "units", "measure")
                 or _child_text(node, "Unit", "Units", "Measure")
@@ -314,16 +339,14 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
             )
             approved_qty = _dec(raw_qty, f"{code}.qty")
 
-            raw_item_idx = _attr_ci(node, "index", "priceIndex") or _child_text(
-                node, "Index", "PriceIndex"
-            )
+            raw_item_idx = _attr_ci(node, "index", "priceIndex") or _child_text(node, "Index", "PriceIndex")
             item_index = _positive_index(raw_item_idx, f"{code}.index", idx)
 
-            raw_curr_price = _attr_ci(
-                node, "unitPrice", "priceCurr", "pricePerUnit", "price"
-            ) or _child_text(node, "UnitPrice", "PriceCurr", "PricePerUnit", "Price")
-            raw_base_price = _attr_ci(node, "basePrice", "priceBase", "pz") or _child_text(
-                node, "BasePrice", "PriceBase"
+            raw_curr_price = _attr_ci(node, *ESTIMATE_PRICE_FIELDS) or _child_text(
+                node, *ESTIMATE_PRICE_FIELDS
+            )
+            raw_base_price = _attr_ci(node, *ESTIMATE_BASE_PRICE_FIELDS) or _child_text(
+                node, *ESTIMATE_BASE_PRICE_FIELDS
             )
 
             if raw_curr_price is not None:
@@ -333,7 +356,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
                     Decimal("0.01")
                 )
             else:
-                raw_total_cost = _child_text(node, "Total", "Current", "Cost")
+                raw_total_cost = _child_text(node, *ESTIMATE_COST_FIELDS)
                 if raw_total_cost is None:
                     raise ValueError(f"Missing price or Cost for estimate item {code}")
                 total_cost = _dec(raw_total_cost, f"{code}.Cost")
@@ -352,9 +375,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
                 price_index=item_index,
             )
             if item.key in items:
-                raise ValueError(
-                    f"Duplicate estimate item code {code!r} in section {sec or '<root>'!r}"
-                )
+                raise ValueError(f"Duplicate estimate item code {code!r} in section {sec or '<root>'!r}")
             items[item.key] = item
             return
 
@@ -389,11 +410,9 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     if is_storno and not ref_act_id:
         raise ValueError(f"Storno KS-2 act {act_id} requires non-empty refActId attribute")
 
-    raw_vat = _attr_ci(root, "vatTotal", "ndsTotal")
+    raw_vat = _attr_ci(root, *ACT_VAT_FIELDS)
     declared_vat = (
-        _dec(raw_vat, f"{act_id}.vatTotal", allow_negative=is_storno)
-        if raw_vat is not None
-        else None
+        _dec(raw_vat, f"{act_id}.vatTotal", allow_negative=is_storno) if raw_vat is not None else None
     )
 
     lines: list[KS2Line] = []
@@ -407,17 +426,17 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
 
         section = (_attr_ci(node, "section", "chapter") or "").strip()
         qty = _dec(
-            _attr_ci(node, "qty", "quantity"),
+            _attr_ci(node, *ACT_QTY_FIELDS),
             f"{act_id}:{line_no}.qty",
             allow_negative=is_storno,
         )
         unit_price = _dec(
-            _attr_ci(node, "unitPrice", "price"),
+            _attr_ci(node, *ACT_PRICE_FIELDS),
             f"{act_id}:{line_no}.unitPrice",
             allow_negative=False,
         )
         claimed_total = _dec(
-            _attr_ci(node, "total", "sum"),
+            _attr_ci(node, *ACT_TOTAL_FIELDS),
             f"{act_id}:{line_no}.total",
             allow_negative=is_storno,
         )
@@ -518,9 +537,7 @@ def audit_construction_package(
         if is_risk_reserve:
             per_seq_risk_raw[key] = per_seq_risk_raw.get(key, Decimal("0.00")) + safe_overpay
         else:
-            per_seq_confirmed_raw[key] = (
-                per_seq_confirmed_raw.get(key, Decimal("0.00")) + safe_overpay
-            )
+            per_seq_confirmed_raw[key] = per_seq_confirmed_raw.get(key, Decimal("0.00")) + safe_overpay
         if cap is not None:
             per_seq_cap[key] = max(per_seq_cap.get(key, Decimal("0.00")), cap)
 
@@ -697,7 +714,7 @@ def audit_construction_package(
                 continue
 
             # 1. Exact arithmetic check (VAL-1, tight 0.02 RUB per-line rounding tolerance)
-            if (line.claimed_total - expected_line_total).copy_abs() > Decimal("0.02"):
+            if (line.claimed_total - expected_line_total).copy_abs() > LINE_ARITHMETIC_TOLERANCE_RUB:
                 diff = max(line.claimed_total - expected_line_total, Decimal("0.00"))
                 _record_finding(
                     AuditFinding(
@@ -706,9 +723,7 @@ def audit_construction_package(
                         line_no=line.line_no,
                         gge_code=line.code,
                         overpayment_rub=diff,
-                        detail=(
-                            f"Claimed total {line.claimed_total} != qty*price {expected_line_total}"
-                        ),
+                        detail=(f"Claimed total {line.claimed_total} != qty*price {expected_line_total}"),
                         val_level="VAL-1",
                     ),
                     seq_idx=seq_idx,
@@ -742,9 +757,7 @@ def audit_construction_package(
                 cum_key = ref.key
             else:
                 cum_key = (
-                    ref.key
-                    if ref.key in cumulative
-                    else (ref.code if ref.code in cumulative else ref.key)
+                    ref.key if ref.key in cumulative else (ref.code if ref.code in cumulative else ref.key)
                 )
             prev_qty = cumulative.get(cum_key, Decimal("0"))
 
@@ -753,8 +766,7 @@ def audit_construction_package(
                 price_delta = (price_per_ref_unit - ref.unit_price).copy_abs()
                 if price_delta > ref.unit_price * price_tolerance_ratio:
                     arbitrage_gap = (
-                        (ref.unit_price - price_per_ref_unit).copy_abs()
-                        * qty_in_ref_units.copy_abs()
+                        (ref.unit_price - price_per_ref_unit).copy_abs() * qty_in_ref_units.copy_abs()
                     ).quantize(Decimal("0.01"))
                     _record_finding(
                         AuditFinding(
@@ -818,9 +830,9 @@ def audit_construction_package(
 
             # 3. Material grade substitution check (VAL-2; tracked transparently as risk reserve)
             if ref.material_grade and line.material_grade != ref.material_grade:
-                sub_impact = (
-                    qty_in_ref_units * ref.unit_price * material_substitution_risk_ratio
-                ).quantize(Decimal("0.01"))
+                sub_impact = (qty_in_ref_units * ref.unit_price * material_substitution_risk_ratio).quantize(
+                    Decimal("0.01")
+                )
                 _record_finding(
                     AuditFinding(
                         finding_type="MATERIAL_SUBSTITUTION",
@@ -843,9 +855,9 @@ def audit_construction_package(
             # 4. Unit price overcharge check (VAL-2, scaled into reference estimate units)
             allowed_price = ref.unit_price * (Decimal("1") + price_tolerance_ratio)
             if price_per_ref_unit > allowed_price:
-                price_overpay = (
-                    (price_per_ref_unit - ref.unit_price) * qty_in_ref_units
-                ).quantize(Decimal("0.01"))
+                price_overpay = ((price_per_ref_unit - ref.unit_price) * qty_in_ref_units).quantize(
+                    Decimal("0.01")
+                )
                 _record_finding(
                     AuditFinding(
                         finding_type="PRICE_OVERCHARGE",
@@ -965,9 +977,7 @@ def audit_construction_package(
     vat_rub = None
     gross_rub = None
     if parsed_est.vat_rate_pct is not None:
-        vat_rub = (total_claimed * parsed_est.vat_rate_pct / Decimal("100")).quantize(
-            Decimal("0.01")
-        )
+        vat_rub = (total_claimed * parsed_est.vat_rate_pct / Decimal("100")).quantize(Decimal("0.01"))
         gross_rub = (total_claimed + vat_rub).quantize(Decimal("0.01"))
 
     elapsed = (time.perf_counter() - t0) * 1000.0

@@ -22,6 +22,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from provero import __version__
 from provero.anonymizer import ConstructionAnonymizer
 from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.kernel import ProveroKernel
@@ -51,9 +52,7 @@ def _parse_optional_decimal(raw: Any, field_name: str) -> Decimal | None:
 
 def _require_bool(raw: Any, field_name: str) -> bool:
     if not isinstance(raw, bool):
-        raise ValueError(
-            f"Field {field_name!r} must be a strict JSON boolean, got {type(raw).__name__}"
-        )
+        raise ValueError(f"Field {field_name!r} must be a strict JSON boolean, got {type(raw).__name__}")
     return raw
 
 
@@ -72,12 +71,26 @@ def _resolve_signing_key(key_file: Path | None) -> bytes | None:
     return None
 
 
+def _utf8_streams() -> None:
+    """Send JSON and reports out as UTF-8 (RFC 8259, section 8.1) whatever the console's code page.
+
+    On a Russian Windows a redirected stdout is cp1251: 1C would read the Cyrillic garbled, and a
+    reason with "₽" (absent from cp1251) would stop the CLI with UnicodeEncodeError.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_streams()
     parser = argparse.ArgumentParser(
         prog="provero",
-        description="Provero MVK v0.2 — Deterministic construction estimate firewall & audit CLI",
+        description="Provero MVK v0.1 — Deterministic construction estimate firewall & audit CLI",
         allow_abbrev=False,
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     # Subcommand 1: Provero.Stroy construction audit
@@ -345,13 +358,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.out:
                 args.out.write_text(rendered + "\n", encoding="utf-8")
             if args.report_md:
-                args.report_md.write_text(
-                    render_shadow_audit_markdown(report, proto_1c), encoding="utf-8"
-                )
+                args.report_md.write_text(render_shadow_audit_markdown(report, proto_1c), encoding="utf-8")
             if args.report_html:
-                args.report_html.write_text(
-                    render_shadow_audit_html(report, proto_1c), encoding="utf-8"
-                )
+                args.report_html.write_text(render_shadow_audit_html(report, proto_1c), encoding="utf-8")
             print(rendered)
             return 0 if report["final_verdict"] == "VERIFIED" else 2
 
@@ -360,14 +369,10 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(raw_pkg, dict):
                 raise ValueError("--package JSON must be an object")
             expiry = (
-                date.fromisoformat(raw_pkg["mchd_expiry_date"])
-                if raw_pkg.get("mchd_expiry_date")
-                else None
+                date.fromisoformat(raw_pkg["mchd_expiry_date"]) if raw_pkg.get("mchd_expiry_date") else None
             )
             check_dt = (
-                date.fromisoformat(raw_pkg["check_date"])
-                if raw_pkg.get("check_date")
-                else date.today()
+                date.fromisoformat(raw_pkg["check_date"]) if raw_pkg.get("check_date") else date.today()
             )
             pkg = AuthorityPackage(
                 inn=str(raw_pkg["inn"]),
@@ -376,9 +381,7 @@ def main(argv: list[str] | None = None) -> int:
                     raw_pkg["transaction_amount_rub"], "transaction_amount_rub"
                 )
                 or Decimal("0"),
-                mchd_valid_signature=_require_bool(
-                    raw_pkg["mchd_valid_signature"], "mchd_valid_signature"
-                ),
+                mchd_valid_signature=_require_bool(raw_pkg["mchd_valid_signature"], "mchd_valid_signature"),
                 mchd_expiry_date=expiry,
                 mchd_chain_continuous=_require_bool(
                     raw_pkg["mchd_chain_continuous"], "mchd_chain_continuous"
@@ -403,9 +406,7 @@ def main(argv: list[str] | None = None) -> int:
                 second_signature_present=_require_bool(
                     raw_pkg["second_signature_present"], "second_signature_present"
                 ),
-                charter_extraction_confidence=float(
-                    raw_pkg.get("charter_extraction_confidence", 1.0)
-                ),
+                charter_extraction_confidence=float(raw_pkg.get("charter_extraction_confidence", 1.0)),
                 check_date=check_dt,
             )
             contract = WDLContract(
@@ -477,6 +478,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if res.ok else 2
 
     except (OSError, json.JSONDecodeError, ValueError, KeyError) as exc:
+        # Parsers turn damaged input into ValueError; the customer gets a message, never a traceback.
         return _emit_error(str(exc))
 
     return 1
