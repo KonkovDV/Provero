@@ -57,6 +57,26 @@ PLACEHOLDER = re.compile(r"\{\{\s*([a-z0-9_]+)\s*\}\}")
 NBSP = "\u00a0"
 
 
+# Russian typography in page text, after mandat/scripts/build_site.py: «№ 783» stays together, a dash never
+# starts a line, a one- or two-letter preposition or conjunction does not hang at the end of a line, and a
+# number keeps its unit. Scripts, styles, code, preformatted text, form fields and attributes are left alone.
+TEXT_NODE = re.compile(r"(<(script|style|code|pre|textarea)\b.*?</\2>)|>([^<]+)(?=<)", re.S | re.I)
+
+
+def typo(page: str) -> str:
+    def text(match: re.Match[str]) -> str:
+        if match.group(1):
+            return match.group(1)
+        body = match.group(3)
+        body = re.sub(r"№ (?=\d)", "№" + NBSP, body)
+        body = re.sub(r" +—", NBSP + "—", body)
+        body = re.sub(r"(?<![\w&;-])([А-ЯЁа-яё]{1,2}) +(?=[\w«„(№])", "\\1" + NBSP, body)
+        body = re.sub(r"(?<![\d.,])(\d+(?:,\d+)?) +(?=[а-яё]{3}|[₽%])", "\\1" + NBSP, body)
+        return ">" + body
+
+    return TEXT_NODE.sub(text, page)
+
+
 def ru_int(value: int) -> str:
     """1050 -> «1 050» with a non-breaking space, as Russian typography groups thousands."""
     return f"{value:,}".replace(",", NBSP)
@@ -562,7 +582,7 @@ def build(out: Path) -> dict[str, str]:
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     for name, text in rendered.items():
-        (out / name).write_text(stamp(text, out, name), encoding="utf-8")
+        (out / name).write_text(stamp(typo(text), out, name), encoding="utf-8")
 
     urls = "\n".join(
         f"  <url><loc>{SITE_URL}{'' if name == 'index.html' else name}</loc></url>" for name, _ in PAGES

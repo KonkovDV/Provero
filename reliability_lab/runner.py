@@ -35,7 +35,7 @@ from pathlib import Path
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
-from provero.gge_parser import audit_construction_package
+from provero.gge_parser import ConstructionAuditResult, audit_construction_package
 from provero.mandat_engine import AuthorityPackage, evaluate_mandat
 from provero.tabular_io import tabular_ks2_to_xml
 
@@ -90,12 +90,59 @@ def _make_ks2(
     )
 
 
+CONSTRUCTION_VERDICTS = {"VERIFIED", "BLOCKED_OVERPAYMENT", "BLOCKED_MALFORMED"}
+
+
+def contract_violations(
+    res: ConstructionAuditResult, rerun: ConstructionAuditResult, acts_submitted: int
+) -> list[str]:
+    """Postconditions every audit result must meet, whatever the input.
+
+    The idea comes from contract-checked code: a function states what it ensures, and the bench
+    checks that promise on every generated package instead of trusting a few hand-picked examples.
+    """
+    cent = Decimal("0.01")
+    found: list[str] = []
+    if (
+        abs(res.total_overpayment_rub - (res.confirmed_overpayment_rub + res.estimated_material_risk_rub))
+        > cent
+    ):
+        found.append("the amount stopped is not proven overpayment plus risk")
+    if min(res.total_overpayment_rub, res.confirmed_overpayment_rub, res.estimated_material_risk_rub) < 0:
+        found.append("a negative amount")
+    if any(f.overpayment_rub < 0 for f in res.findings):
+        found.append("a finding with a negative amount")
+    if res.verdict not in CONSTRUCTION_VERDICTS:
+        found.append(f"an unknown verdict {res.verdict}")
+    if (res.verdict == "VERIFIED") != (not res.findings):
+        found.append("the verdict disagrees with the findings")
+    if res.verdict == "VERIFIED" and res.total_overpayment_rub != 0:
+        found.append("fine to pay with money stopped")
+    if not (0 <= res.acts_clean <= res.acts_checked == acts_submitted):
+        found.append("act counts do not add up")
+    # VAT is charged on top of the claim, so excess VAT may exceed the claim itself; every other
+    # finding is capped by the line it comes from.
+    excess_vat = sum(
+        (f.overpayment_rub for f in res.findings if f.finding_type == "VAT_MISMATCH"), Decimal("0")
+    )
+    if res.total_claimed_rub > 0 and res.total_overpayment_rub - excess_vat > res.total_claimed_rub + cent:
+        found.append("more stopped than claimed, VAT aside")
+    first, second = res.to_dict(), rerun.to_dict()
+    first.pop("elapsed_ms")
+    second.pop("elapsed_ms")
+    if first != second:
+        found.append("a second run gave a different answer")
+    return found
+
+
 def run_construction_suite(rng: random.Random) -> dict:
     """Run 600 construction packages (520 parametric + 80 real-format Russian adversarial)."""
     latencies_ms: list[float] = []
     tp = fp = tn = fn = 0
     executed_ok = 0
     category_counts: dict[str, int] = {}
+    contract_breaks = 0
+    contract_examples: list[str] = []
 
     rim_xml = (_EXAMPLES_DIR / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8")
     gs_xml = (_EXAMPLES_DIR / "grand_smeta_export.xml").read_text(encoding="utf-8")
@@ -282,6 +329,16 @@ def run_construction_suite(rng: random.Random) -> dict:
         )
         executed_ok += 1
         latencies_ms.append(res.elapsed_ms)
+        rerun = audit_construction_package(
+            gge,
+            acts,
+            prior_ks6a_cumulative=prior_ks6a,
+            known_prior_act_ids=known_prior_acts,
+        )
+        for problem in contract_violations(res, rerun, len(acts)):
+            contract_breaks += 1
+            if len(contract_examples) < 5:
+                contract_examples.append(f"{kind} #{idx}: {problem}")
 
         predicted_valid = res.verdict == "VERIFIED"
         if predicted_valid and expected_valid:
@@ -306,6 +363,8 @@ def run_construction_suite(rng: random.Random) -> dict:
         "false_acceptance_rate": round(far, 6),
         "false_rejections": fn,
         "confusion": {"tp_verified": tp, "fp_false_accept": fp, "tn_blocked": tn, "fn_false_reject": fn},
+        "contract_violations": contract_breaks,
+        "contract_examples": contract_examples,
         "latency_ms": {
             "mean": round(statistics.mean(latencies_ms), 3),
             "p50": round(_percentile(latencies_ms, 50), 3),
@@ -653,6 +712,10 @@ def render_markdown_report(report: dict) -> str:
 
 Время проверки одного пакета: в среднем {_ms(lat["mean"])} мс, медиана {_ms(lat["p50"])} мс, p95 {_ms(lat["p95"])} мс, p99 {_ms(lat["p99"])} мс.
 
+Кроме ответа, стенд проверяет условия, которые должны выполняться для любого результата: сумма к остановке равна
+доказанной переплате плюс риск, отрицательных сумм нет, «можно платить» бывает только без находок, без учёта лишнего НДС
+остановлено не больше, чем предъявлено, а повторный прогон даёт тот же ответ. Нарушений: {c.get("contract_violations", 0)} на {c["total_cases"]} пакетах.
+
 ## Что стенд доказывает, а что нет
 
 Стенд показывает, что логика сверки работает так, как задумано: точная арифметика, разбор форматов, сторно, журнал
@@ -728,6 +791,8 @@ def main(argv: list[str] | None = None) -> int:
         failures = []
         if construction["false_acceptance_rate"] > 0.0:
             failures.append("Construction FAR > 0")
+        if construction.get("contract_violations", 0) > 0:
+            failures.append(f"Construction contract violations = {construction['contract_violations']}")
         if construction["false_rejections"] > 0:
             failures.append(f"Construction false rejections = {construction['false_rejections']}")
         if construction["latency_ms"]["p95"] > 100.0:
