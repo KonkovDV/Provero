@@ -1530,13 +1530,13 @@ def test_shadow_audit_report_generator_md_html_and_xss_escaping(
     assert rc == 2
     md_text = md_path.read_text(encoding="utf-8")
     html_text = html_path.read_text(encoding="utf-8")
-    assert "ЗАПРЕТ ОПЛАТЫ: ВЫЯВЛЕНЫ РАСХОЖДЕНИЯ" in md_text
-    assert "1 365 000.00 ₽" in md_text
-    assert "485 000.06 ₽" in md_text
-    assert "1 850 000.06 ₽" in md_text
+    assert "Оплату остановить: найдены расхождения" in md_text
+    assert "1 365 000,00 ₽" in md_text
+    assert "485 000,06 ₽" in md_text
+    assert "1 850 000,06 ₽" in md_text
     assert "1.56E+3" not in md_text
     assert "Content-Security-Policy" in html_text
-    assert "1 365 000.00 ₽" in html_text
+    assert "1 365 000,00 ₽" in html_text
 
     # Verify HTML XSS escaping on untrusted objectId / actId
     from provero.report_generator import render_shadow_audit_html

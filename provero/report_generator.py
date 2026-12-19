@@ -1,8 +1,7 @@
-"""Executive Shadow Audit report generator (Markdown + printable offline HTML).
+"""Shadow audit report for the customer's finance director: Markdown and a printable offline HTML page.
 
-Produces a boardroom-ready Russian financial control report for CFOs, technical
-customers (ПТО/КРУ), and 214-FZ project-finance banks directly from a verified
-ProveroKernel report and optional signed 1C protocol — using Python stdlib only.
+Built from a ProveroKernel report and the optional signed 1C protocol with the standard library only.
+Amounts use the Russian decimal comma; the 1C protocol keeps its own machine format.
 """
 
 from __future__ import annotations
@@ -18,26 +17,30 @@ from provero.messages_ru import detail_ru
 def _fmt_rub(val: str | Decimal | int | float) -> str:
     d = Decimal(str(val)).quantize(Decimal("0.01"))
     whole, frac = f"{d:,.2f}".split(".")
-    return f"{whole.replace(',', ' ')}.{frac} ₽"
+    return f"{whole.replace(',', ' ')},{frac} ₽"
+
+
+def _fmt_ms(val: float | str) -> str:
+    return f"{val} мс".replace(".", ",")
 
 
 def _verdict_label_ru(verdict: str) -> tuple[str, str]:
     if verdict == "VERIFIED":
-        return "ДОПУЩЕНО К ОПЛАТЕ", "verified"
+        return "Оплату можно провести", "verified"
     if verdict == "BLOCKED_OVERPAYMENT":
-        return "ЗАПРЕТ ОПЛАТЫ: ВЫЯВЛЕНЫ РАСХОЖДЕНИЯ", "blocked"
+        return "Оплату остановить: найдены расхождения", "blocked"
     if verdict == "BLOCKED_MALFORMED":
-        return "ЗАПРЕТ ОПЛАТЫ: ОШИБКА ФОРМАТА ДОКУМЕНТОВ", "blocked"
+        return "Оплату остановить: файл не прочитан", "blocked"
     if verdict.startswith("BLOCKED_SECURITY"):
-        return "ЗАПРЕТ ОПЛАТЫ: БЛОКИРОВКА БЕЗОПАСНОСТИ", "blocked"
+        return "Оплату остановить: сработала защита", "blocked"
     if verdict == "ESCALATED_HITL":
-        return "ТРЕБУЕТСЯ СОГЛАСОВАНИЕ КОНТРОЛЁРА (ЛИМИТ)", "hitl"
-    return f"ЗАПРЕТ ОПЛАТЫ ({verdict})", "blocked"
+        return "Нужна подпись контролёра: сумма выше лимита", "hitl"
+    return f"Оплату остановить ({verdict})", "blocked"
 
 
 def _finding_label_ru(ftype: str) -> str:
     labels = {
-        "DOUBLE_BILLING": "Двойное актирование объёма",
+        "DOUBLE_BILLING": "Объём сверх сметы с учётом прошлых актов",
         "MATERIAL_SUBSTITUTION": "Подмена марки материала",
         "UNIT_MISMATCH": "Несоответствие единиц измерения",
         "PRICE_OVERCHARGE": "Завышение единичной расценки",
@@ -48,7 +51,7 @@ def _finding_label_ru(ftype: str) -> str:
         "AMBIGUOUS_SECTION_CODE": "Неоднозначный код без указания раздела",
         "EXCESSIVE_STORNO": "Сторно превышает ранее принятый объём",
         "UNVERIFIED_STORNO_REF": "Сторно ссылается на неподтверждённый акт",
-        "STORNO_PRICE_MISMATCH": "Ценовой арбитраж в сторно-акте",
+        "STORNO_PRICE_MISMATCH": "Сторно по другой цене",
         "STORNO_MATERIAL_MISMATCH": "Подмена материала в сторно-акте",
         "DUPLICATE_ACT_ID": "Повторное предъявление номера акта",
         "MALFORMED_XML": "Некорректный или небезопасный файл",
@@ -64,7 +67,7 @@ def render_shadow_audit_markdown(
     *,
     generated_at_utc: str | None = None,
 ) -> str:
-    """Render an executive Russian Shadow Audit report in GitHub-flavored Markdown."""
+    """Render the shadow audit report in GitHub-flavored Markdown."""
     audit = kernel_report["audit"]
     evidence = kernel_report["evidence"]
     verdict = kernel_report["final_verdict"]
@@ -78,38 +81,38 @@ def render_shadow_audit_markdown(
     findings = audit.get("findings", [])
 
     lines: list[str] = [
-        f"# Протокол предплатёжной проверки «Проверо.Строй» — объект `{audit['object_id']}`",
+        f"# Проверка актов КС-2 перед оплатой, объект `{audit['object_id']}`",
         "",
-        f"> **Статус для 1С:** **{label_ru}** (`{verdict}`)  ",
-        f"> **Формат сметы:** `{audit.get('estimate_format', 'gge')}` · **Дата формирования:** `{ts}` · **Вызовов LLM на смете:** `{audit['llm_calls']}`",
+        f"> Решение для 1С: **{label_ru}** (`{verdict}`)  ",
+        f"> Формат сметы: `{audit.get('estimate_format', 'gge')}` · сформирован {ts} · обращений к нейросети: {audit['llm_calls']}",
         "",
-        "## 1. Финансовая сводка для CFO и СЭБ",
+        "## 1. Итог",
         "",
         "| Показатель | Значение |",
         "| :--- | ---: |",
-        f"| Проверено актов КС-2 (без нарушений) | {audit['acts_checked']} ({audit['acts_clean']}) |",
-        f"| Заявлено подрядчиком к оплате (без НДС) | **{_fmt_rub(claimed)}** |",
-        f"| **Подтверждённая переплата (арифметика / объём / цена)** | **{_fmt_rub(confirmed)}** |",
-        f"| **Оценочный риск подмены материалов (требует акта технадзора)** | **{_fmt_rub(risk)}** |",
-        f"| **Итого заблокировано до устранения расхождений** | **{_fmt_rub(total_block)}** |",
-        f"| Время детерминированной проверки ядром | {audit['elapsed_ms']} мс |",
+        f"| Проверено актов КС-2 | {audit['acts_checked']}, без замечаний: {audit['acts_clean']} |",
+        f"| Предъявлено подрядчиком к оплате, без НДС | {_fmt_rub(claimed)} |",
+        f"| Подтверждённая переплата: объём, цена, арифметика | **{_fmt_rub(confirmed)}** |",
+        f"| Риск подмены материала, нужен акт технадзора | **{_fmt_rub(risk)}** |",
+        f"| Остановлено до устранения расхождений | **{_fmt_rub(total_block)}** |",
+        f"| Время проверки | {_fmt_ms(audit['elapsed_ms'])} |",
     ]
 
     if audit.get("vat_rate_pct") is not None:
         lines.append(
-            f"| НДС ({audit['vat_rate_pct']}%) / Итого с НДС | "
-            f"{_fmt_rub(audit['total_claimed_vat_rub'])} / **{_fmt_rub(audit['total_claimed_gross_rub'])}** |"
+            f"| НДС {audit['vat_rate_pct']} % и итого с НДС | "
+            f"{_fmt_rub(audit['total_claimed_vat_rub'])} и {_fmt_rub(audit['total_claimed_gross_rub'])} |"
         )
 
-    lines.extend(["", "## 2. Реестр выявленных расхождений", ""])
+    lines.extend(["", "## 2. Расхождения", ""])
     if not findings:
         lines.append(
-            "Нарушений на детерминированном контуре не выявлено. Акты соответствуют утверждённой смете и накопительному лимиту КС-6а."
+            "Расхождений не найдено: акты совпадают со сметой и с объёмами, уже оплаченными по КС-6а."
         )
     else:
         lines.extend(
             [
-                "| Акт КС-2 | Строка | Код ГГЭ / ГЭСН | Тип нарушения | Сумма | Обоснование |",
+                "| Акт КС-2 | Строка | Код по смете | Что не так | Сумма | Пояснение |",
                 "| :--- | :---: | :--- | :--- | ---: | :--- |",
             ]
         )
@@ -117,7 +120,7 @@ def render_shadow_audit_markdown(
             detail_safe = detail_ru(f["detail"]).replace("|", "/")
             lines.append(
                 f"| `{f['act_id']}` | {f['line_no']} | `{f['gge_code']}` | "
-                f"{_finding_label_ru(f['finding_type'])} | **{_fmt_rub(f['overpayment_rub'])}** | {detail_safe} |"
+                f"{_finding_label_ru(f['finding_type'])} | {_fmt_rub(f['overpayment_rub'])} | {detail_safe} |"
             )
 
     next_sec = 3
@@ -126,10 +129,10 @@ def render_shadow_audit_markdown(
         lines.extend(
             [
                 "",
-                f"## {next_sec}. Контур безопасности и лимитов",
+                f"## {next_sec}. Защита и лимиты",
                 "",
-                f"* **Разрешение политики:** `{'ALLOWED' if policy['allowed'] else 'BLOCKED / HITL'}` (`{policy['reason_code']}`)",
-                f"* **Комментарий:** {detail_ru(policy['detail'])}",
+                f"* Решение политики: {'разрешено' if policy['allowed'] else 'остановлено или нужна подпись контролёра'} (`{policy['reason_code']}`)",
+                f"* Пояснение: {detail_ru(policy['detail'])}",
             ]
         )
         next_sec += 1
@@ -137,21 +140,23 @@ def render_shadow_audit_markdown(
     lines.extend(
         [
             "",
-            f"## {next_sec}. Криптографическое подтверждение и обмен с 1С",
+            f"## {next_sec}. Как проверить, что отчёт не меняли",
             "",
-            f"* **Контракт проверки:** `{kernel_report['contract_id']}`",
-            f"* **Хэш записи журнала (SHA-256):** `{evidence['entry_hash']}`",
-            f"* **Корень дерева Меркла (RFC 6962):** `{evidence['merkle_root']}` (размер дерева: `{evidence['tree_size']}`)",
+            f"* Правило проверки: `{kernel_report['contract_id']}`",
+            f"* Хеш записи в журнале, SHA-256: `{evidence['entry_hash']}`",
+            f"* Корень дерева Меркла по RFC 6962: `{evidence['merkle_root']}`, записей в журнале: {evidence['tree_size']}",
         ]
     )
     if protocol_1c is not None:
         hmac_status = (
-            "подписан HMAC-SHA256" if "ПодписьHMACSHA256" in protocol_1c else "SHA-256 без HMAC-ключа"
+            "подписан HMAC-SHA256"
+            if "ПодписьHMACSHA256" in protocol_1c
+            else "без подписи HMAC, только SHA-256"
         )
         lines.extend(
             [
-                f"* **Протокол обмена 1С:** `{protocol_1c['ФорматОбмена']}` · ID `{protocol_1c['ИдентификаторПротокола']}`",
-                f"* **Статус в 1С:** `{protocol_1c['СтатусВерификации']}` (`ЗапретОплаты = {protocol_1c['ЗапретОплаты']}`, {hmac_status})",
+                f"* Протокол для 1С: `{protocol_1c['ФорматОбмена']}`, номер `{protocol_1c['ИдентификаторПротокола']}`",
+                f"* Статус в 1С: `{protocol_1c['СтатусВерификации']}`, запрет оплаты: {'да' if protocol_1c['ЗапретОплаты'] else 'нет'}, {hmac_status}",
             ]
         )
 
@@ -159,7 +164,7 @@ def render_shadow_audit_markdown(
         [
             "",
             "---",
-            "*Примечание о границах проверки: настоящий отчёт подтверждает документальное и математическое соответствие актов КС-2, сметы и накопительной КС-6а (0 вызовов LLM). Физический факт выполнения работ на площадке и скрытые дефекты материалов подлежат проверке службой строительного контроля.*",
+            "_Отчёт подтверждает, что акты сходятся со сметой и с накопительной ведомостью КС-6а по документам и по арифметике. Выполнены ли работы на самом деле и нет ли скрытых дефектов, проверяет строительный контроль на объекте._",
             "",
         ]
     )
@@ -172,7 +177,7 @@ def render_shadow_audit_html(
     *,
     generated_at_utc: str | None = None,
 ) -> str:
-    """Render a standalone, printable, XSS-escaped offline HTML Shadow Audit report."""
+    """Render the same report as a standalone printable HTML page; every value is escaped."""
     audit = kernel_report["audit"]
     evidence = kernel_report["evidence"]
     verdict = kernel_report["final_verdict"]
@@ -188,8 +193,8 @@ def render_shadow_audit_html(
 
     if not findings:
         findings_html = (
-            "<p class='ok-note'>Нарушений на детерминированном контуре не выявлено. "
-            "Акты КС-2 соответствуют утверждённой смете и лимитам КС-6а.</p>"
+            "<p class='ok-note'>Расхождений не найдено: акты совпадают со сметой "
+            "и с объёмами, уже оплаченными по КС-6а.</p>"
         )
     else:
         rows_html = []
@@ -208,19 +213,21 @@ def render_shadow_audit_html(
             # On a phone the table scrolls inside its frame instead of widening the page.
             "<div class='table-wrap' role='region' aria-label='Реестр расхождений' tabindex='0'>"
             "<table><thead><tr>"
-            "<th scope='col'>Акт КС-2</th><th scope='col'>Стр.</th><th scope='col'>Код ГГЭ</th>"
-            "<th scope='col'>Нарушение</th><th scope='col' class='num'>Сумма</th><th scope='col'>Обоснование</th>"
+            "<th scope='col'>Акт КС-2</th><th scope='col'>Стр.</th><th scope='col'>Код по смете</th>"
+            "<th scope='col'>Что не так</th><th scope='col' class='num'>Сумма</th><th scope='col'>Пояснение</th>"
             "</tr></thead><tbody>" + "".join(rows_html) + "</tbody></table></div>"
         )
 
     proto_block = ""
     if protocol_1c is not None:
         hmac_label = (
-            "HMAC-SHA256 подтверждён" if "ПодписьHMACSHA256" in protocol_1c else "SHA-256 (без HMAC-ключа)"
+            "подписан HMAC-SHA256"
+            if "ПодписьHMACSHA256" in protocol_1c
+            else "без подписи HMAC, только SHA-256"
         )
         proto_block = (
-            f"<div><strong>Протокол 1С:</strong> <span class='mono'>{esc(protocol_1c['СтатусВерификации'])}</span> "
-            f"(ЗапретОплаты={esc(protocol_1c['ЗапретОплаты'])}, ID <span class='mono'>{esc(protocol_1c['ИдентификаторПротокола'])}</span>, {esc(hmac_label)})</div>"
+            f"<div><strong>Протокол для 1С:</strong> <span class='mono'>{esc(protocol_1c['СтатусВерификации'])}</span>, "
+            f"запрет оплаты: {'да' if protocol_1c['ЗапретОплаты'] else 'нет'}, номер <span class='mono'>{esc(protocol_1c['ИдентификаторПротокола'])}</span>, {esc(hmac_label)}</div>"
         )
 
     return f"""<!DOCTYPE html>
@@ -229,7 +236,7 @@ def render_shadow_audit_html(
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
-  <title>Проверо.Строй — Протокол проверки {esc(audit["object_id"])}</title>
+  <title>Проверо.Строй: проверка КС-2, объект {esc(audit["object_id"])}</title>
   <style>
     body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #0f172a; background: #f8fafc; margin: 0; padding: 28px; }}
     .page {{ max-width: 980px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px 36px; }}
@@ -266,32 +273,32 @@ def render_shadow_audit_html(
   <div class="page">
     <div class="top">
       <div>
-        <h1>Проверо.Строй — Протокол предплатёжного аудита КС-2</h1>
-        <div class="meta">Объект: <strong class="mono">{esc(audit["object_id"])}</strong> · Формат: {esc(audit.get("estimate_format", "gge"))} · Дата: {esc(ts)} · Вызовов LLM: {esc(audit["llm_calls"])}</div>
+        <h1>Проверка актов КС-2 перед оплатой</h1>
+        <div class="meta">Объект <strong class="mono">{esc(audit["object_id"])}</strong> · формат сметы {esc(audit.get("estimate_format", "gge"))} · {esc(ts)} · обращений к нейросети: {esc(audit["llm_calls"])}</div>
       </div>
       <div class="badge {badge_cls}">{esc(label_ru)}</div>
     </div>
 
     <div class="kpis">
-      <div class="kpi"><div class="kpi-v">{esc(_fmt_rub(claimed))}</div><div class="kpi-l">Заявлено по КС-2 ({esc(audit["acts_checked"])} акт.)</div></div>
+      <div class="kpi"><div class="kpi-v">{esc(_fmt_rub(claimed))}</div><div class="kpi-l">Предъявлено по КС-2, актов: {esc(audit["acts_checked"])}</div></div>
       <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(confirmed))}</div><div class="kpi-l">Подтверждённая переплата</div></div>
-      <div class="kpi"><div class="kpi-v amber">{esc(_fmt_rub(risk))}</div><div class="kpi-l">Оценочный риск подмены материалов</div></div>
-      <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(total_block))}</div><div class="kpi-l">Итого заблокировано до оплаты</div></div>
+      <div class="kpi"><div class="kpi-v amber">{esc(_fmt_rub(risk))}</div><div class="kpi-l">Риск подмены материала</div></div>
+      <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(total_block))}</div><div class="kpi-l">Остановлено до оплаты</div></div>
     </div>
 
-    <h2>Реестр выявленных расхождений</h2>
+    <h2>Расхождения</h2>
     {findings_html}
 
-    <h2>Криптографическое подтверждение (RFC 6962 / SHA-256)</h2>
+    <h2>Как проверить, что отчёт не меняли</h2>
     <div class="proof">
-      <div><strong>Контракт:</strong> <span class="mono">{esc(kernel_report["contract_id"])}</span></div>
-      <div><strong>SHA-256 записи:</strong> <span class="mono">{esc(evidence["entry_hash"])}</span></div>
-      <div><strong>Корень Меркла (RFC 6962):</strong> <span class="mono">{esc(evidence["merkle_root"])}</span> (размер дерева: {esc(evidence["tree_size"])})</div>
+      <div><strong>Правило проверки:</strong> <span class="mono">{esc(kernel_report["contract_id"])}</span></div>
+      <div><strong>Хеш записи, SHA-256:</strong> <span class="mono">{esc(evidence["entry_hash"])}</span></div>
+      <div><strong>Корень дерева Меркла, RFC 6962:</strong> <span class="mono">{esc(evidence["merkle_root"])}</span>, записей в журнале: {esc(evidence["tree_size"])}</div>
       {proto_block}
     </div>
 
     <div class="foot">
-      Сформировано детерминированным ядром «Проверо.Строй» в изолированном on-premise контуре (0 вызовов LLM на смете). Отчёт подтверждает документально-сметное соответствие и не заменяет физический контроль объёмов на площадке.
+      Отчёт сформирован «Проверо.Строй» в контуре заказчика, без обращений к нейросети. Он подтверждает, что документы сходятся со сметой, и не заменяет проверку объёмов на площадке.
     </div>
   </div>
 </body>
