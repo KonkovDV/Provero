@@ -52,7 +52,7 @@ Every number below is collected in [evidence.json](evidence.json) and checked ag
 
 | Result | Value | What it means |
 | --- | --- | --- |
-| Automated tests | 112 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
+| Automated tests | 118 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
 | Test bench | 1,050 synthetic cases | no defective package is passed for payment and no clean one is stopped. The cases are generated; the program has not seen a real archive yet |
 | Attacks through contractor data | 200 of 200 blocked | text in a contractor's file cannot change the checking rules; 50 attacks avoid any regular expression |
 | Log tampering | 50 of 50 found | an edit by a database administrator shows in the tree root |
