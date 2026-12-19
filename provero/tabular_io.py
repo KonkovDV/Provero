@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import csv
 import io
+import posixpath
 import re
 import xml.etree.ElementTree as ET  # nosec B405
 import zipfile
@@ -28,12 +29,29 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from provero.gge_parser import MAX_FIGURE
+
 MAX_TABULAR_BYTES = 15 * 1024 * 1024  # 15 MiB compressed file size cap
 MAX_XLSX_UNCOMPRESSED_BYTES = 25 * 1024 * 1024  # 25 MiB actual streamed byte cap
 MAX_XLSX_ENTRIES = 200
 MAX_ROWS = 50_000
 MAX_COLS = 256
 _STREAM_CHUNK_BYTES = 64 * 1024
+
+
+class FormulaCell(str):
+    """The value Excel saved for a formula cell, with the cell's address («H12»).
+
+    Excel recalculates a formula when the file is opened, so the figure a person sees and prints
+    may differ from the one saved in the file; an act is checked only on figures that cannot.
+    """
+
+    ref: str
+
+    def __new__(cls, value: str, ref: str) -> FormulaCell:
+        cell = super().__new__(cls, value)
+        cell.ref = ref
+        return cell
 
 
 def _decode_bytes(raw: bytes) -> str:
@@ -97,10 +115,30 @@ def _col_ref_to_index(cell_ref: str) -> int:
     return col - 1
 
 
+def _hidden(node: ET.Element, size: str) -> bool:
+    """A row or a column a person does not see: hidden, or of zero height or width."""
+    if node.attrib.get("hidden", "") in {"1", "true"}:
+        return True
+    try:
+        return float(node.attrib.get(size, "1")) == 0
+    except ValueError:
+        return False
+
+
 def _parse_sheet_xml(sheet_root: ET.Element, shared_strings: list[str]) -> list[list[str]]:
+    # A hidden row or column is left out: an act is checked as a person sees and prints it, so a
+    # clean figure hidden behind the one on screen cannot pass for it.
+    hidden_cols: set[int] = set()
+    for col in sheet_root.iter():
+        if col.tag.rsplit("}", 1)[-1] == "col" and _hidden(col, "width"):
+            try:
+                first, last = int(col.attrib.get("min", "0")), int(col.attrib.get("max", "0"))
+            except ValueError as exc:
+                raise ValueError(f"Malformed XLSX column range: {col.attrib!r}") from exc
+            hidden_cols.update(range(max(first, 1) - 1, min(last, MAX_COLS)))
     rows: list[list[str]] = []
     for elem in sheet_root.iter():
-        if elem.tag.rsplit("}", 1)[-1] != "row":
+        if elem.tag.rsplit("}", 1)[-1] != "row" or _hidden(elem, "ht"):
             continue
         row_map: dict[int, str] = {}
         max_col = -1
@@ -131,7 +169,9 @@ def _parse_sheet_xml(sheet_root: ET.Element, shared_strings: list[str]) -> list[
                     f"Uncached Excel formula cell {ref or f'col:{col_idx}'} has no <v> value; "
                     f"re-save workbook with calculated values before verification"
                 )
-            row_map[col_idx] = val.strip()
+            if col_idx in hidden_cols:
+                continue
+            row_map[col_idx] = FormulaCell(val.strip(), ref) if has_formula else val.strip()
 
         if max_col >= 0:
             rows.append([row_map.get(c, "") for c in range(max_col + 1)])
@@ -184,7 +224,13 @@ def _read_xlsx_archive(
                     parts = [t.text or "" for t in si.iter() if t.tag.rsplit("}", 1)[-1] == "t"]
                     shared_strings.append("".join(parts))
 
-        sheet_names = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+        visible = _visible_sheet_parts(zf, names, budget)
+        if visible is not None and not visible:
+            raise ValueError("XLSX workbook has no visible worksheet")
+        sheet_names = visible or sorted(
+            (n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")),
+            key=lambda n: (len(n), n),  # sheet2 before sheet10
+        )
         if not sheet_names:
             raise ValueError("XLSX workbook contains no worksheet XML")
 
@@ -194,6 +240,29 @@ def _read_xlsx_archive(
             sheets_rows.append(_parse_sheet_xml(s_root, shared_strings))
 
     return sheets_rows
+
+
+def _visible_sheet_parts(zf: zipfile.ZipFile, names: set[str], budget: list[int]) -> list[str] | None:
+    """Worksheets in the workbook's tab order with hidden ones left out; None if the file has no
+    workbook part to say (then every worksheet is read, by its number)."""
+    if "xl/workbook.xml" not in names or "xl/_rels/workbook.xml.rels" not in names:
+        return None
+    book = _safe_xml_from_bytes(_read_zip_member_limited(zf, "xl/workbook.xml", budget))
+    rels = _safe_xml_from_bytes(_read_zip_member_limited(zf, "xl/_rels/workbook.xml.rels", budget))
+    targets: dict[str, str] = {}
+    for rel in rels.iter():
+        if rel.tag.rsplit("}", 1)[-1] == "Relationship":
+            target = rel.attrib.get("Target", "")
+            part = target[1:] if target.startswith("/") else "xl/" + target
+            targets[rel.attrib.get("Id", "")] = posixpath.normpath(part)
+    parts: list[str] = []
+    for sheet in book.iter():
+        if sheet.tag.rsplit("}", 1)[-1] != "sheet" or sheet.attrib.get("state", "visible") != "visible":
+            continue
+        rel_id = next((v for k, v in sheet.attrib.items() if k.rsplit("}", 1)[-1] == "id"), "")
+        if targets.get(rel_id) in names:
+            parts.append(targets[rel_id])
+    return parts
 
 
 def read_xlsx_rows(source: Path | bytes) -> list[list[str]]:
@@ -264,6 +333,24 @@ def is_column_number_row(row: list[str]) -> bool:
     return [int(v) for v in values] == list(range(first, first + len(values)))
 
 
+# The signatures under a unified form (КС-2, КС-6а): «Сдал» or «Принял», then a position, a signature
+# and a name, with the captions «(должность)», «(подпись)», «(расшифровка подписи)», «М.П.» below.
+SIGNER_LABEL = re.compile(r"^(?:сдал|принял)(?![а-яё])[\s:.,\u2013\u2014-]*", re.IGNORECASE)
+_CAPTION = re.compile(r"^(?:\(.*\)|м\.\s?п\.?)$", re.IGNORECASE)
+
+
+def signer_label_cell(row: list[str]) -> int | None:
+    """Where a «Сдал» / «Принял» row has its label, or None for any other row."""
+    first = next((c for c, cell in enumerate(row) if cell.strip()), None)
+    return first if first is not None and SIGNER_LABEL.match(row[first].strip()) else None
+
+
+def is_signature_row(row: list[str]) -> bool:
+    """A row of the signatures under the form or of their captions: no work line, no journal entry."""
+    cells = [cell.strip() for cell in row if cell.strip()]
+    return signer_label_cell(row) is not None or (bool(cells) and all(_CAPTION.match(c) for c in cells))
+
+
 def parse_form_date(raw: str, where: str) -> date | None:
     """A date as a 1C form writes it: 31.01.2026, 2026-01-31 or an Excel day number; None if empty."""
     text = raw.strip()
@@ -279,6 +366,48 @@ def parse_form_date(raw: str, where: str) -> date | None:
     except ValueError:
         pass
     raise ValueError(f"Unreadable date {raw!r} in {where}")
+
+
+# The totals under the lines: «Итого» (or «Итого по акту») and «Всего по акту» («Всего с НДС»).
+# «Итого по разделу» and «Итого по странице» are not the act's total.
+ACT_SUM_ROW = re.compile(r"^итого(?:\s+по\s+акту)?(?:\s+без\s+ндс)?\s*:?$")
+ACT_GROSS_ROW = re.compile(r"^всего(?:\s+по\s+акту)?(?:\s*\(?с\s+(?:учетом\s+)?ндс\)?)?\s*:?$")
+
+
+def act_total_kind(label: str) -> str | None:
+    """«sum» for the act's «Итого», «gross» for «Всего по акту», «vat» for its VAT row, else None."""
+    if ACT_SUM_ROW.match(label):
+        return "sum"
+    if ACT_GROSS_ROW.match(label):
+        return "gross"
+    return "vat" if _is_vat_label(label) else None
+
+
+def act_total_rows(rows: list[list[str]], header_idx: int, col_map: dict[str, int | None]) -> dict[str, int]:
+    """Where a KS-2 table keeps its totals, as the parser reads them: the last «Итого» («sum»), the
+    first VAT row («vat») and the last «Всего по акту» («gross»), each with an amount in the total
+    column. A row with a work code is a line, whatever it says."""
+    code_col, name_col, total_col = col_map.get("code"), col_map.get("name"), col_map.get("total")
+    found: dict[str, int] = {}
+    if total_col is None:
+        return found
+
+    def at(r: list[str], c: int | None) -> str:
+        return r[c].strip() if c is not None and c < len(r) else ""
+
+    for i in range(header_idx + 1, len(rows)):
+        r = rows[i]
+        if is_column_number_row(r) or is_signature_row(r):
+            continue
+        code = _norm_header(at(r, code_col))
+        if code and not code.startswith(("итого", "всего", "ндс")):
+            continue
+        label = code or _norm_header(at(r, name_col) or next((c for c in r if c.strip()), ""))
+        kind = act_total_kind(label)
+        if kind is None or not _AMOUNT.match(at(r, total_col)) or (kind == "vat" and "vat" in found):
+            continue
+        found[kind] = i
+    return found
 
 
 def _is_vat_label(label: str) -> bool:
@@ -438,14 +567,16 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
     header_idx: int | None = None
     col_map: dict[str, int | None] = {}
 
-    for rows in sheet_candidates:
-        if len(rows) < 2:
-            continue
-        found = locate_ks2_header(rows)
-        if found is not None:
-            chosen_rows = rows
-            header_idx, col_map = found
-            break
+    with_act = [
+        (rows, found) for rows in sheet_candidates if len(rows) >= 2 and (found := locate_ks2_header(rows))
+    ]
+    if len(with_act) > 1:
+        # Checking the first and passing over the rest would let an act on another sheet go unpaid-for.
+        raise ValueError(
+            f"{path.name} has {len(with_act)} sheets with a KS-2 table: save each act as its own file"
+        )
+    if with_act:
+        chosen_rows, (header_idx, col_map) = with_act[0]
 
     if chosen_rows is None or header_idx is None:
         raise ValueError(f"Could not locate KS-2 header row (Код/Шифр, Кол-во, Цена) in {path.name}")
@@ -462,6 +593,19 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
             return ""
         return r[idx].strip()
 
+    def _no_formulas(r: list[str], keys: tuple[str, ...], row_num: int) -> None:
+        refs = []
+        for key in keys:
+            idx = col_map.get(key)
+            cell = r[idx] if idx is not None and idx < len(r) else ""
+            if isinstance(cell, FormulaCell):
+                refs.append(cell.ref or f"{key}{row_num}")
+        if refs:
+            raise ValueError(
+                f"KS-2 cells {', '.join(refs)} in {path.name} hold Excel formulas: "
+                f"save the sheet as values and load it again"
+            )
+
     # The unified form names the act and its date above the table; a plain table has neither.
     form_number, form_date = _form_header(chosen_rows, header_idx, path.name)
     resolved_act_id = act_id or form_number or path.stem
@@ -477,6 +621,8 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
         and code_col < len(chosen_rows[k])
         and chosen_rows[k][code_col].strip()
     }
+    totals = {i: kind for kind, i in act_total_rows(chosen_rows, header_idx, col_map).items()}
+    act_sum = act_gross = ""
     storno_flags: list[bool] = []
     qty_signs: list[bool] = []
     ref_act_val = ""
@@ -484,23 +630,23 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
     line_no = 0
 
     for row_num, r in enumerate(chosen_rows[header_idx + 1 :], start=header_idx + 2):
-        if is_column_number_row(r):
+        if row_num - 1 in totals:
+            # Payment follows these totals, so they are checked like the lines.
+            _no_formulas(r, ("total",), row_num)
+            act_sum = _cell(r, "total") if totals[row_num - 1] == "sum" else act_sum
+            act_gross = _cell(r, "total") if totals[row_num - 1] == "gross" else act_gross
+            vat_total = _cell(r, "total") if totals[row_num - 1] == "vat" else vat_total
+            continue
+        if is_column_number_row(r) or is_signature_row(r):
             continue
         code = _cell(r, "code")
         if code and _norm_header(code) in header_words:
             continue
         label = _norm_header(_cell(r, "name") or next((c for c in r if c.strip()), ""))
         if not code or _norm_header(code).startswith(("итого", "всего", "ндс")):
-            # Rows without a work code: «Раздел 1. …» opens a section, «НДС 22 %» carries the VAT
-            # of the act; totals, signatures and notes are skipped.
+            # Rows without a work code: «Раздел 1. …» opens a section; subtotals and notes are skipped.
             if col_map.get("section") is None and (opens := _SECTION_ROW.match(label)):
                 current_section = opens.group(1)
-            elif (
-                not vat_total
-                and _is_vat_label(_norm_header(code) or label)
-                and _AMOUNT.match(_cell(r, "total"))
-            ):
-                vat_total = _cell(r, "total")  # «Х» or a note in the cell is not an amount
             continue
 
         qty = _cell(r, "qty")
@@ -512,6 +658,7 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
                 f"qty={qty!r}, price={price!r}, total={total!r}"
             )
 
+        _no_formulas(r, ("qty", "price", "total"), row_num)
         line_no += 1
         unit = _cell(r, "unit")
         grade = _cell(r, "grade")
@@ -552,6 +699,8 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
     ref_act_attr = f' refActId="{_xml_escape(ref_act_val)}"' if (all(storno_flags) and ref_act_val) else ""
     date_attr = f' date="{form_date.isoformat()}"' if form_date is not None else ""
     vat_attr = f' vatTotal="{_xml_escape(vat_total)}"' if vat_total else ""
+    vat_attr += f' actTotal="{_xml_escape(act_sum)}"' if act_sum else ""
+    vat_attr += f' actTotalWithVat="{_xml_escape(act_gross)}"' if act_gross else ""
 
     return (
         f'<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -569,6 +718,8 @@ def _ks6a_quantity(raw: str, code: str) -> Decimal:
         raise ValueError(f"Invalid KS-6a quantity for {code!r}: {raw!r}") from exc
     if not val.is_finite() or val < Decimal("0"):
         raise ValueError(f"Negative or non-finite KS-6a quantity for {code!r}: {val}")
+    if val >= MAX_FIGURE:
+        raise ValueError(f"Value out of range for KS-6a quantity of {code!r}: {raw!r}")
     return val
 
 
@@ -616,6 +767,8 @@ def _official_ks6a(rows: list[list[str]]) -> dict[str, Decimal] | None:
     result: dict[str, Decimal] = {}
     section = ""
     for row in rows[(numbers if numbers is not None else top + len(header_rows)) + 1 :]:
+        if is_signature_row(row):
+            continue
         code = row[code_col].strip() if code_col < len(row) else ""
         label = _norm_header(next((c for c in row if c.strip()), ""))
         if not code:
@@ -689,7 +842,7 @@ def load_tabular_ks6a(path: Path) -> dict[str, Decimal]:
 
     result: dict[str, Decimal] = {}
     for r in chosen_rows[header_idx + 1 :]:
-        if c_code >= len(r) or c_qty >= len(r):
+        if c_code >= len(r) or c_qty >= len(r) or is_signature_row(r):
             continue
         code = r[c_code].strip()
         raw_q = r[c_qty].strip()
@@ -702,6 +855,8 @@ def load_tabular_ks6a(path: Path) -> dict[str, Decimal]:
             raise ValueError(f"Invalid KS-6a quantity for {code!r}: {raw_q!r}") from exc
         if not val.is_finite() or val < Decimal("0"):
             raise ValueError(f"Negative or non-finite KS-6a quantity for {code!r}: {val}")
+        if val >= MAX_FIGURE:
+            raise ValueError(f"Value out of range for KS-6a quantity of {code!r}: {raw_q!r}")
         key = (
             f"{r[c_sec].strip()}::{code}"
             if (c_sec is not None and c_sec < len(r) and r[c_sec].strip())

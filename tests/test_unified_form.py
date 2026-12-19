@@ -105,6 +105,7 @@ def test_a_clean_form_passes_and_a_bad_one_is_stopped(tmp_path: Path) -> None:
         {
             "Устройство плит перекрытий (бетон В25)": "Устройство плит перекрытий (бетон В15)",
             ";;НДС 22%;;;;;943 088,28": ";;НДС 20%;;;;;857 352,98",
+            ";;Всего с НДС;;;;;5 229 853,18": ";;Всего с НДС;;;;;5 144 117,88",  # consistent with 20 %
         },
     )
     bad = audit_construction_package(GRAND_SMETA_20, [tabular_ks2_to_xml(bad_csv)])

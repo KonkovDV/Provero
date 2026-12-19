@@ -578,7 +578,15 @@ class Checker:
             page.set_input_files("#upload-ks2", str(form))
             wait_until(page, "document.getElementById('upload-status').textContent.length > 0")
         act = page.input_value("#in-ks2")
-        wants = ('actId="7"', 'date="2026-01-31"', 'vatTotal="943088.28"', 'section="2"', "бетон В25")
+        wants = (
+            'actId="7"',
+            'date="2026-01-31"',
+            'vatTotal="943088.28"',
+            'actTotal="4286764.90"',
+            'actTotalWithVat="5229853.18"',
+            'section="2"',
+            "бетон В25",
+        )
         for want in wants:
             if want not in act:
                 self.fail("demo.html, a 1C form", f"the act read in the browser lacks {want}")
@@ -609,6 +617,33 @@ class Checker:
             )
         self.counts["demo"] += 1
         self.report("demo.html, the Minstroy schema", errors)
+        context.close()
+
+        # The same form with «Итого» a million above its lines: payment follows «Итого», so the browser,
+        # like the kernel, stops it with every line in order.
+        context = self.context()
+        page, errors = self.open(context, "demo.html")
+        page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
+        page.set_input_files("#upload-gge", str(DEMO_LSR))
+        wait_until(page, "document.getElementById('upload-status').textContent.includes('смета')")
+        with tempfile.TemporaryDirectory() as tmp:
+            form = Path(tmp) / "act_7.csv"
+            text = DEMO_FORM.read_text(encoding="utf-8").replace(
+                ";;Итого;;;;;4 286 764,90", ";;Итого;;;;;5 286 764,90"
+            )
+            form.write_bytes(text.replace("\n", "\r\n").encode("cp1251"))
+            page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
+            page.set_input_files("#upload-ks2", str(form))
+            wait_until(page, "document.getElementById('c1-1c-preview').textContent.length > 0")
+        protocol = json.loads(page.text_content("#c1-1c-preview") or "{}")
+        found = sorted({str(f.get("ТипНарушения")) for f in protocol.get("СтрокиРасхождений", [])})
+        if protocol.get("ВнутреннийВердикт") != "BLOCKED_OVERPAYMENT" or found != ["ACT_TOTAL_MISMATCH"]:
+            self.fail(
+                "demo.html, an inflated act total",
+                f"verdict {protocol.get('ВнутреннийВердикт')!r} with {found}, the kernel stops it for the total",
+            )
+        self.counts["demo"] += 1
+        self.report("demo.html, an inflated act total", errors)
         context.close()
 
 

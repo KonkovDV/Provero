@@ -101,6 +101,8 @@ def _source(tmp_path: Path, name: str) -> Path:
 
 def _audit(gge: Path, acts: list[Path], ks6a: Path | None, out: Path) -> dict[str, Any]:
     argv = ["audit", "--gge", str(gge), "--ks2", *map(str, acts), "--format", "1c-json", "--out", str(out)]
+    # The controller's limit is no finding: out of reach, the verdict shows the findings alone.
+    argv += ["--approval-limit", "1000000000000"]
     if ks6a is not None:
         argv += ["--ks6a", str(ks6a)]
     assert cli_main(argv) in (0, 2)  # a verdict either way, never an input error

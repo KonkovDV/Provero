@@ -95,11 +95,22 @@ def test_a_line_without_a_rate_code_is_matched_by_the_estimate_position_it_cites
 
 def test_the_vat_rate_option_applies_only_where_the_estimate_is_silent(capsys: Any) -> None:
     args = ["audit", "--gge", str(EXAMPLES / "lsr_bim_1_09.gge"), "--ks2", str(FORM)]
-    assert cli_main([*args, "--vat-rate", "20"]) == 0
+    assert cli_main([*args, "--vat-rate", "20", "--approval-limit", "6000000"]) == 0
     audit = json.loads(capsys.readouterr().out)["audit"]
     assert audit["vat_rate_pct"] == "22" and audit["total_claimed_vat_rub"] == "943088.28"
     assert cli_main([*args, "--vat-rate", "сто"]) == 1
     capsys.readouterr()
+
+
+def test_the_controller_limit_is_on_the_amount_to_pay_with_vat(capsys: Any) -> None:
+    # 4 286 764,90 without VAT is under 5 million; 5 229 853,18 to pay with VAT is over it.
+    args = ["audit", "--gge", str(EXAMPLES / "lsr_bim_1_09.gge"), "--ks2", str(FORM), "--vat-rate", "22"]
+    assert cli_main(args) == 2
+    assert json.loads(capsys.readouterr().out)["final_verdict"] == "ESCALATED_HITL"
+    assert cli_main([*args, "--approval-limit", "6000000"]) == 0
+    assert json.loads(capsys.readouterr().out)["final_verdict"] == "VERIFIED"
+    assert cli_main([*args, "--approval-limit", "0"]) == 1
+    assert "больше нуля" in json.loads(capsys.readouterr().out)["error"]
 
 
 def test_the_anonymizer_hides_the_names_of_the_official_estimate() -> None:

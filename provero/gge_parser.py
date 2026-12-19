@@ -36,6 +36,13 @@ MAX_XML_BYTES = 10 * 1024 * 1024  # 10 MiB hard DoS limit
 MAX_XML_ELEMENTS = 50_000
 # A line's total may differ from quantity x price (rounded to the kopeck) by this much.
 LINE_ARITHMETIC_TOLERANCE_RUB = Decimal("0.02")
+# Prices in an act and in an estimate are kept to the kopeck. A price may exceed the estimate's by
+# one kopeck of each side's rounding, carried into estimate units, and no more: a share of a
+# percent allowed on every line would let a contractor add it to every line and still be paid.
+PRICE_ROUNDING_RUB = Decimal("0.01")
+# No act, estimate or journal holds a figure of ten trillion. A bigger one, or an exponent that
+# would overflow the arithmetic, is an input error, not a crash.
+MAX_FIGURE = Decimal("1e13")
 
 # Every name the parser reads money from, as an attribute or an element (matched without case).
 # The anonymizer scales exactly these, so an anonymized package gives the same findings with every
@@ -59,6 +66,10 @@ ACT_QTY_FIELDS = ("qty", "quantity")
 ACT_PRICE_FIELDS = ("unitPrice", "price")
 ACT_TOTAL_FIELDS = ("total", "sum")
 ACT_VAT_FIELDS = ("vatTotal", "ndsTotal")
+# The totals an act prints under its lines: «Итого» and «Всего по акту». Payment follows them, so
+# each must agree with the lines it sums.
+ACT_SUM_FIELDS = ("actTotal",)
+ACT_GROSS_FIELDS = ("actTotalWithVat",)
 ACT_DATE_FIELDS = ("date", "actDate", "docDate")
 
 # 425-FZ: works accepted from this day bear VAT at 22 %; earlier works and corrections of them, 20 %.
@@ -111,18 +122,28 @@ def grade_key(grade: str) -> str:
 def billed_grade(line: KS2Line, approved: str) -> str | None:
     """The grade an act line states, or None if the act does not say.
 
-    The grade attribute wins, even when it is empty: a contractor cannot escape the check by
-    blanking it. The unified KS-2 form has no grade column at all, so for a line without the
-    attribute the work name is read for a grade of the approved kind: B25, A500C, D500.
+    The unified KS-2 form has no grade column, so the work name is read for a grade of the approved
+    kind: B25, A500C, D500. A grade column, even an empty one, is a claim too: a contractor cannot
+    escape the check by blanking it. When the column gives the approved grade but the name gives
+    only another one («Бетон В15» with B25 in the column), the line is not B25 and the name wins.
     """
-    if line.material_grade or line.grade_stated:
-        # An empty grade the act states is still a claim that differs from the approved one.
-        return line.material_grade
     kind = grade_key(approved)[:1]
     named = [m.group(0) for m in _GRADE_IN_NAME.finditer(line.name) if grade_key(m.group(0))[:1] == kind]
-    if not kind or not named:
-        return None
-    return next((g for g in named if grade_key(g) == grade_key(approved)), named[0])
+    from_name = (
+        next((g for g in named if grade_key(g) == grade_key(approved)), named[0]) if kind and named else None
+    )
+    if line.material_grade or line.grade_stated:
+        if grade_key(line.material_grade) == grade_key(approved) and from_name is not None:
+            return from_name
+        return line.material_grade
+    return from_name
+
+
+def price_rounding_slack(scale: Decimal) -> Decimal:
+    """How far a price, in estimate units, may exceed the estimate's price: a kopeck of the
+    estimate's rounding plus a kopeck of the act's, carried into estimate units (an act priced
+    per kilogram against an estimate per tonne may round by up to ten roubles a tonne)."""
+    return PRICE_ROUNDING_RUB + PRICE_ROUNDING_RUB / scale
 
 
 def vat_rate_on(estimate_rate: Decimal | None, act_date: date | None) -> Decimal | None:
@@ -147,6 +168,8 @@ MONEY_FIELDS = frozenset(
         *ACT_PRICE_FIELDS,
         *ACT_TOTAL_FIELDS,
         *ACT_VAT_FIELDS,
+        *ACT_SUM_FIELDS,
+        *ACT_GROSS_FIELDS,
     )
 )
 
@@ -210,6 +233,8 @@ class ParsedKS2Act:
     ref_act_id: str = ""
     declared_vat_rub: Decimal | None = None
     act_date: date | None = None
+    printed_total: Decimal | None = None  # «Итого» under the lines
+    printed_gross: Decimal | None = None  # «Всего по акту»
 
 
 @dataclass(frozen=True)
@@ -379,6 +404,8 @@ def _dec(
             raise ValueError(f"Invalid decimal value for {field_name}: {raw!r}") from exc
     if not val.is_finite():
         raise ValueError(f"Non-finite decimal value for {field_name}: {raw!r}")
+    if val.copy_abs() >= MAX_FIGURE:
+        raise ValueError(f"Value out of range for {field_name}: {raw!r}")
     if not allow_negative and val < Decimal("0"):
         raise ValueError(f"Negative value disallowed for {field_name}: {val}")
     return val
@@ -649,6 +676,11 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     )
     raw_date = _attr_ci(root, *ACT_DATE_FIELDS)
     act_date = parse_act_date(raw_date, act_id) if raw_date and raw_date.strip() else None
+    raw_sum, raw_gross = _attr_ci(root, *ACT_SUM_FIELDS), _attr_ci(root, *ACT_GROSS_FIELDS)
+    printed_total = _dec(raw_sum, f"{act_id}.actTotal", allow_negative=is_storno) if raw_sum else None
+    printed_gross = (
+        _dec(raw_gross, f"{act_id}.actTotalWithVat", allow_negative=is_storno) if raw_gross else None
+    )
 
     lines: list[KS2Line] = []
     seen_line_nos: set[int] = set()
@@ -709,6 +741,8 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
         ref_act_id=ref_act_id,
         declared_vat_rub=declared_vat,
         act_date=act_date,
+        printed_total=printed_total,
+        printed_gross=printed_gross,
     )
 
 
@@ -756,7 +790,6 @@ def audit_construction_package(
     gge_xml: str,
     ks2_acts_xml: list[str],
     prior_ks6a_cumulative: dict[str, Decimal] | None = None,
-    price_tolerance_ratio: Decimal = Decimal("0.001"),
     material_substitution_risk_ratio: Decimal = Decimal("0.15"),
     known_prior_act_ids: set[str] | None = None,
     vat_rate_pct: Decimal | None = None,
@@ -1026,6 +1059,7 @@ def audit_construction_package(
 
             qty_in_ref_units = line.billed_qty * scale
             price_per_ref_unit = line.unit_price / scale
+            price_slack = price_rounding_slack(scale)
 
             # Strict per-section KS-6a key isolation when multiple sections share a code (N-11)
             multi_section_code = len(by_code.get(code_key(ref.code), [])) > 1
@@ -1041,7 +1075,7 @@ def audit_construction_package(
             # Hardened STORNO line verification (N-01: checks price, material, and floor)
             if line.is_storno:
                 price_delta = (price_per_ref_unit - ref.unit_price).copy_abs()
-                if price_delta > ref.unit_price * price_tolerance_ratio:
+                if price_delta > price_slack:
                     arbitrage_gap = (
                         (ref.unit_price - price_per_ref_unit).copy_abs() * qty_in_ref_units.copy_abs()
                     ).quantize(Decimal("0.01"))
@@ -1132,8 +1166,7 @@ def audit_construction_package(
                 )
 
             # 4. Unit price overcharge check (VAL-2, scaled into reference estimate units)
-            allowed_price = ref.unit_price * (Decimal("1") + price_tolerance_ratio)
-            if price_per_ref_unit > allowed_price:
+            if price_per_ref_unit > ref.unit_price + price_slack:
                 price_overpay = ((price_per_ref_unit - ref.unit_price) * qty_in_ref_units).quantize(
                     Decimal("0.01")
                 )
@@ -1222,6 +1255,49 @@ def audit_construction_package(
                     ),
                     seq_idx=-1,
                     cap=vat_diff,
+                )
+
+        # The totals the act prints: payment follows them, not the lines (an «Итого» a million above
+        # its lines would otherwise be paid with every line in order). Each line is kept to the
+        # kopeck, so the sum may differ by half a kopeck of rounding a line.
+        cent = Decimal("0.01")
+        sum_slack = max(LINE_ARITHMETIC_TOLERANCE_RUB, Decimal("0.005") * len(act.lines))
+        if act.printed_total is not None and (act.printed_total - act_claimed_sum).copy_abs() > sum_slack:
+            _record_finding(
+                AuditFinding(
+                    finding_type="ACT_TOTAL_MISMATCH",
+                    act_id=act_id,
+                    line_no=0,
+                    gge_code="ACT-TOTAL",
+                    overpayment_rub=max(act.printed_total - act_claimed_sum, Decimal("0.00")),
+                    detail=f"Act total {act.printed_total} RUB != sum of its lines {act_claimed_sum} RUB",
+                    val_level="VAL-1",
+                ),
+                seq_idx=-2,
+            )
+        if act.printed_gross is not None:
+            base = act.printed_total if act.printed_total is not None else act_claimed_sum
+            if act.declared_vat_rub is not None:
+                accepted = [base + act.declared_vat_rub]
+            else:  # no VAT row: the total holds no VAT, or the VAT at the act's rate
+                accepted = [base] + (
+                    [base + (base * act_rate / 100).quantize(cent)] if act_rate is not None else []
+                )
+            if all((act.printed_gross - a).copy_abs() > LINE_ARITHMETIC_TOLERANCE_RUB for a in accepted):
+                _record_finding(
+                    AuditFinding(
+                        finding_type="ACT_TOTAL_MISMATCH",
+                        act_id=act_id,
+                        line_no=0,
+                        gge_code="ACT-GROSS",
+                        overpayment_rub=max(act.printed_gross - max(accepted), Decimal("0.00")),
+                        detail=(
+                            f"Act total with VAT {act.printed_gross} RUB != "
+                            f"{' or '.join(str(a) for a in accepted)} RUB"
+                        ),
+                        val_level="VAL-1",
+                    ),
+                    seq_idx=-3,
                 )
 
         if len(findings) == act_findings_before:

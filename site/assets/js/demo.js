@@ -90,6 +90,7 @@
         UNIT_MISMATCH: "другая единица измерения",
         PRICE_OVERCHARGE: "цена выше сметной",
         ARITHMETIC_MISMATCH: "ошибка арифметики",
+        ACT_TOTAL_MISMATCH: "итог акта не сходится со строками",
         UNKNOWN_CODE: "позиции нет в смете",
         MALFORMED_XML: "файл не прочитан"
       };
@@ -136,20 +137,23 @@
           .replace(/[АВСЕКМНОРТХУД]/g, function (ch) { return GRADE_LOOKALIKES[ch]; }).replace(",", ".");
       }
 
-      // The grade a line states: its own column, or a grade of the approved kind named in the work name.
+      // The grade a line states (provero/gge_parser.py: billed_grade). A grade column, even an empty
+      // one, is a claim; when it gives the approved grade but the work name gives only another one
+      // («Бетон В15» with B25 in the column), the name wins.
       function billedGrade(grade, stated, name, approved) {
-        if (grade || stated) return grade; // an empty grade the act states is still checked
         const kind = gradeKey(approved).charAt(0);
-        if (!kind || !name) return null;
         const pattern = /(?:^|[^0-9A-Za-zА-Яа-яЁё])([ABDMFWАВДМ] ?\d{1,4}(?:[,.]\d)?(?: ?[CС])?)(?![0-9A-Za-zА-Яа-яЁё])/g;
         const named = [];
         let m;
-        while ((m = pattern.exec(name)) !== null) {
+        while (kind && name && (m = pattern.exec(name)) !== null) {
           if (gradeKey(m[1]).charAt(0) === kind) named.push(m[1]);
         }
-        if (!named.length) return null;
         const same = named.filter(function (g) { return gradeKey(g) === gradeKey(approved); });
-        return same.length ? same[0] : named[0];
+        const fromName = named.length ? (same.length ? same[0] : named[0]) : null;
+        if (grade || stated) {
+          return gradeKey(grade) === gradeKey(approved) && fromName !== null ? fromName : grade;
+        }
+        return fromName;
       }
 
       function escHtml(s) {
@@ -341,6 +345,15 @@
         return values.every(function (v, k) { return Number(v) === first + k; });
       }
 
+      // «Сдал» / «Принял» with a position and a name, and the captions under the lines, are no work
+      // lines (provero/tabular_io.py: is_signature_row).
+      function isSignatureRow(row) {
+        const values = row.map(function (c) { return c.trim(); }).filter(Boolean);
+        if (!values.length) return false;
+        if (/^(?:сдал|принял)(?![а-яё])/i.test(values[0])) return true;
+        return values.every(function (v) { return /^(?:\(.*\)|м\.\s?п\.?)$/i.test(v); });
+      }
+
       function formDate(raw) {
         const ru = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(raw.trim());
         if (ru) {
@@ -379,17 +392,25 @@
         const xmlLines = [];
         let section = "";
         let vat = "";
+        let actSum = "";
+        let actGross = "";
+        const amount = /^-?\d[\d \u00a0]*(?:[.,]\d+)?$/;
         for (let r = found.index + 1; r < rows.length; r++) {
           const row = rows[r];
-          if (isColumnNumberRow(row)) continue;
+          if (isColumnNumberRow(row) || isSignatureRow(row)) continue;
           const code = cell(row, "code");
           if (code && headerWords.has(normHeader(code))) continue; // the header repeated on the next page
           const label = normHeader(cell(row, "name") || row.find(function (c) { return c.trim(); }) || "");
           if (!code || /^(итого|всего|ндс)/i.test(code)) {
             const opens = /^(?:раздел\s+)?(\d+(?:\.\d+)*)\.?\s+\S/.exec(label);
             const vatLabel = normHeader(code) || label;
-            if (cols.section < 0 && opens) section = opens[1];
-            else if (!vat && /^-?\d[\d \u00a0]*(?:[.,]\d+)?$/.test(cell(row, "total")) && /^(?:итого\s+|в том числе\s+|в т\. ?ч\.\s+)?(?:сумма\s+)?ндс(?![а-яё])/.test(vatLabel) && !/всего|с ндс|без ндс/.test(vatLabel)) vat = cell(row, "total");
+            // The act's «Итого» (the last), its VAT row (the first) and «Всего по акту» (the last):
+            // payment follows them (provero/tabular_io.py: act_total_rows).
+            const hasAmount = amount.test(cell(row, "total"));
+            if (hasAmount && /^итого(?:\s+по\s+акту)?(?:\s+без\s+ндс)?\s*:?$/.test(vatLabel)) actSum = cell(row, "total");
+            else if (hasAmount && /^всего(?:\s+по\s+акту)?(?:\s*\(?с\s+(?:учетом\s+)?ндс\)?)?\s*:?$/.test(vatLabel)) actGross = cell(row, "total");
+            else if (cols.section < 0 && opens) section = opens[1];
+            else if (!vat && hasAmount && /^(?:итого\s+|в том числе\s+|в т\. ?ч\.\s+)?(?:сумма\s+)?ндс(?![а-яё])/.test(vatLabel) && !/всего|с ндс|без ндс/.test(vatLabel)) vat = cell(row, "total");
             continue;
           }
           const q = cell(row, "qty").replace(/[\s\u00a0]/g, "").replace(",", ".");
@@ -406,6 +427,8 @@
         const actId = number || (fileName || "KS2-CSV").replace(/\.[^.]+$/, "");
         return '<?xml version="1.0" encoding="UTF-8"?>\n<KS2Act actId="' + escAttr(actId) + '"' +
           (day ? ' date="' + day + '"' : "") + (vat ? ' vatTotal="' + escAttr(vat.replace(/[\s\u00a0]/g, "").replace(",", ".")) + '"' : "") +
+          (actSum ? ' actTotal="' + escAttr(actSum.replace(/[\s\u00a0]/g, "").replace(",", ".")) + '"' : "") +
+          (actGross ? ' actTotalWithVat="' + escAttr(actGross.replace(/[\s\u00a0]/g, "").replace(",", ".")) + '"' : "") +
           '>\n' + xmlLines.join("\n") + "\n</KS2Act>";
       }
 
@@ -602,7 +625,9 @@
               const subKop = Math.round(qtyRef * ref.unitPrice * 0.15 * 100);
               findings.push({ type: "MATERIAL_SUBSTITUTION", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: subKop, detail: ref.name + ": марка «" + stated + "» вместо утверждённой в смете «" + ref.grade + "» (оценка риска — 15 % стоимости строки)", val: "VAL-2" });
             }
-            if (priceRef > ref.unitPrice * 1.001) {
+            // A kopeck of the estimate's rounding plus a kopeck of the act's, in estimate units
+            // (provero/gge_parser.py: price_rounding_slack); a share of a percent is not allowed.
+            if (priceRef > ref.unitPrice + 0.01 + 0.01 / scale + 1e-9) {
               const overKop = Math.round((priceRef - ref.unitPrice) * qtyRef * 100);
               findings.push({ type: "PRICE_OVERCHARGE", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: overKop, detail: "Завышение расценки: " + fmtRub(priceRef) + " > лимита сметы " + fmtRub(ref.unitPrice), val: "VAL-2" });
             }
@@ -617,6 +642,24 @@
               }
             }
             cumulative[cumKey] = newQty;
+          }
+          // The totals the act prints (provero/gge_parser.py: ACT_TOTAL_MISMATCH). «Всего по акту» is
+          // checked here only against «Итого» plus the act's VAT row; without that row the program
+          // also accepts the VAT at the estimate's rate, which the demo does not read.
+          const root = ks2Doc.documentElement;
+          let linesKop = 0;
+          for (let i = 0; i < lineNodes.length; i++) linesKop += Math.round(parseNum(lineNodes[i].getAttribute("total")) * 100);
+          const sumKop = root.hasAttribute("actTotal") ? Math.round(parseNum(root.getAttribute("actTotal")) * 100) : null;
+          const slackKop = Math.max(2, 0.5 * lineNodes.length);
+          if (sumKop !== null && Math.abs(sumKop - linesKop) > slackKop) {
+            findings.push({ type: "ACT_TOTAL_MISMATCH", act_id: actId, line_no: 0, gge_code: "ACT-TOTAL", overpayment_kop: Math.max(0, sumKop - linesKop), detail: "«Итого» в акте " + fmtRub(sumKop / 100) + ", а сумма его строк " + fmtRub(linesKop / 100), val: "VAL-1" });
+          }
+          if (root.hasAttribute("actTotalWithVat") && root.hasAttribute("vatTotal")) {
+            const grossKop = Math.round(parseNum(root.getAttribute("actTotalWithVat")) * 100);
+            const expectedKop = (sumKop !== null ? sumKop : linesKop) + Math.round(parseNum(root.getAttribute("vatTotal")) * 100);
+            if (Math.abs(grossKop - expectedKop) > 2) {
+              findings.push({ type: "ACT_TOTAL_MISMATCH", act_id: actId, line_no: 0, gge_code: "ACT-GROSS", overpayment_kop: Math.max(0, grossKop - expectedKop), detail: "«Всего по акту» " + fmtRub(grossKop / 100) + ", а итог с НДС должен быть " + fmtRub(expectedKop / 100), val: "VAL-1" });
+            }
           }
         } catch (err) {
           findings.push({ type: "MALFORMED_XML", act_id: actId, line_no: 0, gge_code: "N/A", overpayment_kop: 0, detail: err.message, val: "VAL-0" });

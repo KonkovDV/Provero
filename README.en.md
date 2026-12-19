@@ -40,11 +40,11 @@
 | Step | What happens |
 | --- | --- |
 | Reads | the estimate as Russian Ministry of Construction local estimate XML (checked against the official XSD 1.09) or a Grand-Smeta export, in UTF-8 or windows-1251; KS-2 acts as Excel (`.xlsx`) or CSV from 1C, the unified KS-2 form included (act number and date from its heading, sections, the VAT row), or as XML in the program's own format; the KS-6a running tally as a table or the official monthly form |
-| Checks | cumulative volume against the estimate limit, material grade (from its column or from the work name), price after unit conversion, line and total arithmetic, VAT at the rate in force on the act date, repeated act numbers, reversals |
-| Separates | overpayment proven by the documents from risk that has to be checked on site, such as a swapped material grade |
+| Checks | cumulative volume against the estimate limit, material grade (from its column or from the work name), price after unit conversion, line arithmetic and the act's printed totals, VAT at the rate in force on the act date, repeated act numbers, reversals |
+| Separates | overpayment shown by the calculation from risk that has to be checked on site, such as a different material grade |
 | Explains | every finding with an amount in roubles and a reason in Russian |
-| Produces | a report for the finance director and an HMAC-signed protocol for 1C: change the protocol in transit and the signature fails |
-| Records | each verdict in a Merkle-tree log (RFC 6962) when a log file is given (`--ledger-file`); an edited record shows in the root |
+| Produces | a report for the finance director and a protocol for 1C sealed with an HMAC code: change the protocol in transit and the code fails. It is not an electronic signature |
+| Records | each verdict in a Merkle-tree log (RFC 6962) when a log file is given (`--ledger-file`); an edited record shows in the root if the root is kept elsewhere |
 
 ## What works now
 
@@ -52,11 +52,11 @@ Every number below is collected in [evidence.json](evidence.json) and checked ag
 
 | Result | Value | What it means |
 | --- | --- | --- |
-| Automated tests | 168 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
+| Automated tests | 225 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
 | Test bench | 600 synthetic KS-2 packages | none of the 406 defective packages is passed for payment and none of the 194 clean ones is stopped. The packages are generated; the program has not seen a real archive yet |
 | Attacks through contractor data | 200 of 200 blocked | text in a contractor's file cannot change the checking rules; 50 of these attacks would pass any keyword filter |
 | Log tampering | 50 of 50 found | an edit by a database administrator shows in the tree root |
-| Time per package | p95 0.21 ms | on the test bench; real acts are larger and will take longer |
+| Time per package | p95 0.25 ms | on the test bench; real acts are larger and will take longer |
 
 ## Try it
 
@@ -82,8 +82,8 @@ Exit code 0 means "fine to pay"; 2 means "stop the payment", including when the 
 - It does not check that work was actually done or that materials have no hidden defects; that is on-site construction control.
 - It does not check the estimate itself: the approved estimate is taken as correct.
 - It does not install into 1C: the protocol is loaded into 1C as a file. A 1C extension is planned for 0.2.
-- It does not replace a person's decision: payments above a limit need a controller's signature.
+- It does not replace a person's decision. Its output is advice: the customer's authorized officer decides, and a refusal to accept the works is sent to the contractor as a reasoned refusal (Russian Civil Code, art. 753). Payments above a limit, VAT included, need a controller's signature.
 
 ## Licence and author
 
-The source is available for evaluation and pilots under [LicenseRef-Provero-Evaluation](LICENSE); it is not an open-source licence. Companies, tax numbers and amounts in the demo data are fictional. Author: Dmitry Konkov, [github.com/KonkovDV](https://github.com/KonkovDV).
+The source is published for evaluation under [LicenseRef-Provero-Evaluation](LICENSE). It is not an open-source licence: use in operations, pilots included, needs a written agreement with the author. «1С», Grand-Smeta and other product names belong to their owners; Provero is not affiliated with them. Companies, tax numbers and amounts in the demo data are fictional. Author: Dmitry Konkov, [github.com/KonkovDV](https://github.com/KonkovDV).

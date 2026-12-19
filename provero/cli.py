@@ -135,6 +135,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Ставка НДС подрядчика, если смета её не указывает (в XML Минстроя её нет): 22, 20, 10, 7, 5 или 0",
     )
     p_audit.add_argument(
+        "--approval-limit",
+        default=None,
+        help="Сумма к оплате в рублях, выше которой протокол требует подписи контролёра (по умолчанию 5000000)",
+    )
+    p_audit.add_argument(
         "--supplement",
         type=Path,
         default=None,
@@ -350,6 +355,11 @@ def main(argv: list[str] | None = None) -> int:
                     proposed_iban = TaintedValue.trusted(args.iban, args.iban_source)
 
             sign_key = _resolve_signing_key(args.signing_key_file)
+            approval_limit = _parse_optional_decimal(args.approval_limit, "--approval-limit")
+            if approval_limit is None:
+                approval_limit = Decimal("5000000")
+            if not approval_limit.is_finite() or approval_limit <= 0:
+                raise ValueError("--approval-limit must be a positive amount of roubles")
             contract = WDLContract(
                 contract_id="urn:provero:construction:ks2-audit:v1",
                 intent="Deterministic KS-2 verification against Minstroy .gge / Grand-Smeta estimate",
@@ -357,10 +367,11 @@ def main(argv: list[str] | None = None) -> int:
                 verifier_id="provero_deterministic_verifier_v1",
                 min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
                 autonomy_level="A3",
-                hard_ruin_limit_rub=Decimal("5000000"),
+                hard_ruin_limit_rub=approval_limit,
             )
             kernel = ProveroKernel(
                 autonomy_level=AutonomyLevel.A3_BOUNDED_FINANCE,
+                hard_ruin_limit_rub=approval_limit,
                 ledger_storage_path=args.ledger_file,
                 ledger_signing_key=sign_key,
             )

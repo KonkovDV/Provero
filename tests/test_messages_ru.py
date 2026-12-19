@@ -63,7 +63,7 @@ def _demo_report() -> dict[str, Any]:
         ),
         (
             "Material grade substituted: billed 'A400' vs approved .gge 'A500C' (estimated 15% risk reserve)",
-            "Подмена марки материала: в акте «A400», в смете «A500C» (оценочный резерв риска 15 %)",
+            "Марка материала не совпадает со сметой: в акте «A400», в смете «A500C» (резерв риска — 15 % стоимости строки, оценка)",
         ),
         (
             "Scaled unit price 4620.00 / 100 м3 exceeds approved estimate 3276.00 / 100 м3",
@@ -125,9 +125,9 @@ def test_cfo_report_and_1c_protocol_explain_findings_in_russian() -> None:
     html = render_shadow_audit_html(report)
     protocol = to_1c_protocol(report, signing_key=b"test-key", require_hmac=True)
     assert "Накопленный объём 1560 м³ превышает лимит сметы 1140 м³ на 420 м³" in markdown
-    assert "Подмена марки материала: в акте «A400», в смете «A500C»" in html.replace("&laquo;", "«").replace(
-        "&raquo;", "»"
-    )
+    assert "Марка материала не совпадает со сметой: в акте «A400», в смете «A500C»" in html.replace(
+        "&laquo;", "«"
+    ).replace("&raquo;", "»")
     reasons = [row["Обоснование"] for row in protocol["СтрокиРасхождений"]]
     assert reasons and all(not ENGLISH.search(reason) for reason in reasons), reasons
     assert not ENGLISH.search(markdown.split("## 2.", 1)[1].split("## 3.", 1)[0])
