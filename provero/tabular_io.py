@@ -12,15 +12,19 @@ Security & integrity guarantees:
 - Rejects Excel formula cells (`<f>`) lacking a cached value (`<v>`) rather than fabricating totals.
 - Priority-ordered non-colliding Russian header mapping + multi-sheet workbook scanning.
 - Forbids mixing `STORNO` and regular rows inside a single tabular KS-2 act.
+- Reads the unified KS-2 form as 1C prints it: a header split over two rows, the row of column
+  numbers under it, «Раздел N» rows, the act number and date above the table and the VAT row below.
 """
 
 from __future__ import annotations
 
 import csv
 import io
+import re
 import xml.etree.ElementTree as ET  # nosec B405
 import zipfile
 import zlib
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -242,94 +246,179 @@ def _claim_col(
     return None
 
 
+_RU_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
+_ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$")
+_EXCEL_DAY = re.compile(r"^(\d{5})(?:\.0+)?$")
+# «Раздел 1. Фундаментная плита» from estimate programs, «1. Подготовка площадки» typed by hand.
+_SECTION_ROW = re.compile(r"^(?:раздел\s+)?(\d+(?:\.\d+)*)\.?\s+\S")
+_AMOUNT = re.compile(r"^-?\d[\d \u00a0]*(?:[.,]\d+)?$")
+_VAT_ROW = re.compile(r"^(?:итого\s+|в том числе\s+|в т\. ?ч\.\s+)?(?:сумма\s+)?ндс\b")
+
+
+def is_column_number_row(row: list[str]) -> bool:
+    """The row of column numbers (1, 2, 3 ...) that the unified KS-2 form prints under its header."""
+    values = [cell.strip() for cell in row if cell.strip()]
+    if len(values) < 3 or not all(v.isdigit() for v in values):
+        return False
+    first = int(values[0])
+    return [int(v) for v in values] == list(range(first, first + len(values)))
+
+
+def parse_form_date(raw: str, where: str) -> date | None:
+    """A date as a 1C form writes it: 31.01.2026, 2026-01-31 or an Excel day number; None if empty."""
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        if m := _RU_DATE.match(text):
+            return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        if m := _ISO_DATE.match(text):
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        if m := _EXCEL_DAY.match(text):
+            return date(1899, 12, 30) + timedelta(days=int(m.group(1)))
+    except ValueError:
+        pass
+    raise ValueError(f"Unreadable date {raw!r} in {where}")
+
+
+def _is_vat_label(label: str) -> bool:
+    """«НДС 22 %», «Сумма НДС», «Итого НДС», «В том числе НДС»; not «Всего с НДС» or «Итого без НДС»."""
+    return bool(_VAT_ROW.match(label)) and not any(word in label for word in ("всего", "с ндс", "без ндс"))
+
+
+def _form_header(rows: list[list[str]], header_idx: int, where: str) -> tuple[str, date | None]:
+    """Act number and date from the «Номер документа | Дата составления» block above the table."""
+    for i, row in enumerate(rows[:header_idx]):
+        normed = [_norm_header(cell) for cell in row]
+        if "номер документа" not in normed or "дата составления" not in normed:
+            continue
+        c_num, c_date = normed.index("номер документа"), normed.index("дата составления")
+        for values in rows[i + 1 : min(i + 4, header_idx)]:
+            number = values[c_num].strip() if c_num < len(values) else ""
+            raw_date = values[c_date].strip() if c_date < len(values) else ""
+            if number or raw_date:
+                return number, parse_form_date(raw_date, where)
+    return "", None
+
+
 def _xml_escape(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
 def locate_ks2_header(rows: list[list[str]]) -> tuple[int, dict[str, int | None]] | None:
-    """Find KS-2 header row using priority-ordered non-colliding Russian/English aliases."""
+    """Find the KS-2 header: the index of its last row and the column map.
+
+    The unified form prints the header over two rows («Выполнено работ» above «количество»,
+    «цена» and «стоимость»); such a pair is read as one row, column by column.
+    """
     for i, row in enumerate(rows[:30]):
-        used: set[int] = set()
-        # Claim description/name FIRST so "Наименование работ и материалов" never matches grade!
-        c_name = _claim_col(
-            row,
-            used,
-            exact=("наименование", "наименование работ", "наименование работ и затрат", "name"),
-            contains=("наименование", "описание работ"),
-        )
-        c_code = _claim_col(
-            row,
-            used,
-            exact=("код", "шифр", "обоснование", "расценка", "код гэсн", "code", "gesn"),
-            contains=("шифр", "обоснование", "код расценки"),
-        )
-        # Claim price BEFORE total so "Стоимость ед." never collides with "Стоимость всего" / "Сумма"
-        c_price = _claim_col(
-            row,
-            used,
-            exact=(
-                "цена",
-                "цена за ед",
-                "цена за ед.",
-                "стоимость ед",
-                "стоимость ед.",
-                "расценка за ед",
-                "unitprice",
-                "price",
+        found = _match_ks2_header(row)
+        if found is not None:
+            return i, found
+        if i + 1 < len(rows):
+            below = rows[i + 1]
+            width = max(len(row), len(below))
+            merged = [
+                " ".join(
+                    part
+                    for part in (
+                        row[k].strip() if k < len(row) else "",
+                        below[k].strip() if k < len(below) else "",
+                    )
+                    if part
+                )
+                for k in range(width)
+            ]
+            found = _match_ks2_header(merged)
+            if found is not None:
+                return i + 1, found
+    return None
+
+
+def _match_ks2_header(row: list[str]) -> dict[str, int | None] | None:
+    """Column map of one header row, or None if it lacks the code, quantity and price columns."""
+    used: set[int] = set()
+    # Claim description/name FIRST so "Наименование работ и материалов" never matches grade!
+    c_name = _claim_col(
+        row,
+        used,
+        exact=("наименование", "наименование работ", "наименование работ и затрат", "name"),
+        contains=("наименование", "описание работ"),
+    )
+    c_code = _claim_col(
+        row,
+        used,
+        exact=("код", "шифр", "обоснование", "расценка", "код гэсн", "code", "gesn"),
+        contains=("шифр", "обоснование", "код расценки", "единичной расценки", "номер расценки"),
+    )
+    # Claim price BEFORE total so "Стоимость ед." never collides with "Стоимость всего" / "Сумма"
+    c_price = _claim_col(
+        row,
+        used,
+        exact=(
+            "цена",
+            "цена за ед",
+            "цена за ед.",
+            "стоимость ед",
+            "стоимость ед.",
+            "расценка за ед",
+            "unitprice",
+            "price",
+        ),
+        contains=("цена за ед", "стоимость ед", "расценка за ед"),
+    )
+    c_total = _claim_col(
+        row,
+        used,
+        exact=("сумма", "всего", "итого", "стоимость", "стоимость всего", "total", "sum"),
+        # "Стоимость, руб." of the unified form; the unit price is claimed above, so it is free here
+        contains=("сумма", "стоимость всего", "всего руб", "стоимость"),
+    )
+    c_qty = _claim_col(
+        row,
+        used,
+        exact=("кол-во", "количество", "объем", "qty", "quantity"),
+        contains=("кол-во", "количество", "объем"),
+    )
+    if c_code is not None and c_qty is not None and c_price is not None:
+        col_map = {
+            "name": c_name,
+            "code": c_code,
+            "price": c_price,
+            "total": c_total,
+            "qty": c_qty,
+            "unit": _claim_col(
+                row,
+                used,
+                exact=("ед. изм.", "ед. изм", "ед.изм.", "ед.изм", "единица", "unit"),
+                contains=("ед. изм", "ед.изм", "единица измерения"),
             ),
-            contains=("цена за ед", "стоимость ед", "расценка за ед"),
-        )
-        c_total = _claim_col(
-            row,
-            used,
-            exact=("сумма", "всего", "итого", "стоимость", "стоимость всего", "total", "sum"),
-            contains=("сумма", "стоимость всего", "всего руб"),
-        )
-        c_qty = _claim_col(
-            row,
-            used,
-            exact=("кол-во", "количество", "объем", "qty", "quantity"),
-            contains=("кол-во", "количество", "объем"),
-        )
-        if c_code is not None and c_qty is not None and c_price is not None:
-            col_map = {
-                "name": c_name,
-                "code": c_code,
-                "price": c_price,
-                "total": c_total,
-                "qty": c_qty,
-                "unit": _claim_col(
-                    row,
-                    used,
-                    exact=("ед. изм.", "ед. изм", "ед.изм.", "ед.изм", "единица", "unit"),
-                    contains=("ед. изм", "ед.изм", "единица измерения"),
-                ),
-                "grade": _claim_col(
-                    row,
-                    used,
-                    exact=("марка", "марка материала", "класс материала", "класс", "grade"),
-                    contains=("марка", "класс материала"),
-                ),
-                "section": _claim_col(
-                    row,
-                    used,
-                    exact=("раздел", "глава", "section", "chapter"),
-                    contains=("раздел",),
-                ),
-                "act_type": _claim_col(
-                    row,
-                    used,
-                    exact=("тип акта", "сторно", "корректировка", "acttype"),
-                    contains=("тип акта", "сторно"),
-                ),
-                "ref_act": _claim_col(
-                    row,
-                    used,
-                    exact=("базовый акт", "исходный акт", "refact", "refactid"),
-                    contains=("базовый акт", "исходный акт"),
-                ),
-            }
-            return i, col_map
+            "grade": _claim_col(
+                row,
+                used,
+                exact=("марка", "марка материала", "класс материала", "класс", "grade"),
+                contains=("марка", "класс материала"),
+            ),
+            "section": _claim_col(
+                row,
+                used,
+                exact=("раздел", "глава", "section", "chapter"),
+                contains=("раздел",),
+            ),
+            "act_type": _claim_col(
+                row,
+                used,
+                exact=("тип акта", "сторно", "корректировка", "acttype"),
+                contains=("тип акта", "сторно"),
+            ),
+            "ref_act": _claim_col(
+                row,
+                used,
+                exact=("базовый акт", "исходный акт", "refact", "refactid"),
+                contains=("базовый акт", "исходный акт"),
+            ),
+        }
+        return col_map
     return None
 
 
@@ -366,7 +455,21 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
             return ""
         return r[idx].strip()
 
-    resolved_act_id = act_id or path.stem
+    # The unified form names the act and its date above the table; a plain table has neither.
+    form_number, form_date = _form_header(chosen_rows, header_idx, path.name)
+    resolved_act_id = act_id or form_number or path.stem
+    current_section = ""
+    vat_total = ""
+    # A form of several pages repeats its header on each; such a row is not a work line.
+    code_col = col_map["code"]
+    header_words = {
+        _norm_header(chosen_rows[k][code_col])
+        for k in (header_idx - 1, header_idx)
+        if k >= 0
+        and code_col is not None
+        and code_col < len(chosen_rows[k])
+        and chosen_rows[k][code_col].strip()
+    }
     storno_flags: list[bool] = []
     qty_signs: list[bool] = []
     ref_act_val = ""
@@ -374,11 +477,23 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
     line_no = 0
 
     for row_num, r in enumerate(chosen_rows[header_idx + 1 :], start=header_idx + 2):
-        code = _cell(r, "code")
-        if not code:
+        if is_column_number_row(r):
             continue
-        norm_code = _norm_header(code)
-        if norm_code.startswith(("итого", "всего", "ндс")):
+        code = _cell(r, "code")
+        if code and _norm_header(code) in header_words:
+            continue
+        label = _norm_header(_cell(r, "name") or next((c for c in r if c.strip()), ""))
+        if not code or _norm_header(code).startswith(("итого", "всего", "ндс")):
+            # Rows without a work code: «Раздел 1. …» opens a section, «НДС 22 %» carries the VAT
+            # of the act; totals, signatures and notes are skipped.
+            if col_map.get("section") is None and (opens := _SECTION_ROW.match(label)):
+                current_section = opens.group(1)
+            elif (
+                not vat_total
+                and _is_vat_label(_norm_header(code) or label)
+                and _AMOUNT.match(_cell(r, "total"))
+            ):
+                vat_total = _cell(r, "total")  # «Х» or a note in the cell is not an amount
             continue
 
         qty = _cell(r, "qty")
@@ -393,7 +508,7 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
         line_no += 1
         unit = _cell(r, "unit")
         grade = _cell(r, "grade")
-        section = _cell(r, "section")
+        section = _cell(r, "section") or current_section
 
         row_type_raw = _cell(r, "act_type").upper()
         is_row_storno = row_type_raw in {"STORNO", "СТОРНО", "КОРРЕКТИРОВКА"}
@@ -407,9 +522,14 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
             ref_act_val = _cell(r, "ref_act")
 
         sec_attr = f' section="{_xml_escape(section)}"' if section else ""
+        # The work name lets the checker find a grade the form has no column for («бетон В25»).
+        work_name = _cell(r, "name")
+        name_attr = f' name="{_xml_escape(work_name)}"' if work_name else ""
+        # No grade column means the act does not state a grade; an empty cell in one does.
+        grade_attr = f' grade="{_xml_escape(grade)}"' if col_map.get("grade") is not None else ""
         xml_lines.append(
-            f'  <Line lineNo="{line_no}" code="{_xml_escape(code)}"{sec_attr} '
-            f'unit="{_xml_escape(unit)}" grade="{_xml_escape(grade)}" '
+            f'  <Line lineNo="{line_no}" code="{_xml_escape(code)}"{sec_attr}{name_attr} '
+            f'unit="{_xml_escape(unit)}"{grade_attr} '
             f'qty="{_xml_escape(qty)}" unitPrice="{_xml_escape(price)}" total="{_xml_escape(total)}"/>'
         )
 
@@ -421,10 +541,12 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
 
     act_type_attr = ' actType="STORNO"' if all(storno_flags) else ""
     ref_act_attr = f' refActId="{_xml_escape(ref_act_val)}"' if (all(storno_flags) and ref_act_val) else ""
+    date_attr = f' date="{form_date.isoformat()}"' if form_date is not None else ""
+    vat_attr = f' vatTotal="{_xml_escape(vat_total)}"' if vat_total else ""
 
     return (
         f'<?xml version="1.0" encoding="UTF-8"?>\n'
-        f'<KS2Act actId="{_xml_escape(resolved_act_id)}"{act_type_attr}{ref_act_attr}>\n'
+        f'<KS2Act actId="{_xml_escape(resolved_act_id)}"{act_type_attr}{ref_act_attr}{date_attr}{vat_attr}>\n'
         + "\n".join(xml_lines)
         + "\n</KS2Act>\n"
     )

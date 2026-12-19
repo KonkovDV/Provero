@@ -41,9 +41,10 @@ from provero.gge_parser import (
     ACT_TOTAL_FIELDS,
     LINE_ARITHMETIC_TOLERANCE_RUB,
     MONEY_FIELDS,
+    VAT_22_FROM,
     decode_xml_bytes,
 )
-from provero.tabular_io import locate_ks2_header, read_xlsx_rows
+from provero.tabular_io import is_column_number_row, locate_ks2_header, read_xlsx_rows
 
 _KOPECK = Decimal("0.01")
 
@@ -119,6 +120,32 @@ class AnonymizeStats:
     pii_patterns_scrubbed: int
 
 
+def _same_vat_side(original: date, shifted: date) -> date:
+    """A shifted date stays on its side of 1 January 2026, so the VAT rate of the act cannot change."""
+    if original >= VAT_22_FROM > shifted:
+        return VAT_22_FROM
+    if original < VAT_22_FROM <= shifted:
+        return VAT_22_FROM - timedelta(days=1)
+    return shifted
+
+
+def _form_cells(rows: list[list[str]], label: str) -> set[tuple[int, int]]:
+    """Where the unified KS-2 form writes a value under its label («Номер документа», «Дата составления»)."""
+    for r, row in enumerate(rows):
+        labels = [" ".join(cell.lower().split()) for cell in row]
+        if label not in labels:
+            continue
+        c = labels.index(label)
+        for below in range(r + 1, min(r + 4, len(rows))):
+            if c < len(rows[below]) and rows[below][c].strip():
+                return {(below, c)}
+    return set()
+
+
+_EXCEL_DAY = re.compile(r"^(\d{5})(?:\.0+)?$")
+_EXCEL_EPOCH = date(1899, 12, 30)
+
+
 class ConstructionAnonymizer:
     """Deterministic, zero-mapping-on-disk anonymizer for construction audit packages."""
 
@@ -162,7 +189,7 @@ class ConstructionAnonymizer:
         def _repl_iso(match: re.Match[str]) -> str:
             try:
                 dt = date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
-                shifted = dt + timedelta(days=self._shift_days)
+                shifted = _same_vat_side(dt, dt + timedelta(days=self._shift_days))
                 self.dates_shifted += 1
                 return shifted.isoformat()
             except ValueError:
@@ -171,7 +198,7 @@ class ConstructionAnonymizer:
         def _repl_ru(match: re.Match[str]) -> str:
             try:
                 dt = date(int(match.group(3)), int(match.group(2)), int(match.group(1)))
-                shifted = dt + timedelta(days=self._shift_days)
+                shifted = _same_vat_side(dt, dt + timedelta(days=self._shift_days))
                 self.dates_shifted += 1
                 return shifted.strftime("%d.%m.%Y")
             except ValueError:
@@ -180,6 +207,16 @@ class ConstructionAnonymizer:
         out = _RE_ISO_DATE.sub(_repl_iso, text)
         out = _RE_RU_DATE.sub(_repl_ru, out)
         return out
+
+    def _shift_excel_day(self, cell: str) -> str:
+        """A date Excel keeps as a day number (46053 is 31.01.2026) is shifted like a written one."""
+        match = _EXCEL_DAY.match(cell.strip())
+        if match is None or self._shift_days == 0:
+            return self.scrub_free_text(cell)
+        day = _EXCEL_EPOCH + timedelta(days=int(match.group(1)))
+        shifted = _same_vat_side(day, day + timedelta(days=self._shift_days))
+        self.dates_shifted += 1
+        return str((shifted - _EXCEL_EPOCH).days)
 
     def scrub_free_text(self, text: str) -> str:
         if not text:
@@ -358,9 +395,25 @@ class ConstructionAnonymizer:
             if qty_col is not None and price_col is not None and total_col is not None:
                 line_cols = (qty_col, price_col, total_col)
         headers = [h.strip().lower() for h in rows[head_idx]]
-        out = [[self.scrub_free_text(cell) for cell in row] for row in rows[:head_idx]]
+        act_number_cells = _form_cells(rows[:head_idx], "номер документа")
+        date_cells = _form_cells(rows[:head_idx], "дата составления")
+        out = [
+            [
+                self._code_for("АКТ", cell)
+                if (r, c) in act_number_cells
+                else self._shift_excel_day(cell)
+                if (r, c) in date_cells
+                else self.scrub_free_text(cell)
+                for c, cell in enumerate(row)
+            ]
+            for r, row in enumerate(rows[:head_idx])
+        ]
         out.append(list(rows[head_idx]))
         for row in rows[head_idx + 1 :]:
+            if is_column_number_row(row):
+                # «1 2 3 … 8» under the unified form's header is layout, not a work line to scale.
+                out.append(list(row))
+                continue
             new_row: list[str] = []
             scaled_line: dict[int, str] = {}
             if line_cols is not None and max(line_cols) < len(row):

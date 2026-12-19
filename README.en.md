@@ -39,8 +39,8 @@
 
 | Step | What happens |
 | --- | --- |
-| Reads | the estimate as Russian Ministry of Construction schema XML or a Grand-Smeta export, in UTF-8 or windows-1251; KS-2 acts as Excel or CSV from 1C or as XML in the program's own format; the KS-6a running tally as Excel, CSV or JSON |
-| Checks | cumulative volume against the estimate limit, material grade, price after unit conversion, line and total arithmetic, the VAT amount of an XML act at the estimate's rate, repeated act numbers, reversals |
+| Reads | the estimate as Russian Ministry of Construction schema XML or a Grand-Smeta export, in UTF-8 or windows-1251; KS-2 acts as Excel (`.xlsx`) or CSV from 1C, the unified KS-2 form included (act number and date from its heading, sections, the VAT row), or as XML in the program's own format; the KS-6a running tally as Excel, CSV or JSON |
+| Checks | cumulative volume against the estimate limit, material grade (from its column or from the work name), price after unit conversion, line and total arithmetic, VAT at the rate in force on the act date, repeated act numbers, reversals |
 | Separates | overpayment proven by the documents from risk that has to be checked on site, such as a swapped material grade |
 | Explains | every finding with an amount in roubles and a reason in Russian |
 | Produces | a report for the finance director and an HMAC-signed protocol for 1C: change the protocol in transit and the signature fails |
@@ -52,7 +52,7 @@ Every number below is collected in [evidence.json](evidence.json) and checked ag
 
 | Result | Value | What it means |
 | --- | --- | --- |
-| Automated tests | 121 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
+| Automated tests | 151 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
 | Test bench | 600 synthetic KS-2 packages | none of the 406 defective packages is passed for payment and none of the 194 clean ones is stopped. The packages are generated; the program has not seen a real archive yet |
 | Attacks through contractor data | 200 of 200 blocked | text in a contractor's file cannot change the checking rules; 50 of these attacks would pass any keyword filter |
 | Log tampering | 50 of 50 found | an edit by a database administrator shows in the tree root |

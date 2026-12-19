@@ -152,6 +152,16 @@ def test_csv_and_ks6a_files_answer_damage_with_valueerror(tmp_path: Path) -> Non
         answers_with_valueerror(ConstructionAnonymizer(salt="fuzz").anonymize_csv_bytes, blob)
 
 
+def test_a_damaged_unified_form_answers_with_valueerror(tmp_path: Path) -> None:
+    """The unified KS-2 form adds a header block, a split header and a VAT row to break."""
+    rng = random.Random(SEED + 11)
+    target = tmp_path / "act.csv"
+    for blob in mutations((EXAMPLES / "ks2_unified_form.csv").read_bytes(), rng, ROUNDS // 2):
+        target.write_bytes(blob)
+        answers_with_valueerror(tabular_ks2_to_xml, target)
+        answers_with_valueerror(ConstructionAnonymizer(salt="fuzz", shift_days=-60).anonymize_csv_bytes, blob)
+
+
 def test_damaged_xlsx_workbooks_answer_with_valueerror(tmp_path: Path) -> None:
     rows = _example_rows()
     target = tmp_path / "act.xlsx"

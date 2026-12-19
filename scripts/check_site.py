@@ -30,6 +30,7 @@ import io
 import json
 import re
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -51,6 +52,8 @@ DARK_WIDTHS = (390, 1280)
 AXE = ROOT / "scripts" / "node_modules" / "axe-core" / "axe.min.js"
 FONT_BUDGET = 110_000  # bytes of woff2 on the site
 DEMO_GGE = ROOT / "examples" / "moscow_minstroy_rim_301.gge.xml"
+# A KS-2 as 1C prints it (unified form), which the demo must read as the kernel does.
+DEMO_FORM = ROOT / "examples" / "ks2_unified_form.csv"
 DEMO_KS2 = ROOT / "examples" / "ks2_07_overpayment.xml"
 
 # Payback calculator inputs: tariff (million RUB a year), payments (billion RUB a year), share found (%).
@@ -562,6 +565,25 @@ class Checker:
         wait_until(page, "document.getElementById('upload-status').textContent.includes('КС-2')")
         self.demo_result(page, "demo.html, the file pickers")
         self.report("demo.html, the file pickers", errors)
+        context.close()
+
+        # The same form saved by 1C on Windows: windows-1251, CRLF, a header block, a split header.
+        context = self.context()
+        page, errors = self.open(context, "demo.html")
+        with tempfile.TemporaryDirectory() as tmp:
+            form = Path(tmp) / "act_7.csv"
+            form.write_bytes(DEMO_FORM.read_text(encoding="utf-8").replace("\n", "\r\n").encode("cp1251"))
+            page.set_input_files("#upload-ks2", str(form))
+            wait_until(page, "document.getElementById('upload-status').textContent.length > 0")
+        act = page.input_value("#in-ks2")
+        wants = ('actId="7"', 'date="2026-01-31"', 'vatTotal="943088.28"', 'section="2"', "бетон В25")
+        for want in wants:
+            if want not in act:
+                self.fail("demo.html, a 1C form", f"the act read in the browser lacks {want}")
+        if act.count("<Line ") != 4:
+            self.fail("demo.html, a 1C form", f"{act.count('<Line ')} work lines read, the form has 4")
+        self.counts["demo"] += 1
+        self.report("demo.html, a 1C form", errors)
         context.close()
 
 

@@ -26,6 +26,7 @@ import re
 import time
 import xml.etree.ElementTree as ET  # nosec B405
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from provero.unit_normalizer import conversion_factor
@@ -45,6 +46,68 @@ ACT_QTY_FIELDS = ("qty", "quantity")
 ACT_PRICE_FIELDS = ("unitPrice", "price")
 ACT_TOTAL_FIELDS = ("total", "sum")
 ACT_VAT_FIELDS = ("vatTotal", "ndsTotal")
+ACT_DATE_FIELDS = ("date", "actDate", "docDate")
+
+# 425-FZ: works accepted from this day bear VAT at 22 %; earlier works and corrections of them, 20 %.
+VAT_22_FROM = date(2026, 1, 1)
+_GENERAL_VAT_RATES = (Decimal("20"), Decimal("22"))
+_ACT_DATE_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_ACT_DATE_RU = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
+
+
+def parse_act_date(raw: str, act_id: str) -> date:
+    """An act date written as 2026-01-31 or 31.01.2026."""
+    text = raw.strip()
+    try:
+        if m := _ACT_DATE_ISO.match(text):
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        if m := _ACT_DATE_RU.match(text):
+            return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    except ValueError:
+        pass
+    raise ValueError(f"Invalid date of KS-2 act {act_id}: {raw!r}")
+
+
+# Cyrillic letters that look like Latin ones: «В25» and «B25», «А500С» and «A500C» are one grade.
+_GRADE_LOOKALIKES = str.maketrans("АВСЕКМНОРТХУД", "ABCEKMHOPTXYD")
+# A grade named in a work's name: concrete class B25 or B7,5, rebar A500C, density D500, mark M300.
+_GRADE_IN_NAME = re.compile(r"(?<![\wА-Яа-яЁё])[ABDMFWАВДМ] ?\d{1,4}(?:[,.]\d)?(?: ?[CС])?(?![\wА-Яа-яЁё])")
+
+
+def grade_key(grade: str) -> str:
+    """A grade as the checker compares it: upper case, no spaces, Cyrillic look-alikes as Latin."""
+    return "".join(grade.upper().split()).translate(_GRADE_LOOKALIKES).replace(",", ".")
+
+
+def billed_grade(line: KS2Line, approved: str) -> str | None:
+    """The grade an act line states, or None if the act does not say.
+
+    The grade attribute wins, even when it is empty: a contractor cannot escape the check by
+    blanking it. The unified KS-2 form has no grade column at all, so for a line without the
+    attribute the work name is read for a grade of the approved kind: B25, A500C, D500.
+    """
+    if line.material_grade or line.grade_stated:
+        # An empty grade the act states is still a claim that differs from the approved one.
+        return line.material_grade
+    kind = grade_key(approved)[:1]
+    named = [m.group(0) for m in _GRADE_IN_NAME.finditer(line.name) if grade_key(m.group(0))[:1] == kind]
+    if not kind or not named:
+        return None
+    return next((g for g in named if grade_key(g) == grade_key(approved)), named[0])
+
+
+def vat_rate_on(estimate_rate: Decimal | None, act_date: date | None) -> Decimal | None:
+    """The VAT rate an act is checked at.
+
+    An estimate at the general rate (20 or 22 %) was priced before or after 425-FZ; what counts is
+    when the works were accepted: 22 % from 1 January 2026, 20 % before. Without a date, and for
+    a reduced or zero rate, the estimate's rate stands.
+    """
+    if estimate_rate is None or act_date is None or estimate_rate not in _GENERAL_VAT_RATES:
+        return estimate_rate
+    return Decimal("22") if act_date >= VAT_22_FROM else Decimal("20")
+
+
 MONEY_FIELDS = frozenset(
     name.lower()
     for name in (
@@ -100,6 +163,9 @@ class KS2Line:
     claimed_total: Decimal
     section: str = ""
     is_storno: bool = False
+    name: str = ""
+    # False when the line carries no grade attribute at all (the unified form has no grade column).
+    grade_stated: bool = True
 
 
 @dataclass(frozen=True)
@@ -109,6 +175,7 @@ class ParsedKS2Act:
     is_storno: bool = False
     ref_act_id: str = ""
     declared_vat_rub: Decimal | None = None
+    act_date: date | None = None
 
 
 @dataclass(frozen=True)
@@ -440,6 +507,8 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     declared_vat = (
         _dec(raw_vat, f"{act_id}.vatTotal", allow_negative=is_storno) if raw_vat is not None else None
     )
+    raw_date = _attr_ci(root, *ACT_DATE_FIELDS)
+    act_date = parse_act_date(raw_date, act_id) if raw_date and raw_date.strip() else None
 
     lines: list[KS2Line] = []
     seen_line_nos: set[int] = set()
@@ -480,11 +549,14 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
                 code=code,
                 unit=(_attr_ci(node, "unit", "units") or "").strip(),
                 material_grade=(_attr_ci(node, "grade", "materialGrade") or "").strip(),
+                # _attr_ci skips empty values; an empty grade attribute still counts as stated.
+                grade_stated=any(k.lower() in {"grade", "materialgrade"} for k in node.attrib),
                 billed_qty=qty,
                 unit_price=unit_price,
                 claimed_total=claimed_total,
                 section=section,
                 is_storno=is_storno,
+                name=(_attr_ci(node, "name", "caption") or "").strip(),
             )
         )
     if not lines:
@@ -495,6 +567,7 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
         is_storno=is_storno,
         ref_act_id=ref_act_id,
         declared_vat_rub=declared_vat,
+        act_date=act_date,
     )
 
 
@@ -646,6 +719,9 @@ def audit_construction_package(
     verified_act_ids: set[str] = set(known_prior_act_ids or ())
     seen_act_ids: set[str] = set()
     acts_clean = 0
+    act_dates: dict[str, date] = {}
+    # (claimed sum, VAT rate) of every act that reached the line checks, for the package totals
+    act_vat_bases: list[tuple[Decimal, Decimal | None]] = []
 
     for idx, act_xml in enumerate(ks2_acts_xml, start=1):
         act_findings_before = len(findings)
@@ -683,6 +759,11 @@ def audit_construction_package(
             )
             continue
         seen_act_ids.add(act_id)
+        if act.act_date is not None:
+            act_dates[act_id] = act.act_date
+        # A correction is taxed as the works it corrects: an act of 2025 keeps 20 % in 2026.
+        rate_date = act_dates.get(act.ref_act_id) if act.is_storno else act.act_date
+        act_rate = vat_rate_on(parsed_est.vat_rate_pct, rate_date)
 
         # Verify refActId exists before allowing STORNO to touch KS-6a cumulative (N-01)
         if act.is_storno and act.ref_act_id not in verified_act_ids:
@@ -721,6 +802,10 @@ def audit_construction_package(
                         f"KS-2 line must specify explicit section attribute"
                     )
                     ftype = "AMBIGUOUS_SECTION_CODE"
+                elif line.code.strip(" -\u2013\u2014") == "":
+                    # A hand-made act writes «--» where the rate code should be: nothing to match by.
+                    detail = f"KS-2 line has no rate code ({line.code!r}) to match the approved estimate"
+                    ftype = "UNKNOWN_CODE"
                 else:
                     detail = f"Work code {line.code!r} is absent from approved estimate"
                     ftype = "UNKNOWN_CODE"
@@ -812,7 +897,8 @@ def audit_construction_package(
                         cap=max(arbitrage_gap, line_cap),
                     )
                     continue
-                if ref.material_grade and line.material_grade != ref.material_grade:
+                stated = billed_grade(line, ref.material_grade) if ref.material_grade else None
+                if stated is not None and grade_key(stated) != grade_key(ref.material_grade):
                     _record_finding(
                         AuditFinding(
                             finding_type="STORNO_MATERIAL_MISMATCH",
@@ -821,7 +907,7 @@ def audit_construction_package(
                             gge_code=line.code,
                             overpayment_rub=Decimal("0.00"),
                             detail=(
-                                f"Storno material grade {line.material_grade!r} does not match "
+                                f"Storno material grade {stated!r} does not match "
                                 f"approved {ref.material_grade!r}"
                             ),
                             val_level="VAL-2",
@@ -855,7 +941,8 @@ def audit_construction_package(
                 continue
 
             # 3. Material grade substitution check (VAL-2; tracked transparently as risk reserve)
-            if ref.material_grade and line.material_grade != ref.material_grade:
+            stated = billed_grade(line, ref.material_grade) if ref.material_grade else None
+            if stated is not None and grade_key(stated) != grade_key(ref.material_grade):
                 sub_impact = (qty_in_ref_units * ref.unit_price * material_substitution_risk_ratio).quantize(
                     Decimal("0.01")
                 )
@@ -867,7 +954,7 @@ def audit_construction_package(
                         gge_code=line.code,
                         overpayment_rub=sub_impact,
                         detail=(
-                            f"Material grade substituted: billed {line.material_grade!r} "
+                            f"Material grade substituted: billed {stated!r} "
                             f"vs approved .gge {ref.material_grade!r} "
                             f"(estimated {int(material_substitution_risk_ratio * 100)}% risk reserve)"
                         ),
@@ -948,10 +1035,9 @@ def audit_construction_package(
             )
 
         # VAT reconciliation if estimate declares vatRate and act provides vatTotal
-        if parsed_est.vat_rate_pct is not None and act.declared_vat_rub is not None:
-            expected_vat = (act_claimed_sum * parsed_est.vat_rate_pct / Decimal("100")).quantize(
-                Decimal("0.01")
-            )
+        act_vat_bases.append((act_claimed_sum, act_rate))
+        if act_rate is not None and act.declared_vat_rub is not None:
+            expected_vat = (act_claimed_sum * act_rate / Decimal("100")).quantize(Decimal("0.01"))
             vat_diff = (act.declared_vat_rub - expected_vat).copy_abs()
             if vat_diff > Decimal("1.00"):
                 _record_finding(
@@ -963,7 +1049,8 @@ def audit_construction_package(
                         overpayment_rub=max(act.declared_vat_rub - expected_vat, Decimal("0.00")),
                         detail=(
                             f"Declared VAT {act.declared_vat_rub} RUB != expected "
-                            f"{expected_vat} RUB at {parsed_est.vat_rate_pct}%"
+                            f"{expected_vat} RUB at {act_rate}%"
+                            + (f" for works of {rate_date.isoformat()}" if rate_date is not None else "")
                         ),
                         val_level="VAL-1",
                     ),
@@ -1000,10 +1087,13 @@ def audit_construction_package(
     else:
         verdict = "VERIFIED"
 
+    # One VAT rate for the package, unless its acts fall on both sides of 1 January 2026.
+    package_rates = {rate for _, rate in act_vat_bases} or {parsed_est.vat_rate_pct}
+    package_rate = package_rates.pop() if len(package_rates) == 1 else None
     vat_rub = None
     gross_rub = None
-    if parsed_est.vat_rate_pct is not None:
-        vat_rub = (total_claimed * parsed_est.vat_rate_pct / Decimal("100")).quantize(Decimal("0.01"))
+    if package_rate is not None:
+        vat_rub = (total_claimed * package_rate / Decimal("100")).quantize(Decimal("0.01"))
         gross_rub = (total_claimed + vat_rub).quantize(Decimal("0.01"))
 
     elapsed = (time.perf_counter() - t0) * 1000.0
@@ -1018,7 +1108,7 @@ def audit_construction_package(
         confirmed_overpayment_rub=confirmed_total.quantize(Decimal("0.01")),
         estimated_material_risk_rub=risk_total.quantize(Decimal("0.01")),
         total_claimed_rub=total_claimed.quantize(Decimal("0.01")),
-        vat_rate_pct=parsed_est.vat_rate_pct,
+        vat_rate_pct=package_rate,
         total_claimed_vat_rub=vat_rub,
         total_claimed_gross_rub=gross_rub,
         storno_adjustments_applied=storno_count,

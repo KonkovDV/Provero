@@ -25,6 +25,7 @@ import argparse
 import json
 import platform
 import random
+import re
 import statistics
 import sys
 import time
@@ -35,7 +36,7 @@ from pathlib import Path
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
-from provero.gge_parser import ConstructionAuditResult, audit_construction_package
+from provero.gge_parser import ConstructionAuditResult, audit_construction_package, grade_key
 from provero.mandat_engine import AuthorityPackage, evaluate_mandat
 from provero.tabular_io import tabular_ks2_to_xml
 
@@ -127,6 +128,21 @@ def contract_violations(
     )
     if res.total_claimed_rub > 0 and res.total_overpayment_rub - excess_vat > res.total_claimed_rub + cent:
         found.append("more stopped than claimed, VAT aside")
+    # One VAT rate for the package (425-FZ: by the date of the works) or none; totals follow it.
+    if res.vat_rate_pct is None:
+        if res.total_claimed_vat_rub is not None or res.total_claimed_gross_rub is not None:
+            found.append("VAT totals without a VAT rate")
+    elif (
+        res.total_claimed_vat_rub != (res.total_claimed_rub * res.vat_rate_pct / 100).quantize(cent)
+        or res.total_claimed_gross_rub != res.total_claimed_rub + res.total_claimed_vat_rub
+    ):
+        found.append("VAT totals disagree with the VAT rate")
+    # A substitution needs a grade the act states, and two spellings of one grade (В25, B25) are no swap.
+    for f in res.findings:
+        if f.finding_type in {"MATERIAL_SUBSTITUTION", "STORNO_MATERIAL_MISMATCH"}:
+            stated, approved = (re.findall(r"'([^']*)'", f.detail) + ["", ""])[:2]
+            if not stated or grade_key(stated) == grade_key(approved):
+                found.append("a grade substitution without a different stated grade")
     first, second = res.to_dict(), rerun.to_dict()
     first.pop("elapsed_ms")
     second.pop("elapsed_ms")
