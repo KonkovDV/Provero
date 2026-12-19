@@ -92,4 +92,4 @@
 * Заявка в «1С: ИИ Вызов» и Резидентство «Сколково»: [11_1c_ai_challenge_and_skolkovo_application.md](11_1c_ai_challenge_and_skolkovo_application.md)
 * Профильная заявка в 11-й поток «Академии инноваторов» МИК: [02_ai_cohort11_application.md](02_ai_cohort11_application.md)
 * Операционный комплект (CustDev, LoI, эдвайзер, 3 роли, `Verification SLA`): [07_custdev_loi_and_cto_kit.md](07_custdev_loi_and_cto_kit.md)
-* Границы применимости (`LIMITS`) и CI-отчёт: [LIMITS.md](../LIMITS.md) · [BENCHMARK_REPORT.md](../reliability_lab/reports/BENCHMARK_REPORT.md)
+* Границы применимости (`LIMITS`) и CI-отчёт: [LIMITS.md](../../LIMITS.md) · [BENCHMARK_REPORT.md](../../reliability_lab/reports/BENCHMARK_REPORT.md)

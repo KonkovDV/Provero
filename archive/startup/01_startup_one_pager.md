@@ -37,4 +37,4 @@
 * **Рынок РФ (Bottom-Up):** ~**2 500** целевых организаций × **4.0–7.8 млн ₽/год** = **10–20 млрд ₽/год SAM**. Мировые сделки ниши: **Trimble купила Document Crunch** (апр. 2026), **Trunk Tools привлекла \$40M** (июль 2025).
 * **Реалистичная траектория РФ:** АИ 11 (май 2027) — **0.8–1.2 млн ₽** на 2–4 аудитах → **H2 2027:** 3–5 контрактов (**15–25 млн ₽ ARR**) → **2028:** 15–20 клиентов (**70–110 млн ₽ ARR**) + опция Фазы 2 (`Проверо.Мандат` в банках поверх операторов МЧД).
 
-*(Подробнее: [02_ai_cohort11_application.md](02_ai_cohort11_application.md), [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md), [LIMITS.md](../LIMITS.md), [examples/sample_shadow_audit_report.md](../examples/sample_shadow_audit_report.md), [BENCHMARK_REPORT.md](../reliability_lab/reports/BENCHMARK_REPORT.md)).*
+*(Подробнее: [02_ai_cohort11_application.md](02_ai_cohort11_application.md), [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md), [LIMITS.md](../../LIMITS.md), [examples/sample_shadow_audit_report.md](../../examples/sample_shadow_audit_report.md), [BENCHMARK_REPORT.md](../../reliability_lab/reports/BENCHMARK_REPORT.md)).*

@@ -52,4 +52,4 @@
 Если вы обнаружили потенциальную уязвимость в исполняемом ядре `provero/`, демонстрационном стенде или спецификации `WDL 1.0`, сообщите о ней через закрытый канал **GitHub Security Advisories** в этом репозитории вместо публикации в открытых Issues.
 
 * Первичное подтверждение получения отчёта: **до 48 часов**.
-* Полная модель угроз описана в [docs/06_verification_trust_security.md](docs/06_verification_trust_security.md).
+* Полная модель угроз описана в [archive/docs/06_verification_trust_security.md](archive/docs/06_verification_trust_security.md).

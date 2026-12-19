@@ -165,7 +165,7 @@
 ---
 
 ### Связанные документы
-* Границы применимости системы (`LIMITS`): [LIMITS.md](../LIMITS.md)
+* Границы применимости системы (`LIMITS`): [LIMITS.md](../../LIMITS.md)
 * Матрица готовности к отбору МИК и спецификация «Режима жюри»: [09_jury_scoring_mastery_and_demo_spec.md](09_jury_scoring_mastery_and_demo_spec.md)
 * Плейбук выхода в ТОП-10 Демо-дня (5 ворот отбора и «Режим жюри»): [08_top10_demo_day_playbook.md](08_top10_demo_day_playbook.md)
 * Анкета 11-го потока «Академии инноваторов»: [02_ai_cohort11_application.md](02_ai_cohort11_application.md)

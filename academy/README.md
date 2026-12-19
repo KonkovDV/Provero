@@ -9,8 +9,8 @@
 | Программа | Срок | Что подаём |
 |---|---|---|
 | Академия инноваторов, 11-й поток | приём до 25 января 2027; отправить 22–23 января, с запасом на сбои формы | `1-presentation/provero-academy-pitch.pdf`, тексты из `2-academy-application/application-texts.md` |
-| «1С: ИИ Вызов» | до 24 января 2027 | `3-other-programs/provero-1c-ai-challenge-pitch.pdf`, тексты — [startup/11](../startup/11_1c_ai_challenge_and_skolkovo_application.md) |
-| МТС StartUp Hub | приём открыт | `3-other-programs/provero-mts-startup-hub-pitch.pdf`, тексты — [startup/12](../startup/12_mts_startup_hub_and_buildup_application.md) |
+| «1С: ИИ Вызов» | до 24 января 2027 | `3-other-programs/provero-1c-ai-challenge-pitch.pdf`, тексты — [startup/11](../archive/startup/11_1c_ai_challenge_and_skolkovo_application.md) |
+| МТС StartUp Hub | приём открыт | `3-other-programs/provero-mts-startup-hub-pitch.pdf`, тексты — [startup/12](../archive/startup/12_mts_startup_hub_and_buildup_application.md) |
 
 Сроки сверьте с официальными страницами программ перед отправкой: здесь они записаны на 19 декабря 2026 года.
 

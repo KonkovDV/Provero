@@ -57,7 +57,7 @@ flowchart LR
     3. **Ключевой демонстрационный эффект:** две сигнальные карточки — **«Атака Prompt Injection заблокирована контуром CaMeL»** и **«Обнаружено двойное актирование в КС-2 и превышение сметы на 1.85 млн ₽»** + хэшированный `Evidence Bundle`.
     4. Экран `Evidence-Diff HITL` для 1 спорного допсоглашения + итоговый **Shadow Audit Report**.
 * **9–10 янв (2 дня вёрстки):**
-  * Сверстать **11-слайдовый питч-дек** в [site/pitch.html](../site/pitch.html) на основе исходного сценария [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md) и перенести черновик анкеты из [02_ai_cohort11_application.md](02_ai_cohort11_application.md) в ЛК `i.moscow/academy`.
+  * Сверстать **11-слайдовый питч-дек** в [site/pitch.html](../../site/pitch.html) на основе исходного сценария [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md) и перенести черновик анкеты из [02_ai_cohort11_application.md](02_ai_cohort11_application.md) в ЛК `i.moscow/academy`.
 
 ---
 
@@ -96,7 +96,7 @@ flowchart LR
 * Анализ 8–10 потоков АИ, гранты МИК и мировые кейсы 2026: [17. Анализ награждений 8–10 потоков «Академии инноваторов», мировые кейсы и стандарты 2025–2026](../docs/17_academy_cohorts_8_9_10_and_global_benchmarks.md)
 * Верификация фактов и шорт-лист бренда: [15. Верификация фактов, операционная оптимизация и брендовая стратегия](../docs/15_factcheck_operations_and_branding.md)
 * Анкета для `i.moscow/academy`: [02_ai_cohort11_application.md](02_ai_cohort11_application.md)
-* Исходный сценарий питч-дека (версия для подачи — 11 слайдов в [site/pitch.html](../site/pitch.html)): [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md)
+* Исходный сценарий питч-дека (версия для подачи — 11 слайдов в [site/pitch.html](../../site/pitch.html)): [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md)
 * Инженерные активы основателя (TRL 4 MIT) и карта IP: [18. Инженерные активы основателя и карта чистоты IP](../docs/18_founder_engineering_assets_and_ip_audit.md)
 * Операционный комплект (CustDev, LoI, команда, ФСИ): [07_custdev_loi_and_cto_kit.md](07_custdev_loi_and_cto_kit.md)
 * Скрипт питча и 18 ответов жюри: [04_pitch_script_and_qa.md](04_pitch_script_and_qa.md)
