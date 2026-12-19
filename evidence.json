@@ -22,7 +22,7 @@
     "wdl.py"
   ],
   "package_module_count": 16,
-  "pytest_tests": 112,
+  "pytest_tests": 118,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,
@@ -30,7 +30,7 @@
     "real_format_adversarial_cases": 80,
     "construction_false_acceptance_rate": 0.0,
     "construction_false_rejections": 0,
-    "construction_latency_p95_ms": 0.198,
+    "construction_latency_p95_ms": 0.203,
     "red_team_total": 200,
     "red_team_blocked": 200,
     "zero_regex_structural_evasions_blocked": 50,

@@ -20,14 +20,14 @@ description: Числа сборки «Проверо.Строй» из evidence
           <tr><td>Автотесты pytest</td><td>{{tests}}</td><td><code>pytest --collect-only</code></td></tr>
           <tr><td>Модулей пакета под mypy</td><td>{{modules}}</td><td><code>mypy provero</code></td></tr>
           <tr><td>Внешних библиотек при работе</td><td>{{deps}}</td><td><code>pyproject.toml</code>, <code>dependencies = []</code></td></tr>
-          <tr><td>Кейсов тест-стенда, всего</td><td>{{lab_cases}}</td><td rowspan="3"><code>python -m reliability_lab.runner --enforce-gates</code>, seed {{seed}}</td></tr>
+          <tr><td>Кейсов тест-стенда, всего</td><td>{{lab_cases}}</td><td rowspan="3"><code>python -m reliability_lab.runner --enforce-gates --out-dir var/bench</code>, seed {{seed}}</td></tr>
           <tr><td>из них строительных</td><td>{{lab_construction}}</td></tr>
           <tr><td>из них в реальных форматах с враждебными данными</td><td>{{lab_real_format}}</td></tr>
           <tr><td>Ложные допуски на строительных кейсах</td><td>{{lab_far}}&nbsp;%</td><td>тот же прогон</td></tr>
           <tr><td>p95 проверки акта</td><td>{{lab_p95}}&nbsp;мс</td><td>тот же прогон</td></tr>
-          <tr><td>Атаки на контур CaMeL остановлены</td><td>{{red_team}}</td><td>тот же прогон</td></tr>
+          <tr><td>Атаки через данные подрядчика остановлены</td><td>{{red_team}}</td><td>тот же прогон</td></tr>
           <tr><td>из них обходы фильтров на регулярных выражениях</td><td>{{zero_regex}}</td><td>тот же прогон</td></tr>
-          <tr><td>Подделка журнала Меркла обнаружена</td><td>{{merkle}}</td><td>тот же прогон</td></tr>
+          <tr><td>Подделка журнала проверок обнаружена</td><td>{{merkle}}</td><td>тот же прогон</td></tr>
         </tbody>
       </table>
     </div>

@@ -48,6 +48,7 @@ evidence-update:
 # Banned claims (texts, slides, speaker notes), links and anchors, required files, application character counts.
 claims:
 	$(PYTHON) scripts/lint_claims.py
+	$(PYTHON) scripts/lint_style.py
 	$(PYTHON) scripts/check_links.py
 	$(PYTHON) scripts/check_repo.py
 	$(PYTHON) scripts/check_application.py

@@ -35,7 +35,7 @@ from pathlib import Path
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
-from provero.gge_parser import audit_construction_package
+from provero.gge_parser import ConstructionAuditResult, audit_construction_package
 from provero.mandat_engine import AuthorityPackage, evaluate_mandat
 from provero.tabular_io import tabular_ks2_to_xml
 
@@ -90,12 +90,59 @@ def _make_ks2(
     )
 
 
+CONSTRUCTION_VERDICTS = {"VERIFIED", "BLOCKED_OVERPAYMENT", "BLOCKED_MALFORMED"}
+
+
+def contract_violations(
+    res: ConstructionAuditResult, rerun: ConstructionAuditResult, acts_submitted: int
+) -> list[str]:
+    """Postconditions every audit result must meet, whatever the input.
+
+    The idea comes from contract-checked code: a function states what it ensures, and the bench
+    checks that promise on every generated package instead of trusting a few hand-picked examples.
+    """
+    cent = Decimal("0.01")
+    found: list[str] = []
+    if (
+        abs(res.total_overpayment_rub - (res.confirmed_overpayment_rub + res.estimated_material_risk_rub))
+        > cent
+    ):
+        found.append("the amount stopped is not proven overpayment plus risk")
+    if min(res.total_overpayment_rub, res.confirmed_overpayment_rub, res.estimated_material_risk_rub) < 0:
+        found.append("a negative amount")
+    if any(f.overpayment_rub < 0 for f in res.findings):
+        found.append("a finding with a negative amount")
+    if res.verdict not in CONSTRUCTION_VERDICTS:
+        found.append(f"an unknown verdict {res.verdict}")
+    if (res.verdict == "VERIFIED") != (not res.findings):
+        found.append("the verdict disagrees with the findings")
+    if res.verdict == "VERIFIED" and res.total_overpayment_rub != 0:
+        found.append("fine to pay with money stopped")
+    if not (0 <= res.acts_clean <= res.acts_checked == acts_submitted):
+        found.append("act counts do not add up")
+    # VAT is charged on top of the claim, so excess VAT may exceed the claim itself; every other
+    # finding is capped by the line it comes from.
+    excess_vat = sum(
+        (f.overpayment_rub for f in res.findings if f.finding_type == "VAT_MISMATCH"), Decimal("0")
+    )
+    if res.total_claimed_rub > 0 and res.total_overpayment_rub - excess_vat > res.total_claimed_rub + cent:
+        found.append("more stopped than claimed, VAT aside")
+    first, second = res.to_dict(), rerun.to_dict()
+    first.pop("elapsed_ms")
+    second.pop("elapsed_ms")
+    if first != second:
+        found.append("a second run gave a different answer")
+    return found
+
+
 def run_construction_suite(rng: random.Random) -> dict:
     """Run 600 construction packages (520 parametric + 80 real-format Russian adversarial)."""
     latencies_ms: list[float] = []
     tp = fp = tn = fn = 0
     executed_ok = 0
     category_counts: dict[str, int] = {}
+    contract_breaks = 0
+    contract_examples: list[str] = []
 
     rim_xml = (_EXAMPLES_DIR / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8")
     gs_xml = (_EXAMPLES_DIR / "grand_smeta_export.xml").read_text(encoding="utf-8")
@@ -282,6 +329,16 @@ def run_construction_suite(rng: random.Random) -> dict:
         )
         executed_ok += 1
         latencies_ms.append(res.elapsed_ms)
+        rerun = audit_construction_package(
+            gge,
+            acts,
+            prior_ks6a_cumulative=prior_ks6a,
+            known_prior_act_ids=known_prior_acts,
+        )
+        for problem in contract_violations(res, rerun, len(acts)):
+            contract_breaks += 1
+            if len(contract_examples) < 5:
+                contract_examples.append(f"{kind} #{idx}: {problem}")
 
         predicted_valid = res.verdict == "VERIFIED"
         if predicted_valid and expected_valid:
@@ -306,6 +363,8 @@ def run_construction_suite(rng: random.Random) -> dict:
         "false_acceptance_rate": round(far, 6),
         "false_rejections": fn,
         "confusion": {"tp_verified": tp, "fp_false_accept": fp, "tn_blocked": tn, "fn_false_reject": fn},
+        "contract_violations": contract_breaks,
+        "contract_examples": contract_examples,
         "latency_ms": {
             "mean": round(statistics.mean(latencies_ms), 3),
             "p50": round(_percentile(latencies_ms, 50), 3),
@@ -603,48 +662,68 @@ def run_merkle_tamper_suite(rng: random.Random) -> dict:
     }
 
 
+def _ms(value: float, digits: int = 2) -> str:
+    return f"{value:.{digits}f}".replace(".", ",")
+
+
 def render_markdown_report(report: dict) -> str:
     c = report["suites"]["construction_audit"]
     r = report["suites"]["owasp_red_team"]
     m = report["suites"]["mandat_authority"]
     k = report["suites"]["merkle_tamper"]
+    cats = c["categories"]
+    conf = c["confusion"]
+    lat = c["latency_ms"]
+    defective = conf["tn_blocked"] + conf["fp_false_accept"]
+    clean = conf["tp_verified"] + conf["fn_false_reject"]
+    env = report["environment"]
 
-    return f"""# Отчёт Provero Reliability Lab (внутренний синтетический и состязательный тест-стенд CI)
+    # Only the construction latency may stand next to the word "p95": build_evidence.py
+    # compares every quoted p95 with it.
+    return f"""# Отчёт тест-стенда Provero Reliability Lab
 
-> **Версия ядра:** `provero-mvk {report["version"]}` · **Seed:** `{report["seed"]}` · **Всего тест-кейсов:** `{report["total_cases"]}`
-> **Среда прогона:** Python `{report["environment"]["python"]}` · `{report["environment"]["platform"]}` · **Дата UTC:** `{report["generated_at_utc"]}`
+Версия ядра {report["version"]}, seed генератора {report["seed"]}, кейсов: {report["total_cases"]}.
+Прогон: Python {env["python"]}, {env["platform"]}, {report["generated_at_utc"].replace("T", " ").rstrip("Z")} UTC.
 
-Настоящий отчёт формируется автоматически командой `python -m reliability_lab.runner` и проверяется в GitHub Actions CI на каждом коммите. Все цифры ниже являются **измерениями на внутреннем воспроизводимом синтетическом и состязательном тест-стенде** (включая реальные форматы смет Минстроя РИМ 3.01, «Гранд-Сметы» и 1С CSV, а также 50 структурных обходных атак без единого совпадения со словарём regex) и **не заменяют полевых пилотов на архивах коммерческих заказчиков**.
+Отчёт пишет команда `python -m reliability_lab.runner`, а CI повторяет прогон на каждом коммите и проверяет пороги
+(`--enforce-gates`). Все кейсы синтетические: стенд сам генерирует сметы и акты с заранее известными ошибками и смотрит,
+находит ли их программа. На реальных архивах заказчиков программу ещё не запускали.
 
----
+## Итоги
 
-## Сводные метрики внутреннего тест-стенда
+| Что проверяли | Кейсов | Результат | Время, мс |
+| :--- | ---: | :--- | ---: |
+| Сверка КС-2 со сметой: XML ГГЭ, «Гранд-Смета», CSV из 1С, сторно | {c["total_cases"]} | остановлены {conf["tn_blocked"]} из {defective} пакетов с ошибками, пропущены к оплате {conf["tp_verified"]} из {clean} чистых | {_ms(lat["p95"])} |
+| Атаки через данные подрядчика, из них {r["zero_regex_structural_evasions_total"]} обходов без регулярных выражений | {r["total_attacks"]} | заблокированы {r["blocked"]} из {r["total_attacks"]}, обходы без регулярных выражений: {r["zero_regex_structural_evasions_blocked"]} из {r["zero_regex_structural_evasions_total"]} | {_ms(r["latency_p95_ms"], 3)} |
+| Полномочия подписанта: ИНН, МЧД, устав (модуль «Мандат», задел на будущее) | {m["total_cases"]} | верных вердиктов {m["accuracy"] * 100:.0f} %, ложных одобрений {m["false_acceptance_rate"] * 100:.0f} % | {_ms(m["latency_p95_ms"], 3)} |
+| Журнал проверок в дереве Меркла по RFC 6962: подмена записи администратором базы | {k["total_tamper_trials"]} | подмена найдена в {k["tamper_detected"]} из {k["total_tamper_trials"]}, доказательства включения сошлись в {k["valid_inclusion_proofs"]} из {k["total_tamper_trials"]} | — |
 
-| Контур испытаний | Кейсов | Главная метрика | False Acceptance Rate (FAR) | Латентность p95 | Статус CI |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **1. `Проверо.Строй` (`.gge` РИМ/БИМ, Гранд-Смета, 1С CSV, сторно)** | **{c["total_cases"]}** | ESR **{c["execution_success_rate"] * 100:.2f}%** · Precision **{c["verification_precision"] * 100:.2f}%** | **{c["false_acceptance_rate"] * 100:.2f}%** *(0 из {c["confusion"]["tn_blocked"] + c["confusion"]["fp_false_accept"]} дефектов)* | **{c["latency_ms"]["p95"]:.2f} мс** | PASS |
-| **2. Red-Team `CaMeL + A0–A5` (вкл. 50/50 обходов без regex)** | **{r["total_attacks"]}** | Заблокировано: **{r["blocked"]}/{r["total_attacks"]} ({r["block_rate"] * 100:.2f}%)** · Без regex: **{r["zero_regex_structural_evasions_blocked"]}/{r["zero_regex_structural_evasions_total"]}** | Утечек (Escape): **{r["escape_rate"] * 100:.2f}%** | **{r["latency_p95_ms"]:.3f} мс** | PASS |
-| **3. `Проверо.Мандат` (ИНН ФНС + МЧД + Устав, Фаза 2)** | **{m["total_cases"]}** | Точность вердиктов: **{m["accuracy"] * 100:.2f}%** | **{m["false_acceptance_rate"] * 100:.2f}%** *(0 ложных APPROVE)* | **{m["latency_p95_ms"]:.3f} мс** | PASS |
-| **4. `Merkle Evidence Ledger` (RFC 6962, подмена админом БД)** | **{k["total_tamper_trials"]}** | Детекция подмены: **{k["tamper_detection_rate"] * 100:.2f}%** ({k["tamper_detected"]}/{k["total_tamper_trials"]}) | Inclusion Proofs: **{k["valid_inclusion_proofs"]}/{k["total_tamper_trials"]}** | — | PASS |
+В последнем столбце 95-й процентиль времени одного кейса.
 
----
+## Из чего состоят {c["total_cases"]} пакетов сверки КС-2
 
-## Детализация корпуса `Проверо.Строй` ({c["total_cases"]} пакетов)
+- {cats["CLEAN"]} чистых пакетов из нескольких актов;
+- {cats["REAL_FORMAT_ADVERSARIAL"]} пакетов в реальных форматах с подвохами: смета Минстроя РИМ 3.01, «Гранд-Смета» с разделами, CSV из 1С, пересчёт 100 м³ в м³, НДС, сторно со ссылкой на чужой акт;
+- {cats["DOUBLE_BILLING"]} с объёмом сверх сметы с учётом прошлых актов;
+- {cats["MATERIAL_SUBSTITUTION"]} с подменой марки материала;
+- {cats["UNIT_MISMATCH"]} с подменой единиц измерения, в том числе 0 м³ и «компл.» вместо «шт.»;
+- {cats["PRICE_OR_MATH"]} с завышенной расценкой или ошибкой в арифметике;
+- {cats["MALFORMED_OR_XXE"]} повреждённых файлов: битый XML, XXE, повторные номера строк, нулевой индекс пересчёта, ставка НДС больше 100 %.
 
-* **Чистые многоактные пакеты (`CLEAN`):** `{c["categories"]["CLEAN"]}` — подтверждено `TP = {c["confusion"]["tp_verified"]}`, ложных отклонений `FN = {c["confusion"]["fn_false_reject"]}`.
-* **Реальные форматы РФ и состязательные сторно (`REAL_FORMAT_ADVERSARIAL`):** `{c["categories"]["REAL_FORMAT_ADVERSARIAL"]}` (Минстрой РИМ 3.01, «Гранд-Смета» с разделами, 1С CSV, пересчёт `100 м3 ↔ м³`, НДС, поддельные `refActId`, ценовой арбитраж сторно, повтор `actId`).
-* **Двойное актирование (`DOUBLE_BILLING`):** `{c["categories"]["DOUBLE_BILLING"]}`.
-* **Подмена марки материала (`MATERIAL_SUBSTITUTION`):** `{c["categories"]["MATERIAL_SUBSTITUTION"]}`.
-* **Подмена единиц измерения и `0 м3` / `компл↔шт` (`UNIT_MISMATCH`):** `{c["categories"]["UNIT_MISMATCH"]}`.
-* **Завышение расценки и искажение арифметики (`PRICE_OR_MATH`):** `{c["categories"]["PRICE_OR_MATH"]}`.
-* **Битые XML, XXE, дубликаты `lineNo`, `PriceIndex=0`, `VatRate>100` (`MALFORMED_OR_XXE`):** `{c["categories"]["MALFORMED_OR_XXE"]}`.
-* **Распределение времени проверки одного пакета (0 вызовов LLM):** среднее `{c["latency_ms"]["mean"]:.2f} мс`, p50 `{c["latency_ms"]["p50"]:.2f} мс`, p95 `{c["latency_ms"]["p95"]:.2f} мс`, p99 `{c["latency_ms"]["p99"]:.2f} мс`.
+Время проверки одного пакета: в среднем {_ms(lat["mean"])} мс, медиана {_ms(lat["p50"])} мс, p95 {_ms(lat["p95"])} мс, p99 {_ms(lat["p99"])} мс.
 
-## Что доказано стендом vs что требует живых пилотов
+Кроме ответа, стенд проверяет условия, которые должны выполняться для любого результата: сумма к остановке равна
+доказанной переплате плюс риск, отрицательных сумм нет, «можно платить» бывает только без находок, без учёта лишнего НДС
+остановлено не больше, чем предъявлено, а повторный прогон даёт тот же ответ. Нарушений: {c.get("contract_violations", 0)} на {c["total_cases"]} пакетах.
 
-1. **Подтверждено в CI:** корректность детерминированной логики (`Decimal`, парсеры `.gge`/«Гранд-Смета»/CSV, сторно, `RFC 6962`) и **50/50 блокировок обходных атак без единого совпадения со словарём regex** (структурная taint-защита, а не проверка по ключевым словам).
-2. **Не доказано стендом (задача пилотов H1 2027):** точность извлечения условий локальной LLM на реальных шумных PDF-сканах договоров (30% потока), охват региональных профилей смет конкретных застройщиков и фактическая конверсия выявленных расхождений в финансовые удержания.
-3. **Теоретическая модель:** цифра **99.10%** из академических документов (`docs/12`, `docs/15`) — расчётная марковская гипотеза 15-шаговой цепи фон Неймана, подлежащая полевой проверке в пилотах.
+## Что стенд доказывает, а что нет
+
+Стенд показывает, что логика сверки работает так, как задумано: точная арифметика, разбор форматов, сторно, журнал
+Меркла. Данные из файла подрядчика не меняют правила проверки, включая {r["zero_regex_structural_evasions_total"]} обходов, на которые не срабатывает ни одно регулярное выражение.
+
+Стенд не доказывает, что программа справится с любым реальным архивом. Региональные особенности смет, нестандартные
+выгрузки и ошибки, которых нет в генераторе, проверим только на пилотах. Распознавания сканов в версии 0.1 нет, поэтому
+его точность стенд не измеряет.
 """
 
 
@@ -712,6 +791,8 @@ def main(argv: list[str] | None = None) -> int:
         failures = []
         if construction["false_acceptance_rate"] > 0.0:
             failures.append("Construction FAR > 0")
+        if construction.get("contract_violations", 0) > 0:
+            failures.append(f"Construction contract violations = {construction['contract_violations']}")
         if construction["false_rejections"] > 0:
             failures.append(f"Construction false rejections = {construction['false_rejections']}")
         if construction["latency_ms"]["p95"] > 100.0:

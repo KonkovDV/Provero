@@ -1,4 +1,4 @@
-"""Command-line interface for Provero MVK v0.1 (on-premise / Docker ready).
+"""Command-line interface of Provero: runs on the customer's machine or in a Docker container without network.
 
 Subcommands:
 - `audit`: Deterministic KS-2 verification against Minstroy .gge or Grand-Smeta XML
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     _utf8_streams()
     parser = argparse.ArgumentParser(
         prog="provero",
-        description="Provero MVK v0.1 — Deterministic construction estimate firewall & audit CLI",
+        description="Provero — checks KS-2 acts against the approved estimate before they are paid in 1C",
         allow_abbrev=False,
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -170,13 +170,13 @@ def main(argv: list[str] | None = None) -> int:
         "--report-md",
         type=Path,
         default=None,
-        help="Optional path to write an executive Russian Shadow Audit report in Markdown",
+        help="Optional path to write the report for the finance director in Markdown (Russian)",
     )
     p_audit.add_argument(
         "--report-html",
         type=Path,
         default=None,
-        help="Optional path to write a standalone printable offline HTML Shadow Audit report",
+        help="Optional path to write the same report as a standalone printable HTML page",
     )
 
     # Subcommand 2: Provero.Mandat authority check
@@ -207,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     # Subcommand 3: Offline customer-side archive anonymizer (from KonkovDV/SynAPS-ProgramPlan)
     p_anon = sub.add_parser(
         "anonymize",
-        help="Offline customer-side anonymization of .gge/XML, KS-2 (.xml/.csv), and KS-6a before Shadow Audit",
+        help="Anonymize an estimate, KS-2 acts and KS-6a on the customer's machine before an archive audit",
         allow_abbrev=False,
     )
     p_anon.add_argument("--gge", required=True, type=Path, help="Path to .gge / Grand-Smeta XML")
@@ -216,13 +216,13 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         nargs="+",
         type=Path,
-        help="One or more KS-2 files (.xml, .csv, .tsv) to anonymize",
+        help="One or more KS-2 files (.xml, .xlsx, .csv, .tsv) to anonymize",
     )
     p_anon.add_argument(
         "--ks6a",
         type=Path,
         default=None,
-        help="Optional KS-6a cumulative file (.json, .csv, .tsv) to anonymize",
+        help="Optional KS-6a cumulative file (.json, .xlsx, .csv, .tsv) to anonymize",
     )
     p_anon.add_argument(
         "--out-dir",

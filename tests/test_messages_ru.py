@@ -30,7 +30,7 @@ ENGLISH = re.compile(
 
 
 def _demo_report() -> dict[str, Any]:
-    """The demo package of the README: 1 365 000 ₽ double billing and 485 000.06 ₽ grade risk."""
+    """The demo package of the README: 1 365 000 ₽ double billing and 485 000,06 ₽ grade risk."""
     contract = WDLContract(
         contract_id="urn:provero:construction:ks2-audit:v1",
         intent="Deterministic KS-2 verification against Minstroy .gge",

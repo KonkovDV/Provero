@@ -16,7 +16,7 @@ ruff check provero reliability_lab tests scripts
 mypy provero
 bandit -r provero -ll
 pytest -v
-python -m reliability_lab.runner --enforce-gates
+python -m reliability_lab.runner --enforce-gates --out-dir var/bench
 python scripts/build_evidence.py --verify
 python scripts/lint_claims.py
 ```

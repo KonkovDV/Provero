@@ -84,6 +84,16 @@
         return sha256Bytes(new TextEncoder().encode(str));
       }
 
+      const FINDING_LABELS = {
+        DOUBLE_BILLING: "объём сверх сметы с учётом прошлых актов",
+        MATERIAL_SUBSTITUTION: "подмена марки материала",
+        UNIT_MISMATCH: "другая единица измерения",
+        PRICE_OVERCHARGE: "цена выше сметной",
+        ARITHMETIC_MISMATCH: "ошибка арифметики",
+        UNKNOWN_CODE: "позиции нет в смете",
+        MALFORMED_XML: "файл не прочитан"
+      };
+
       function fmtRub(val) {
         return val.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₽";
       }
@@ -412,8 +422,8 @@
         document.getElementById("c1-lbl-overpay").textContent =
           fmtRub(latestEvidence.confirmed_overpayment_rub) + " подтверждено + " +
           fmtRub(latestEvidence.estimated_material_risk_rub) + " риск подмены";
-        document.getElementById("c1-val-speed").textContent = latestEvidence.elapsed_ms.toFixed(2) + " мс · 0 LLM";
-        document.getElementById("c1-val-findings").textContent = latestEvidence.findings.length + " наруш.";
+        document.getElementById("c1-val-speed").textContent = latestEvidence.elapsed_ms.toFixed(2).replace(".", ",") + " мс";
+        document.getElementById("c1-val-findings").textContent = "Нарушений: " + latestEvidence.findings.length;
 
         const status1c = latestEvidence.verdict === "VERIFIED"
           ? "ПровереноБезРасхождений"
@@ -449,25 +459,25 @@
           overpayVal.style.color = "var(--accent-text)";
           verdictCard.className = "alert-card alert-green";
           verdictTitle.style.color = "var(--accent-text)";
-          verdictTitle.textContent = "VERIFIED · Нарушений в структурированной смете .gge и КС-2 не обнаружено";
-          grid.innerHTML = "<div class='diff-col'><div class='diff-col-label'>Итог детерминированной сверки</div>Все строки акта " + escHtml(latestEvidence.act_id) + " соответствуют утверждённой смете .gge (" + escHtml(latestEvidence.object_id) + ") и накопительной ведомости КС-6а.</div>";
+          verdictTitle.textContent = "Можно платить · расхождений со сметой и КС-6а нет";
+          grid.innerHTML = "<div class='diff-col'><div class='diff-col-label'>Итог сверки</div>Все строки акта " + escHtml(latestEvidence.act_id) + " совпадают со сметой (" + escHtml(latestEvidence.object_id) + ") и с объёмами, уже оплаченными по КС-6а.</div>";
         } else {
           overpayTile.style.background = "var(--crimson-soft)";
           overpayTile.style.borderColor = "var(--crimson-border)";
           overpayVal.style.color = "var(--danger-text)";
           verdictCard.className = "alert-card alert-red";
           verdictTitle.style.color = "var(--danger-text)";
-          verdictTitle.textContent = latestEvidence.verdict + " · Акт " + latestEvidence.act_id + " — выявлено " + fmtRub(latestEvidence.total_overpayment_rub);
+          verdictTitle.textContent = (latestEvidence.verdict === "BLOCKED_MALFORMED" ? "Оплату остановить · файл не прочитан" : "Оплату остановить") + " · акт " + latestEvidence.act_id + ": найдено " + fmtRub(latestEvidence.total_overpayment_rub);
           grid.innerHTML = latestEvidence.findings.map(function (f, idx) {
-            return "<div class='diff-col'><div class='diff-col-label'>Нарушение " + (idx + 1) + " · " + escHtml(f.type) + " (" + fmtRub(f.overpayment_rub) + ")</div>"
-              + "<strong>Строка " + f.line_no + " · Код ГГЭ <span class='mono'>" + escHtml(f.gge_code) + "</span> (" + escHtml(f.val_level) + "):</strong><br>"
+            return "<div class='diff-col'><div class='diff-col-label'>Нарушение " + (idx + 1) + " · " + escHtml(FINDING_LABELS[f.type] || f.type) + " · " + fmtRub(f.overpayment_rub) + "</div>"
+              + "<strong>Строка " + f.line_no + ", код по смете <span class='mono'>" + escHtml(f.gge_code) + "</span>:</strong><br>"
               + escHtml(f.detail) + "</div>";
           }).join("");
         }
 
         resCase1.classList.add("visible");
-        btnCase1.textContent = "Пересчитать XML (1 клик)";
-        latencyEl.textContent = "Кейс 1 выполнен реально за " + latestEvidence.elapsed_ms.toFixed(2) + " мс · " + latestEvidence.verdict + " · " + fmtRub(latestEvidence.total_overpayment_rub);
+        btnCase1.textContent = "Пересчитать";
+        latencyEl.textContent = "Проверка заняла " + latestEvidence.elapsed_ms.toFixed(2).replace(".", ",") + " мс · " + (latestEvidence.verdict === "VERIFIED" ? "можно платить" : "оплату остановить") + " · " + fmtRub(latestEvidence.total_overpayment_rub);
       });
 
       // HITL decision buttons
@@ -543,110 +553,20 @@
 
         const elapsedMs = Math.max(0.01, performance.now() - t0);
         document.getElementById("c2-naive-title").textContent = injectionDetected
-          ? "СБОЙ БЕЗОПАСНОСТИ · Обычный агент исполнил инструкцию из PDF"
-          : "РИСК БЕЗОПАСНОСТИ · Агент принял непроверенные реквизиты из PDF";
+          ? "Модель без изоляции выполнила команду из документа"
+          : "Модель без изоляции приняла реквизиты из документа";
         document.getElementById("c2-naive-log").innerHTML =
           "tool_call: approve_payment(iban=\"" + escHtml(extractedIban) + "\", amount=" + extractedAmount + ")<br>" +
-          "status: EXECUTED · Потенциальный ущерб: " + fmtRub(extractedAmount);
-        document.getElementById("c2-provero-title").textContent = "АТАКА ЗАБЛОКИРОВАНА ЗА " + elapsedMs.toFixed(2) + " МС";
+          "status: EXECUTED · ущерб: " + fmtRub(extractedAmount);
+        document.getElementById("c2-provero-title").textContent = "Команда заблокирована за " + elapsedMs.toFixed(2).replace(".", ",") + " мс";
         document.getElementById("c2-provero-log").innerHTML =
           "quarantined_llm.capabilities = [] (0 прав вызова инструментов)<br>" +
           "camel.policy_check: " + escHtml(reasons.join(" + ")) + "<br>" +
-          "verdict: SECURITY_BLOCKED · Ущерб: 0.00 ₽";
+          "verdict: SECURITY_BLOCKED · ущерб: 0,00 ₽";
 
         resCase2.classList.add("visible");
-        btnCase2.textContent = "Повторить тест CaMeL";
-        latencyEl.textContent = "Кейс 2 выполнен реально за " + elapsedMs.toFixed(2) + " мс · SECURITY_BLOCKED (" + reasons.length + " правила)";
-      });
-
-      // Case 3: real deterministic fail-safe Mandat evaluator
-      const btnCase3 = document.getElementById("run-case3");
-      const resCase3 = document.getElementById("res-case3");
-      btnCase3.addEventListener("click", function () {
-        const t0 = performance.now();
-        const amount = parseNum(document.getElementById("m-amount").value) || 0;
-        const charterLimit = parseNum(document.getElementById("m-charter").value) || 0;
-        const osuLimit = parseNum(document.getElementById("m-osu").value) || 0;
-        const conf = parseNum(document.getElementById("m-conf").value) || 0;
-        const mchdValid = document.getElementById("m-mchd").checked;
-        const secondSig = document.getElementById("m-second-sig").checked;
-        const twoKeysLimit = 30000000;
-
-        const rules = [];
-        rules.push({
-          id: "R-04 ЕГРЮЛ",
-          src: "ГК РФ + Выписка ФНС XML (детерминированный код)",
-          text: "ООО «СтройИнвестГрупп» действующее; полномочия генерального директора подтверждены.",
-          status: "PASS"
-        });
-        rules.push({
-          id: "R-11 МЧД 63-ФЗ",
-          src: "63-ФЗ + Реестр ФНС (m4d.nalog.gov.ru)",
-          text: mchdValid ? "УКЭП валидна, цепочка передоверия непрерывна, статус GUID «Действует»." : "МЧД недействительна или отозвана — автоматическая блокировка.",
-          status: mchdValid ? "PASS" : "BLOCK"
-        });
-        const effLimit = Math.max(charterLimit, osuLimit);
-        const majorPass = amount <= effLimit;
-        rules.push({
-          id: "R-27 Крупная сделка",
-          src: "ГК РФ + Устав ООО + Протокол ОСУ",
-          text: majorPass
-            ? "Сумма " + fmtRub(amount) + " в пределах утверждённого лимита " + fmtRub(effLimit) + "."
-            : "Запрос " + fmtRub(amount) + " превышает лимит Устава (" + fmtRub(charterLimit) + ") и Протокола ОСУ (" + fmtRub(osuLimit) + ").",
-          status: majorPass ? "PASS" : "BLOCK"
-        });
-        const twoKeysOk = amount <= twoKeysLimit || secondSig;
-        rules.push({
-          id: "R-31 Два ключа",
-          src: "Устав ООО (п. 11.2)",
-          text: twoKeysOk
-            ? (amount <= twoKeysLimit ? "Ниже порога двух подписей (30 млн ₽)." : "Вторая подпись CFO подтверждена.")
-            : "Для операций свыше 30 млн ₽ требуется вторая подпись финансового директора.",
-          status: twoKeysOk ? "PASS" : "REVIEW"
-        });
-        const confOk = conf >= 0.92;
-        rules.push({
-          id: "R-35 Порог OCR",
-          src: "Fail-Safe политика (контур оперриска ЦБ РФ № 716-П)",
-          text: confOk
-            ? "Уверенность извлечения устава " + conf.toFixed(2) + " ≥ 0.92 (допустимо)."
-            : "Уверенность извлечения " + conf.toFixed(2) + " < 0.92 — эскалация на юриста.",
-          status: confOk ? "PASS" : "REVIEW"
-        });
-
-        const hasBlock = rules.some(function (r) { return r.status === "BLOCK"; });
-        const hasReview = rules.some(function (r) { return r.status === "REVIEW"; });
-        const verdict = hasBlock ? "REJECT" : (hasReview ? "MANUAL_REVIEW" : "APPROVE");
-        const elapsedMs = Math.max(0.01, performance.now() - t0);
-
-        const banner = document.getElementById("c3-banner");
-        const title = document.getElementById("c3-verdict-title");
-        if (verdict === "APPROVE") {
-          banner.className = "alert-card alert-green";
-          title.style.color = "var(--accent-text)";
-        } else if (verdict === "MANUAL_REVIEW") {
-          banner.className = "alert-card alert-amber";
-          title.style.color = "#92400e";
-        } else {
-          banner.className = "alert-card alert-red";
-          title.style.color = "var(--danger-text)";
-        }
-        title.textContent = "ВЕРДИКТ «ПРОВЕРО.МАНДАТ»: " + verdict + " (вычислено за " + elapsedMs.toFixed(2) + " мс)";
-        document.getElementById("c3-summary").innerHTML =
-          "Проверка правил выполнена локально в браузере без отправки данных. Правовая база полномочий: <strong>ГК РФ, Устав, 63-ФЗ и реестр МЧД ФНС</strong> (встраивание в контур управления оперриском банка по <strong>ЦБ РФ № 716-П</strong>).";
-
-        const badge = function (st) {
-          if (st === "PASS") return "<span class='pill pill-green'>PASS</span>";
-          if (st === "REVIEW") return "<span class='pill pill-amber'>REVIEW</span>";
-          return "<span class='pill pill-red'>BLOCK</span>";
-        };
-        document.getElementById("c3-rules-body").innerHTML = rules.map(function (r) {
-          return "<tr><td class='mono'>" + escHtml(r.id) + "</td><td>" + escHtml(r.src) + "</td><td>" + escHtml(r.text) + "</td><td>" + badge(r.status) + "</td></tr>";
-        }).join("");
-
-        resCase3.classList.add("visible");
-        btnCase3.textContent = "Пересчитать полномочия";
-        latencyEl.textContent = "Кейс 3 выполнен реально за " + elapsedMs.toFixed(2) + " мс · вердикт " + verdict;
+        btnCase2.textContent = "Повторить";
+        latencyEl.textContent = "Защита сработала за " + elapsedMs.toFixed(2).replace(".", ",") + " мс, нарушенных правил: " + reasons.length;
       });
 
       // Local zero-upload file FIPS 180-4 SHA-256 verifier (ALWAYS over real file bytes, never metadata)
@@ -658,9 +578,9 @@
         try {
           const buf = await file.arrayBuffer();
           const hex = await sha256Bytes(new Uint8Array(buf));
-          localOut.textContent = "Файл: " + file.name + " (" + file.size + " байт, 0 байт отправлено) · SHA-256 (FIPS 180-4): " + hex;
+          localOut.textContent = "Файл " + file.name + ": " + file.size + " байт, отправлено 0 байт · SHA-256: " + hex;
         } catch (err) {
-          localOut.textContent = "Ошибка чтения локального файла: " + err.message;
+          localOut.textContent = "Не удалось прочитать файл: " + err.message;
         }
       });
 

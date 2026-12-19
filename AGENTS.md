@@ -24,11 +24,21 @@ Rules for automated contributors (coding agents) working in this repository. Rea
    See [site/README.md](site/README.md).
 9. Work on a branch and open a pull request; do not push to `main` directly. Pin every new
    GitHub Action by commit SHA with the version in a comment.
+10. Texts a jury member, a customer or a reviewer reads are plain Russian: short sentences, one
+    fact each, a Russian word where one exists («аудит архива», not "Shadow Audit"; «финансовый
+    директор», not "CFO"), no emoji, no LaTeX, no chat phrases, no names of AI tools. A number
+    comes from `evidence.json` or is marked as an estimate, a hypothesis or a plan.
+    `scripts/lint_style.py` checks this; an exception is one exact line with a reason in
+    `scripts/style_allowlist.txt`, never a loosened rule.
+11. `archive/` keeps drafts as history. It is not the source of truth: do not cite it in jury
+    materials and do not update its numbers. `LIMITS.md` wins over any other text.
+12. A new guarantee of the checking core comes with a postcondition in
+    `reliability_lab/runner.py::contract_violations`, which the bench checks on every package.
 
 ## Checks before a push
 
 ```bash
-make check        # ruff, mypy, bandit, pytest, Reliability Lab gates, evidence, claims
+make check        # ruff, mypy, bandit, pytest, Reliability Lab gates, evidence, claims, style
 make site-check   # build the site, banned claims in _site, browser check at 8 widths, 2 themes, axe
 python scripts/check_links.py && python scripts/check_repo.py && python scripts/check_application.py
 ```

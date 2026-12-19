@@ -31,6 +31,7 @@ import json
 import re
 import sys
 import threading
+import time
 import urllib.parse
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -95,6 +96,17 @@ _OVERFLOW = """() => {
   }
   return "wider than the screen by " + extra + " px: " + out.join("; ");
 }"""
+
+
+def wait_until(page: Page, expression: str, timeout_s: float = 15.0) -> None:
+    """Poll a condition from Python. page.wait_for_function polls with eval inside the page, which the
+    site's CSP forbids (script-src 'self'), so it fails whenever the condition is not true at once."""
+    deadline = time.monotonic() + timeout_s
+    while not page.evaluate(expression):
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"timed out after {timeout_s} s waiting for {expression}")
+        page.wait_for_timeout(50)
+
 
 _CLIPPED = """() => {
   const out = [];
@@ -522,7 +534,7 @@ class Checker:
 
     def demo_result(self, page: Page, where: str) -> None:
         self.counts["demo"] += 1
-        page.wait_for_function("document.getElementById('c1-1c-preview').textContent.length > 0")
+        wait_until(page, "document.getElementById('c1-1c-preview').textContent.length > 0")
         protocol = json.loads(page.text_content("#c1-1c-preview") or "{}")
         for key, want in self.info["demo"].items():
             if protocol.get(key) != want:
@@ -544,10 +556,10 @@ class Checker:
         page, errors = self.open(context, "demo.html")
         page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
         page.set_input_files("#upload-gge", str(DEMO_GGE))
-        page.wait_for_function("document.getElementById('upload-status').textContent.includes('смета')")
+        wait_until(page, "document.getElementById('upload-status').textContent.includes('смета')")
         page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
         page.set_input_files("#upload-ks2", str(DEMO_KS2))
-        page.wait_for_function("document.getElementById('upload-status').textContent.includes('КС-2')")
+        wait_until(page, "document.getElementById('upload-status').textContent.includes('КС-2')")
         self.demo_result(page, "demo.html, the file pickers")
         self.report("demo.html, the file pickers", errors)
         context.close()

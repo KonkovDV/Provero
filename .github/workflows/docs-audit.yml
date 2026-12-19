@@ -221,6 +221,9 @@ jobs:
       - name: Banned claims in every text, slide and speaker note
         run: python scripts/lint_claims.py
 
+      - name: Style and hygiene (traces of tools, debug leftovers, jargon on jury pages)
+        run: python scripts/lint_style.py
+
       - name: Relative links and anchors in Markdown and HTML
         run: python scripts/check_links.py
 

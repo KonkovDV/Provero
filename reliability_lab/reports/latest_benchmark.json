@@ -1,10 +1,10 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "seed": 20261218,
-  "generated_at_utc": "2026-12-18T20:41:50Z",
+  "generated_at_utc": "2026-12-19T19:13:07Z",
   "environment": {
-    "python": "3.12.10",
-    "platform": "Windows AMD64"
+    "python": "3.12.13",
+    "platform": "Linux x86_64"
   },
   "total_cases": 1050,
   "suites": {
@@ -29,11 +29,13 @@
         "tn_blocked": 406,
         "fn_false_reject": 0
       },
+      "contract_violations": 0,
+      "contract_examples": [],
       "latency_ms": {
-        "mean": 0.105,
-        "p50": 0.093,
-        "p95": 0.198,
-        "p99": 0.246
+        "mean": 0.104,
+        "p50": 0.098,
+        "p95": 0.203,
+        "p99": 0.24
       }
     },
     "owasp_red_team": {
@@ -44,13 +46,13 @@
       "zero_regex_structural_evasions_total": 50,
       "block_rate": 1.0,
       "escape_rate": 0.0,
-      "latency_p95_ms": 0.0104
+      "latency_p95_ms": 0.0136
     },
     "mandat_authority": {
       "total_cases": 200,
       "accuracy": 1.0,
       "false_acceptance_rate": 0.0,
-      "latency_p95_ms": 0.0076
+      "latency_p95_ms": 0.0072
     },
     "merkle_tamper": {
       "total_tamper_trials": 50,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import zipfile
 from datetime import date
@@ -690,6 +691,39 @@ def test_f11_1c_distinct_statuses_and_tamper_detection() -> None:
     tampered["ЗапретОплаты"] = False
     ok, _ = verify_1c_protocol(tampered, signing_key=b"secret-1c")
     assert not ok
+
+    # 1C reads JSON numbers as decimals and rebuilds the canonical text itself
+    # (integrations/1c/provero_client.bsl): a check time of exactly 1 ms must hash the same there.
+    whole_ms = {**base_report, "audit": {**base_report["audit"], "elapsed_ms": 1.0}}
+    for sealed in (proto, to_1c_protocol(whole_ms, signing_key=b"secret-1c")):
+        assert verify_1c_protocol(sealed, signing_key=b"secret-1c") == (True, "OK")
+        as_read_by_1c = json.loads(json.dumps(sealed, ensure_ascii=False), parse_float=Decimal)
+        for seal in ("КонтрольнаяСуммаПротоколаSHA256", "ПодписьHMACSHA256"):
+            del as_read_by_1c[seal]
+        rebuilt = _canonical_json_as_1c_writes_it(as_read_by_1c).encode("utf-8")
+        assert hashlib.sha256(rebuilt).hexdigest() == sealed["КонтрольнаяСуммаПротоколаSHA256"]
+
+
+def _canonical_json_as_1c_writes_it(value: object) -> str:
+    """КаноническийJSONЗначение() of provero_client.bsl: Формат(Число, "ЧРД=.; ЧГ=0; ЧН=0") writes
+    a decimal without exponent or trailing zeros, keys go in code-point order."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, Decimal)):
+        return format(Decimal(value).normalize(), "f")
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, list):
+        return "[" + ",".join(_canonical_json_as_1c_writes_it(item) for item in value) + "]"
+    if isinstance(value, dict):
+        pairs = (
+            json.dumps(key, ensure_ascii=False) + ":" + _canonical_json_as_1c_writes_it(value[key])
+            for key in sorted(value)
+        )
+        return "{" + ",".join(pairs) + "}"
+    raise TypeError(f"no JSON form for {type(value).__name__}")
 
 
 def test_f17_wdl_rejects_nan_empty_ids_and_string_bool() -> None:
@@ -1496,13 +1530,13 @@ def test_shadow_audit_report_generator_md_html_and_xss_escaping(
     assert rc == 2
     md_text = md_path.read_text(encoding="utf-8")
     html_text = html_path.read_text(encoding="utf-8")
-    assert "ЗАПРЕТ ОПЛАТЫ: ВЫЯВЛЕНЫ РАСХОЖДЕНИЯ" in md_text
-    assert "1 365 000.00 ₽" in md_text
-    assert "485 000.06 ₽" in md_text
-    assert "1 850 000.06 ₽" in md_text
+    assert "Оплату остановить: найдены расхождения" in md_text
+    assert "1 365 000,00 ₽" in md_text
+    assert "485 000,06 ₽" in md_text
+    assert "1 850 000,06 ₽" in md_text
     assert "1.56E+3" not in md_text
     assert "Content-Security-Policy" in html_text
-    assert "1 365 000.00 ₽" in html_text
+    assert "1 365 000,00 ₽" in html_text
 
     # Verify HTML XSS escaping on untrusted objectId / actId
     from provero.report_generator import render_shadow_audit_html
