@@ -465,6 +465,10 @@
   .slide { padding: 24px 18px 20px; }
   h1.title-hero { font-size: 30px; overflow-wrap: anywhere; }
   h2.slide-title { font-size: 21px; }
+  /* On a phone the kicker and the slide number share one line only if they fit; a long uppercase
+     word in the kicker or the site address in the footer breaks instead of pushing past the slide. */
+  .slide-top { flex-wrap: wrap; row-gap: 6px; }
+  .slide-top .kicker, .slide-foot span { min-width: 0; overflow-wrap: anywhere; }
 }
 
 /* A word longer than the line (a protocol name, a hash, a path) breaks instead of widening the page. */
