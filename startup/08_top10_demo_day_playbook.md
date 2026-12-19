@@ -103,7 +103,7 @@ flowchart LR
 * Матрица готовности к отбору МИК и спецификация «Режима жюри»: [09_jury_scoring_mastery_and_demo_spec.md](09_jury_scoring_mastery_and_demo_spec.md)
 * Календарный план 38 дней до подачи заявки: [05_action_plan_to_jan25.md](05_action_plan_to_jan25.md)
 * Операционный комплект (CustDev, LoI, команда, ФСИ): [07_custdev_loi_and_cto_kit.md](07_custdev_loi_and_cto_kit.md)
-* Питч-дек 12 слайдов (формат *Shark Tank*): [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md)
+* Исходный сценарий питч-дека (версия для подачи — 11 слайдов, формат *Shark Tank*): [03_pitch_deck_12_slides.md](03_pitch_deck_12_slides.md)
 * Скрипт выступления и 18 вопросов жюри: [04_pitch_script_and_qa.md](04_pitch_script_and_qa.md)
 * Анализ награждений 8–10 потоков АИ и мировые кейсы: [17. Анализ награждений 8–10 потоков «Академии инноваторов», мировые кейсы и стандарты 2025–2026](../docs/17_academy_cohorts_8_9_10_and_global_benchmarks.md)
 * Инженерные активы основателя (TRL 4 MIT) и IP Firewall: [18. Инженерные активы основателя и карта чистоты IP](../docs/18_founder_engineering_assets_and_ip_audit.md)

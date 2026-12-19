@@ -115,7 +115,7 @@
 ### Связанные документы
 * Матрица готовности к отбору МИК и спецификация «Режима жюри»: [startup/09_jury_scoring_mastery_and_demo_spec.md](../startup/09_jury_scoring_mastery_and_demo_spec.md)
 * Анкета 11-го потока «Академии инноваторов» и Мотивационное письмо: [startup/02_ai_cohort11_application.md](../startup/02_ai_cohort11_application.md)
-* Питч-дек на 12 слайдов: [startup/03_pitch_deck_12_slides.md](../startup/03_pitch_deck_12_slides.md)
+* Исходный сценарий питч-дека (версия для подачи — 11 слайдов): [startup/03_pitch_deck_12_slides.md](../startup/03_pitch_deck_12_slides.md)
 * Скрипт выступления и ответы жюри: [startup/04_pitch_script_and_qa.md](../startup/04_pitch_script_and_qa.md)
 * Календарный план запуска и акселерации: [startup/05_action_plan_to_jan25.md](../startup/05_action_plan_to_jan25.md)
 * Рынок, кейсы и конкуренты: [08. Рынок, мировые публикации, реальные кейсы и конкурентный анализ](08_market_competitors_cases.md)
