@@ -1,0 +1,267 @@
+"""Tests for SOTA modules ported from KonkovDV flagship repos (0 runtime deps)."""
+
+from __future__ import annotations
+
+import ast
+import json
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from provero import (
+    ConstructionAnonymizer,
+    MerkleEvidenceLedger,
+    ProveroKernel,
+    StrictJsonError,
+    WDLContract,
+    canonical_jcs,
+    loads_strict,
+    verify_1c_protocol_independently,
+)
+from provero.cli import main as cli_main
+from provero.onec_bridge import to_1c_protocol
+from provero.wdl import VerificationLevel
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLES = ROOT / "examples"
+
+
+def _make_contract() -> WDLContract:
+    return WDLContract(
+        contract_id="urn:provero:construction:sota-test:v1",
+        intent="Verify KS-2 acts deterministically",
+        executor_id="contractor_intake",
+        verifier_id="provero_deterministic_verifier_v1",
+        min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
+        autonomy_level="A3",
+        hard_ruin_limit_rub=Decimal("5000000"),
+    )
+
+
+def test_strict_json_rejects_duplicate_keys_nan_surrogates_and_depth() -> None:
+    with pytest.raises(StrictJsonError, match="Duplicate"):
+        loads_strict('{"a": 1, "a": 2}')
+    with pytest.raises(StrictJsonError, match="Non-finite"):
+        loads_strict('{"x": NaN}')
+    with pytest.raises(StrictJsonError, match="Non-finite"):
+        loads_strict('{"x": Infinity}')
+    with pytest.raises(StrictJsonError, match="surrogate"):
+        loads_strict('{"s": "\\ud800"}')
+    with pytest.raises(StrictJsonError, match="depth"):
+        loads_strict("[" * 70 + "0" + "]" * 70)
+    assert loads_strict('{"ok": 42, "cyr": "Проверо"}') == {"ok": 42, "cyr": "Проверо"}
+
+
+def test_rfc8785_jcs_utf16_key_ordering_and_numbers() -> None:
+    # RFC 8785 section 3.2.3: keys sorted by UTF-16 code units (BMP < supplementary)
+    obj = {"\u20ac": "Euro", "\r": "CR", "\n": "LF", "1": "One", "\U0001f600": "Emoji", "\u0080": "Ctrl"}
+    assert canonical_jcs(obj) == (
+        '{"\\n":"LF","\\r":"CR","1":"One","\u0080":"Ctrl","€":"Euro","😀":"Emoji"}'
+    )
+    assert canonical_jcs({"z": -0.0, "a": 1.0, "b": True, "c": None}) == (
+        '{"a":1,"b":true,"c":null,"z":0}'
+    )
+    with pytest.raises(StrictJsonError):
+        canonical_jcs({"big": 2**53})
+
+
+def test_notary_ast_isolation() -> None:
+    """Enforce KonkovDV/Poruchenie pattern: notary.py must NOT import primary parser/kernel."""
+    forbidden = {
+        "provero.gge_parser",
+        "provero.kernel",
+        "provero.onec_bridge",
+        "provero.tabular_io",
+        "provero.unit_normalizer",
+        "provero.camel_guard",
+        "provero.mandat_engine",
+        "provero.wdl",
+    }
+    tree = ast.parse((ROOT / "provero" / "notary.py").read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert alias.name not in forbidden, f"Forbidden import in notary.py: {alias.name}"
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            assert node.module not in forbidden, f"Forbidden import in notary.py: {node.module}"
+
+
+def test_merkle_compact_inclusion_and_consistency_proofs() -> None:
+    ledger = MerkleEvidenceLedger()
+    for i in range(11):
+        ledger.append("urn:test", "actor", "verifier", "VERIFIED", {"seq": i})
+    full_root = ledger.merkle_root()
+    tree_size = len(ledger.entries)
+
+    for idx in range(tree_size):
+        proof = ledger.compact_inclusion_proof(idx)
+        assert MerkleEvidenceLedger.verify_compact_inclusion(
+            ledger.entries[idx].entry_hash, idx, tree_size, proof, full_root
+        )
+        assert not MerkleEvidenceLedger.verify_compact_inclusion(
+            "0" * 64, idx, tree_size, proof, full_root
+        )
+
+    # RFC 6962/9162 consistency proofs across all (old_size, new_size) pairs
+    for old_size in (1, 2, 3, 4, 5, 7, 8, 10, 11):
+        old_root = ledger.merkle_root(up_to_count=old_size)
+        for new_size in range(old_size, tree_size + 1):
+            new_root = ledger.merkle_root(up_to_count=new_size)
+            cproof = ledger.consistency_proof(old_size, new_size)
+            assert MerkleEvidenceLedger.verify_consistency_proof(
+                old_size, new_size, old_root, new_root, cproof
+            ), f"Consistency failed for ({old_size}, {new_size})"
+            assert not MerkleEvidenceLedger.verify_consistency_proof(
+                old_size, new_size, "f" * 64 if old_size < new_size else "a" * 64, new_root, cproof
+            )
+
+
+def test_notary_verifies_valid_1c_protocol_and_blocks_tampering(tmp_path: Path) -> None:
+    key = b"notary-secret-key"
+    kernel = ProveroKernel(ledger_signing_key=key)
+    # Seed prior entries so tree_size > 1 exercises real non-empty RFC 9162 inclusion proof
+    for i in range(4):
+        kernel.ledger.append("urn:seed", "actor", "verifier", "VERIFIED", {"seed": i})
+
+    report = kernel.run_construction_audit(
+        contract=_make_contract(),
+        gge_xml=(EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        ks2_acts_xml=[(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
+        prior_ks6a_cumulative={
+            k: Decimal(str(v))
+            for k, v in json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8")).items()
+        },
+    )
+    proto = to_1c_protocol(report, signing_key=key, require_hmac=True)
+    raw = json.dumps(proto, ensure_ascii=False)
+    idx = report["evidence"]["index"]
+    proof = kernel.ledger.compact_inclusion_proof(idx)
+
+    ok_res = verify_1c_protocol_independently(
+        raw,
+        signing_key=key,
+        require_hmac=True,
+        max_age_seconds=300,
+        expected_merkle_root=report["evidence"]["merkle_root"],
+        compact_inclusion_proof=proof,
+    )
+    assert ok_res.ok, ok_res.violations
+    assert ok_res.verdict_code == "NOTARY_VERIFIED"
+
+    # Duplicate key injection attack must be rejected by strict RFC 7493 parser
+    dup_raw = raw[:-1] + ',"ЗапретОплаты":false}'
+    dup_res = verify_1c_protocol_independently(dup_raw, signing_key=key, require_hmac=True)
+    assert not dup_res.ok
+    assert dup_res.verdict_code == "NOTARY_REJECTED_STRICT_JSON"
+
+    # Tampered payment gate flag must be rejected
+    tampered = dict(proto)
+    tampered["ЗапретОплаты"] = False
+    bad_res = verify_1c_protocol_independently(
+        json.dumps(tampered, ensure_ascii=False), signing_key=key, require_hmac=True
+    )
+    assert not bad_res.ok
+
+    # CLI verify-protocol integration test
+    proto_path = tmp_path / "proto.json"
+    proof_path = tmp_path / "proof.json"
+    key_path = tmp_path / "hmac.key"
+    proto_path.write_text(raw, encoding="utf-8")
+    proof_path.write_text(json.dumps(proof), encoding="utf-8")
+    key_path.write_text(key.decode("utf-8"), encoding="utf-8")
+    rc = cli_main(
+        [
+            "verify-protocol",
+            "--protocol",
+            str(proto_path),
+            "--signing-key-file",
+            str(key_path),
+            "--require-hmac",
+            "--expected-root",
+            report["evidence"]["merkle_root"],
+            "--proof-json",
+            str(proof_path),
+        ]
+    )
+    assert rc == 0
+
+
+def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: Path) -> None:
+    gge_src = (EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8")
+    gge_with_pii = gge_src.replace(
+        "<ObjectName>",
+        "<Contractor>ООО «СтройИнвест-М» ИНН 7701234567 +7 (495) 123-45-67 a@b.ru</Contractor><ObjectName>",
+    )
+    gge_file = tmp_path / "est.gge.xml"
+    gge_file.write_text(gge_with_pii, encoding="utf-8")
+    ks2_file = EXAMPLES / "ks2_07_overpayment.xml"
+    ks6a_file = EXAMPLES / "ks6a_prior.json"
+
+    out_dir = tmp_path / "anon_out"
+    anon = ConstructionAnonymizer(shift_days=100, price_scale=Decimal("2"))
+    stats = anon.anonymize_package(
+        gge_path=gge_file, ks2_paths=[ks2_file], ks6a_path=ks6a_file, out_dir=out_dir
+    )
+    assert stats.files_processed == 3
+    assert stats.pseudonyms_issued >= 2
+    assert stats.prices_scaled > 0
+
+    anon_gge = (out_dir / "anon_est.gge.xml").read_text(encoding="utf-8")
+    assert "СтройИнвест" not in anon_gge
+    assert "7701234567" not in anon_gge
+    assert "a@b.ru" not in anon_gge
+
+    # Verify the anonymized package still audits cleanly and scales overpayment by ~2x
+    kernel = ProveroKernel()
+    orig_report = kernel.run_construction_audit(
+        contract=_make_contract(),
+        gge_xml=gge_src,
+        ks2_acts_xml=[ks2_file.read_text(encoding="utf-8")],
+        prior_ks6a_cumulative={
+            k: Decimal(str(v))
+            for k, v in json.loads(ks6a_file.read_text(encoding="utf-8")).items()
+        },
+    )
+    anon_report = kernel.run_construction_audit(
+        contract=_make_contract(),
+        gge_xml=anon_gge,
+        ks2_acts_xml=[(out_dir / "anon_ks2_07_overpayment.xml").read_text(encoding="utf-8")],
+        prior_ks6a_cumulative={
+            k: Decimal(str(v))
+            for k, v in json.loads((out_dir / "anon_ks6a_prior.json").read_text(encoding="utf-8")).items()
+        },
+    )
+    assert anon_report["final_verdict"] == orig_report["final_verdict"] == "BLOCKED_OVERPAYMENT"
+    orig_total = Decimal(orig_report["audit"]["total_overpayment_rub"])
+    anon_total = Decimal(anon_report["audit"]["total_overpayment_rub"])
+    # Price scaling by 2x scales monetary overpayment by 2x (up to kopeck rounding)
+    assert abs(anon_total - (orig_total * Decimal("2"))) <= Decimal("1.00")
+
+    # CLI anonymize smoke test
+    cli_out = tmp_path / "cli_anon"
+    rc = cli_main(
+        [
+            "anonymize",
+            "--gge",
+            str(EXAMPLES / "grand_smeta_export.xml"),
+            "--ks2",
+            str(EXAMPLES / "ks2_from_1c.csv"),
+            "--out-dir",
+            str(cli_out),
+            "--shift-days",
+            "30",
+        ]
+    )
+    assert rc == 0
+    assert (cli_out / "anon_grand_smeta_export.xml").exists()
+    assert (cli_out / "anon_ks2_from_1c.csv").exists()
+
+
+def test_schemas_and_cyclonedx_sbom_are_valid() -> None:
+    for rel in ("schemas/1c_protocol.schema.json", "schemas/evidence_bundle.schema.json", "sbom.cdx.json"):
+        data = loads_strict((ROOT / rel).read_text(encoding="utf-8"))
+        assert isinstance(data, dict)
+    sbom = loads_strict((ROOT / "sbom.cdx.json").read_text(encoding="utf-8"))
+    assert sbom["bomFormat"] == "CycloneDX"
+    assert sbom["components"] == []

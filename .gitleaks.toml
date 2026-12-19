@@ -1,0 +1,16 @@
+# Поиск секретов по всей истории git (паттерн KonkovDV/Mandat).
+# Каждое исключение объясняется явно; произвольные allowlist-строки запрещены.
+title = "Provero"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Демонстрационные фиктивные ключи в документации, CI smoke-тестах и автотестах (не являются реальными секретами)"
+regexTarget = "match"
+regexes = [
+  '''ci-demo-secret''',
+  '''demo-key''',
+  '''test-secret-key''',
+  '''notary-secret-key''',
+]

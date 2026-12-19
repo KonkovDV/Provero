@@ -43,7 +43,7 @@ jobs:
       - name: Run Provero Reliability Lab (1,050 cases + strict CI gates)
         run: python -m reliability_lab.runner --enforce-gates --out-dir /tmp/provero-bench
 
-      - name: CLI smoke test on Moscow .gge / KS-2 fixtures (native + signed 1C JSON)
+      - name: CLI smoke test on Moscow .gge / KS-2 fixtures (native + signed 1C JSON + Notary + Anonymizer)
         env:
           PROVERO_SIGNING_KEY: ci-demo-secret
         run: |
@@ -63,6 +63,18 @@ jobs:
             --report-md /tmp/cli_cfo.md \
             --report-html /tmp/cli_cfo.html
           EXIT_1C=$?
+          python -m provero.cli verify-protocol \
+            --protocol /tmp/cli_1c.json \
+            --require-hmac \
+            --max-age-seconds 300 > /tmp/cli_notary.json
+          EXIT_NOTARY=$?
+          python -m provero.cli anonymize \
+            --gge examples/grand_smeta_export.xml \
+            --ks2 examples/ks2_from_1c.csv \
+            --out-dir /tmp/cli_anon \
+            --shift-days 90 \
+            --price-scale 1.5 > /tmp/cli_anon.json
+          EXIT_ANON=$?
           python -m provero.cli audit \
             --gge examples/grand_smeta_export.xml \
             --ks2 examples/ks2_from_1c.csv \
@@ -72,8 +84,10 @@ jobs:
           set -e
           test "$EXIT_CODE" -eq 2
           test "$EXIT_1C" -eq 2
+          test "$EXIT_NOTARY" -eq 0
+          test "$EXIT_ANON" -eq 0
           test "$EXIT_GS" -eq 0
-          python -c "import json; from provero.onec_bridge import verify_1c_protocol; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; c=json.load(open('/tmp/cli_1c.json')); assert c['ЗапретОплаты'] is True; assert c['ИтогоВыявленоПереплатРуб']=='1850000.06'; ok, msg = verify_1c_protocol(c, signing_key=b'ci-demo-secret', require_hmac=True); assert ok, msg; g=json.load(open('/tmp/cli_gs.json')); assert g['ЗапретОплаты'] is False and verify_1c_protocol(g, signing_key=b'ci-demo-secret', require_hmac=True)[0]; print('CLI native + Minstroy RIM 3.01 + Grand-Smeta/1C CSV smoke tests verified!')"
+          python -c "import json; from provero.onec_bridge import verify_1c_protocol; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; c=json.load(open('/tmp/cli_1c.json')); assert c['ЗапретОплаты'] is True; assert c['ИтогоВыявленоПереплатРуб']=='1850000.06'; ok, msg = verify_1c_protocol(c, signing_key=b'ci-demo-secret', require_hmac=True); assert ok, msg; n=json.load(open('/tmp/cli_notary.json')); assert n['ok'] is True and n['verdict_code']=='NOTARY_VERIFIED'; a=json.load(open('/tmp/cli_anon.json')); assert a['mapping_persisted'] is False and a['files_processed']==2; g=json.load(open('/tmp/cli_gs.json')); assert g['ЗапретОплаты'] is False and verify_1c_protocol(g, signing_key=b'ci-demo-secret', require_hmac=True)[0]; print('CLI native + Minstroy RIM 3.01 + Notary + Anonymizer + Grand-Smeta/1C CSV smoke tests verified!')"
 
       - name: Build and verify air-gapped on-premise Docker image (read-only container)
         run: |
@@ -150,6 +164,17 @@ jobs:
               "provero/report_generator.py",
               "provero/unit_normalizer.py",
               "provero/tabular_io.py",
+              "provero/strict_json.py",
+              "provero/notary.py",
+              "provero/anonymizer.py",
+              "provero/py.typed",
+              "schemas/1c_protocol.schema.json",
+              "schemas/evidence_bundle.schema.json",
+              "sbom.cdx.json",
+              "PROVENANCE.md",
+              "Makefile",
+              ".gitleaks.toml",
+              ".github/workflows/secret-scan.yml",
               "examples/moscow_minstroy_rim_301.gge.xml",
               "examples/grand_smeta_export.xml",
               "examples/grand_smeta_2026_vat22.xml",

@@ -27,6 +27,8 @@
   <a href="README.en.md">English version</a> ·
   <a href="CLAIMS_REGISTRY.md">Реестр утверждений</a> ·
   <a href="evidence.json"><code>evidence.json</code></a> ·
+  <a href="PROVENANCE.md">Происхождение и IP</a> ·
+  <a href="sbom.cdx.json">SBOM</a> ·
   <a href="LIMITS.md">Границы применимости</a> ·
   <a href="CHANGELOG.md">История изменений</a>
 </p>
@@ -65,7 +67,7 @@
 
 | Уровень зрелости | Состав возможностей | Способ независимой проверки |
 | :--- | :--- | :--- |
-| **1. Реализовано в `v0.1` и проверяется в CI (декабрь 2026)** | Исполняемый Python MVP ([provero/](provero/)): валидатор `WDL 1.0`, детерминированный парсер `.gge` (Минстрой РИМ/БИМ 783/пр, Гранд-Смета, Excel `.xlsx`, 1С CSV, **НДС 20%/22% 425-ФЗ**) на `Decimal`, подписанный JSON-протокол для `1С:ERP`/`1С:УСО` ([onec_bridge.py](provero/onec_bridge.py)), генератор отчётов CFO ([report_generator.py](provero/report_generator.py)), структурная taint-изоляция `CaMeL` + `A0–A5`, fail-safe `Mandat`, `RFC 6962 Merkle Ledger`, CLI, [Dockerfile](Dockerfile) с SHA-256 пиннингом, **55 автотестов** [pytest](tests/test_provero_mvk.py) (`F-01..F-24`, `N-01..N-12`, `425-ФЗ`), **`ruff` + `mypy` + `bandit`** и внутренний тест-стенд **1 050 кейсов** [Reliability Lab](reliability_lab/reports/BENCHMARK_REPORT.md) (вкл. 80 кейсов на реальных форматах РФ и **50/50 структурных обходов без regex**) | `ruff`, `mypy`, `bandit`, `pytest -v` и `python -m reliability_lab.runner --enforce-gates` (исполняется в GitHub Actions CI) |
+| **1. Реализовано в `v0.1` и проверяется в CI (декабрь 2026)** | Исполняемый Python MVP ([provero/](provero/)): валидатор `WDL 1.0`, детерминированный парсер `.gge` (Минстрой РИМ/БИМ 783/пр, Гранд-Смета, Excel `.xlsx`, 1С CSV, **НДС 20%/22% 425-ФЗ**) на `Decimal`, подписанный JSON-протокол для `1С:ERP`/`1С:УСО` ([onec_bridge.py](provero/onec_bridge.py)), **AST-изолированный верификатор «Нотариус»** ([notary.py](provero/notary.py), `verify-protocol`), **офлайн-анонимайзер архивов** ([anonymizer.py](provero/anonymizer.py), `anonymize`), **Strict I-JSON RFC 7493 / JCS RFC 8785** ([strict_json.py](provero/strict_json.py)), генератор отчётов CFO ([report_generator.py](provero/report_generator.py)), `CaMeL` + `A0–A5`, fail-safe `Mandat`, `RFC 6962 / 9162 Merkle Ledger` (включая компактные доказательства включения и согласованности), JSON Schema ([schemas/](schemas/)), CycloneDX [sbom.cdx.json](sbom.cdx.json), [Dockerfile](Dockerfile) с SHA-256 пиннингом, **62 автотеста** [pytest](tests/), **`ruff` + `mypy` + `bandit` + `gitleaks`**, **1 050 кейсов** [Reliability Lab](reliability_lab/reports/BENCHMARK_REPORT.md) | `make check`, `ruff`, `mypy`, `bandit`, `gitleaks`, `pytest -v` и `reliability_lab.runner --enforce-gates` (исполняется в GitHub Actions CI) |
 | **2. Этап `v0.2` и полевая калибровка (H1 2027)** | Обкатка парсера на 2–3 живых архивах заказчиков, подключение локального OCR/VLM-контура для PDF-сканов договоров, штатное расширение `1С` (`.cfe`) и промышленный WORM (`S3 Object Lock` / SIEM) | 2–4 платных 48-часовых Shadow Audit (`0.8–1.2 млн ₽`) + 1–2 пилота на площадках МИК |
 | **3. Платформенный горизонт (2028–2031)** | Горизонтальный шлюз `Provero Guard` (MCP/A2A), распределённый кластер `Temporal + PostgreSQL + Cedar`, экспорт в MENA, киберфизический контур (`VDA 5050` / `Open-RMF`) и межорганизационный клиринг | Архитектурные спецификации [docs/01–18](docs/04_master_architecture.md) |
 
@@ -91,7 +93,7 @@ PROVERO_SIGNING_KEY=demo-key python -m provero.cli audit \
 
 | Статус внедрения | Конкретные технологии и стандарты | Где проверяется |
 | :--- | :--- | :--- |
-| **1. Реализовано в коде MVK и проверяется в CI** | Python 3.11+ (`0` сторонних runtime-зависимостей), `WDL 1.0-rc` валидатор, `.gge` (MVK + Минстрой РИМ/БИМ/ВОР 783/пр + Гранд-Смета + `.xlsx`/CSV), `Decimal`, `CaMeL` allowlist + taint tracking + `A0–A5`, fail-safe `Mandat` (контрольная сумма ИНН ФНС), точный `RFC 6962` Merkle Ledger (с опциональным JSONL и HMAC-якорением), подписанный адаптер `1С:ERP/УСО` (`onec_bridge.py`, UUID4 nonce + UTC timestamp + HMAC), `Dockerfile` (digest-pinning + `--read-only --network none` в CI), `ruff` + `mypy` + `bandit`, `FIPS 180-4 SHA-256` + CSP в браузерной песочнице | `provero/`, `tests/` (55 `pytest`), `reliability_lab/` (1 050 кейсов), `docker build` + GitHub Actions CI |
+| **1. Реализовано в коде MVK и проверяется в CI** | Python 3.11+ (`0` сторонних runtime-зависимостей, `py.typed`, CycloneDX [sbom.cdx.json](sbom.cdx.json)), `WDL 1.0-rc`, `.gge` (783/пр + Гранд-Смета + `.xlsx`/CSV), `Decimal`, `Strict I-JSON RFC 7493` + `JCS RFC 8785`, `AST`-изолированный `Нотариус` (`verify-protocol`), офлайн-анонимайзер (`anonymize`), `CaMeL` + `A0–A5`, fail-safe `Mandat`, `RFC 6962 / 9162` Merkle Ledger (inclusion + consistency), `1С` JSON Schema + `HMAC`, `Dockerfile` (digest-pinning + `--read-only --network none`), `ruff` + `mypy` + `bandit` + `gitleaks` + `CodeQL` + `Scorecard` | `provero/`, `schemas/`, `tests/` (62 `pytest`), `reliability_lab/` (1 050 кейсов), `docker build` + GitHub Actions CI |
 | **2. Действующие MIT-прототипы основателя (TRL 4)** | `PostgreSQL + Transactional Outbox + Tool Approval Gate` (`Vesta`), `39 правил МЧД/ЕГРЮЛ/Устав + OpenAPI 3.1` (`Mandat`), `ISO-19650 / IFC / React Diff UI` (`AeroBIM`), `W3C VC 2.0 + 152-ФЗ` (`fsp-talent`), `ROS 2 + Isaac Sim` (`DeftSort`) | Реестр commit SHA в [NOTICE.md](NOTICE.md) и [docs/18](docs/18_founder_engineering_assets_and_ip_audit.md) |
 | **3. Выбрано для промышленного релиза (2027–2028)** | `Temporal` (durable execution), `Cedar / OPA` (политики), `MCP / A2A` шлюз (`Provero Guard`), `SPIFFE` (идентичность сервисов), `OpenTelemetry GenAI`, локальные open-weights LLM (vLLM) | [docs/04](docs/04_master_architecture.md), [docs/06](docs/06_verification_trust_security.md), [docs/10](docs/10_strategy_wedge_and_roadmap_5y.md) |
 | **4. Исследовательский горизонт (2029–2031)** | `OCEL 2.0` process mining, `VDA 5050` / `Open-RMF` / `Simplex Safety` (Physical AI), формальная верификация TLA+/Lean 4, межорганизационный клиринг | [docs/07](docs/07_physical_ai_and_robotics.md), [docs/05](docs/05_wdl_and_formal_model.md) |
@@ -113,6 +115,11 @@ Provero/
 ├── CLAIMS_REGISTRY.md              # Реестр утверждений с командами воспроизведения и первоисточниками
 ├── BANNED_CLAIMS.txt               # Запрещённые формулировки (контролируются в CI)
 ├── evidence.json                   # Машиночитаемая сводка тестов, метрик и SHA-256 фикстур
+├── PROVENANCE.md                   # Происхождение модулей, SOTA-перенос из портфеля KonkovDV и данных
+├── sbom.cdx.json                   # Машиночитаемый SBOM CycloneDX 1.5 (0 сторонних runtime-зависимостей)
+├── schemas/                        # JSON Schema контракты (1c_protocol, evidence_bundle)
+├── Makefile                        # Единые команды проверки (`make check`, `make docker-smoke`)
+├── .gitleaks.toml                  # Правила поиска секретов по всей истории git (SHA-256 pinned CI)
 ├── CHANGELOG.md                    # История релизов (Keep a Changelog)
 ├── CONTRIBUTING.md                 # Правила разработки и локального прогона проверок
 ├── CODE_OF_CONDUCT.md              # Кодекс поведения
@@ -132,20 +139,25 @@ Provero/
 │   ├── tabular_io.py               # Stdlib-парсер Excel (.xlsx с защитой от zip-бомб) и cp1251/UTF-8 CSV из 1С
 │   ├── camel_guard.py              # Структурная taint-изоляция CaMeL + allowlist ролей + матрица A0–A5
 │   ├── mandat_engine.py            # Фаза 2: fail-safe движок полномочий (ИНН ФНС, уставы, поверх операторов МЧД)
-│   ├── evidence_ledger.py          # Точный RFC 6962 Merkle Evidence Ledger (JSONL + HMAC-якорение + RLock)
+│   ├── evidence_ledger.py          # Точный RFC 6962/9162 Merkle Ledger (inclusion + consistency proofs)
+│   ├── strict_json.py              # Strict I-JSON (RFC 7493) и канонизация JCS (RFC 8785)
+│   ├── notary.py                   # AST-изолированный верификатор протокола 1С («Нотариус»)
+│   ├── anonymizer.py               # Офлайн-анонимайзер архивов смет/КС-2/КС-6а перед пилотом
 │   ├── onec_bridge.py              # Подписанный адаптер обмена с 1С:УСО / 1С:ERP (`--format 1c-json`)
 │   ├── report_generator.py         # Генератор управленческих отчётов Shadow Audit (Markdown + offline HTML)
 │   ├── kernel.py                   # Сквозной оркестратор Double-Entry Work (решётка приоритетов вердиктов)
-│   └── cli.py                      # CLI (`audit` XML/XLSX/CSV + `--report-md`/`--report-html` + `mandat`)
+│   ├── cli.py                      # CLI (`audit`, `anonymize`, `verify-protocol`, `mandat`)
+│   └── py.typed                    # Маркер PEP 561 для внешней проверки типов
 ├── reliability_lab/                # Внутренний тест-стенд (1 050 кейсов, 80 реальных форматов, 50 обходов без regex)
 │   ├── runner.py                   # Воспроизводимый раннер с жёсткими порогами CI (`--enforce-gates`)
 │   └── reports/                    # Автоматические отчёты BENCHMARK_REPORT.md и latest_benchmark.json
-├── tests/                          # 55 автотестов pytest (Гранд-Смета, .gge РИМ/БИМ, НДС 22% 425-ФЗ, XLSX/CSV, сторно, F-01..F-24, N-01..N-12)
+├── tests/                          # 62 автотеста pytest (форматы РФ, 425-ФЗ, AST-изоляция, RFC 8785/9162, анонимайзер, F-01..N-12)
 ├── examples/                       # Фикстуры (.gge, Гранд-Смета, 425-ФЗ НДС 22%, 1С CSV) + sample_shadow_audit_report.md
 ├── .github/workflows/
 │   ├── docs-audit.yml              # CI: ruff + mypy + bandit + 55 pytest + Reliability Lab + Docker + claims lint
 │   ├── codeql.yml                  # Статический анализ безопасности CodeQL (Python + JS)
 │   ├── scorecard.yml               # Еженедельный аудит цепочки поставок OpenSSF Scorecard
+│   ├── secret-scan.yml             # Сканирование секретов gitleaks (SHA-256 pinned) по всей истории git
 │   └── pages.yml                   # Автодеплой каталога site/ на GitHub Pages
 ├── site/                           # Автономная витрина GitHub Pages (работает и 100% офлайн)
 │   ├── index.html                  # Лендинг, матрица зрелости и интерактивный калькулятор ROI

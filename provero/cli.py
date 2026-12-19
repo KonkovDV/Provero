@@ -22,11 +22,14 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from provero.anonymizer import ConstructionAnonymizer
 from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.kernel import ProveroKernel
 from provero.mandat_engine import AuthorityPackage
+from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
 from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
+from provero.strict_json import loads_strict
 from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
 from provero.wdl import VerificationLevel, WDLContract
 
@@ -188,6 +191,93 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional path to write JSON Mandat verdict",
     )
 
+    # Subcommand 3: Offline customer-side archive anonymizer (from KonkovDV/SynAPS-ProgramPlan)
+    p_anon = sub.add_parser(
+        "anonymize",
+        help="Offline customer-side anonymization of .gge/XML, KS-2 (.xml/.csv), and KS-6a before Shadow Audit",
+        allow_abbrev=False,
+    )
+    p_anon.add_argument("--gge", required=True, type=Path, help="Path to .gge / Grand-Smeta XML")
+    p_anon.add_argument(
+        "--ks2",
+        required=True,
+        nargs="+",
+        type=Path,
+        help="One or more KS-2 files (.xml, .csv, .tsv) to anonymize",
+    )
+    p_anon.add_argument(
+        "--ks6a",
+        type=Path,
+        default=None,
+        help="Optional KS-6a cumulative file (.json, .csv, .tsv) to anonymize",
+    )
+    p_anon.add_argument(
+        "--out-dir",
+        required=True,
+        type=Path,
+        help="Destination directory for anonymized package files",
+    )
+    p_anon.add_argument(
+        "--shift-days",
+        type=int,
+        default=0,
+        help="Optional constant day shift for ISO and DD.MM.YYYY dates (default: 0)",
+    )
+    p_anon.add_argument(
+        "--price-scale",
+        type=str,
+        default="1",
+        help="Optional positive constant Decimal factor to scale unit prices/totals (default: 1)",
+    )
+    p_anon.add_argument(
+        "--salt",
+        type=str,
+        default="",
+        help="Optional in-memory salt for hash-based pseudonym codes (never written to disk)",
+    )
+
+    # Subcommand 4: Independent Notary protocol verification (from KonkovDV/Poruchenie)
+    p_verify = sub.add_parser(
+        "verify-protocol",
+        help="Independently verify a 1C JSON protocol using the isolated Notary checker",
+        allow_abbrev=False,
+    )
+    p_verify.add_argument(
+        "--protocol",
+        required=True,
+        type=Path,
+        help="Path to Provero.1C.ПротоколВерификацииКС2.v1 JSON file",
+    )
+    p_verify.add_argument(
+        "--signing-key-file",
+        type=Path,
+        default=None,
+        help="Optional path to HMAC-SHA256 key file (alternative: PROVERO_SIGNING_KEY env)",
+    )
+    p_verify.add_argument(
+        "--require-hmac",
+        action="store_true",
+        help="Fail closed if HMAC-SHA256 signature is absent or invalid",
+    )
+    p_verify.add_argument(
+        "--max-age-seconds",
+        type=int,
+        default=None,
+        help="Optional maximum protocol age in seconds (anti-replay freshness check)",
+    )
+    p_verify.add_argument(
+        "--expected-root",
+        type=str,
+        default=None,
+        help="Optional anchored RFC 6962 Merkle root hex digest to cross-check",
+    )
+    p_verify.add_argument(
+        "--proof-json",
+        type=Path,
+        default=None,
+        help="Optional JSON file containing compact RFC 9162 inclusion proof list of hex hashes",
+    )
+
     args = parser.parse_args(argv)
 
     try:
@@ -205,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
                 if args.ks6a.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
                     prior_ks6a = load_tabular_ks6a(args.ks6a)
                 else:
-                    raw = json.loads(args.ks6a.read_text(encoding="utf-8"))
+                    raw = loads_strict(args.ks6a.read_text(encoding="utf-8"))
                     if not isinstance(raw, dict):
                         raise ValueError("--ks6a JSON must be a flat object mapping code -> quantity")
                     prior_ks6a = {}
@@ -266,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report["final_verdict"] == "VERIFIED" else 2
 
         if args.command == "mandat":
-            raw_pkg = json.loads(args.package.read_text(encoding="utf-8"))
+            raw_pkg = loads_strict(args.package.read_text(encoding="utf-8"))
             if not isinstance(raw_pkg, dict):
                 raise ValueError("--package JSON must be an object")
             expiry = (
@@ -338,6 +428,53 @@ def main(argv: list[str] | None = None) -> int:
                 args.out.write_text(rendered + "\n", encoding="utf-8")
             print(rendered)
             return 0 if report["final_verdict"] == "APPROVE" else 2
+
+        if args.command == "anonymize":
+            scale = _parse_optional_decimal(args.price_scale, "price-scale")
+            if scale is None:
+                raise ValueError("--price-scale must be a positive Decimal")
+            anon = ConstructionAnonymizer(
+                shift_days=args.shift_days,
+                price_scale=scale,
+                salt=args.salt,
+            )
+            stats = anon.anonymize_package(
+                gge_path=args.gge,
+                ks2_paths=list(args.ks2),
+                out_dir=args.out_dir,
+                ks6a_path=args.ks6a,
+            )
+            summary = {
+                "status": "ANONYMIZED",
+                "out_dir": str(args.out_dir),
+                "files_processed": stats.files_processed,
+                "pseudonyms_issued": stats.pseudonyms_issued,
+                "dates_shifted": stats.dates_shifted,
+                "prices_scaled": stats.prices_scaled,
+                "pii_patterns_scrubbed": stats.pii_patterns_scrubbed,
+                "mapping_persisted": False,
+            }
+            print(json.dumps(summary, indent=2, ensure_ascii=False))
+            return 0
+
+        if args.command == "verify-protocol":
+            sign_key = _resolve_signing_key(args.signing_key_file)
+            proof_hashes: list[str] | None = None
+            if args.proof_json is not None:
+                raw_proof = loads_strict(args.proof_json.read_text(encoding="utf-8"))
+                if not isinstance(raw_proof, list) or not all(isinstance(h, str) for h in raw_proof):
+                    raise ValueError("--proof-json must contain a JSON array of hex hash strings")
+                proof_hashes = raw_proof
+            res = verify_1c_protocol_independently(
+                args.protocol.read_bytes(),
+                signing_key=sign_key,
+                require_hmac=args.require_hmac,
+                max_age_seconds=args.max_age_seconds,
+                expected_merkle_root=args.expected_root,
+                compact_inclusion_proof=proof_hashes,
+            )
+            print(json.dumps(res.to_dict(), indent=2, ensure_ascii=False))
+            return 0 if res.ok else 2
 
     except (OSError, json.JSONDecodeError, ValueError, KeyError) as exc:
         return _emit_error(str(exc))

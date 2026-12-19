@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Добавлено (перенос SOTA-решений из портфеля `KonkovDV`, 0 runtime-зависимостей)
+- `provero/strict_json.py` — строгий парсер **RFC 7493 (I-JSON)** и канонизатор **RFC 8785 (JCS)** по паттернам `KonkovDV/Mandat` и `KonkovDV/Poruchenie`.
+- `provero/notary.py` и команда `provero verify-protocol` — **AST-изолированный независимый верификатор «Нотариус»** для протокола 1С (проверка подписи, копеечных сумм, fail-closed флага и RFC 9162 включений).
+- `provero/anonymizer.py` и команда `provero anonymize` — локальный клиентский анонимайзер `.gge`/XML, КС-2 CSV и КС-6а JSON (без сохранения обратной таблицы на диск, со сдвигом дат и масштабированием цен) по паттерну `KonkovDV/SynAPS-ProgramPlan`.
+- `provero/evidence_ledger.py` — компактные доказательства включения (RFC 9162 §2.1.3) и доказательства согласованности дерева Меркла (RFC 6962 §2.1.2).
+- `schemas/` (JSON Schema контракты из `KonkovDV/Kontur`), `sbom.cdx.json` (CycloneDX 1.5), `PROVENANCE.md` (`Etalon`/`RailBreak`), `Makefile`, `provero/py.typed`, `.gitleaks.toml` и `.github/workflows/secret-scan.yml` (`Mandat`).
+- Расширение тестового набора до **62 автотестов `pytest`** (`tests/test_sota_modules.py`, включая AST-границу изоляции «Нотариуса»).
+
 ### Планируется (`v0.2.0` — пилоты H1 2027)
 - Локальный on-premise OCR/VLM-контур для неструктурированных PDF-сканов договоров (с изоляцией ИИ от платёжных действий).
 - Штатное расширение `1С` (`.cfe`) для прямой загрузки подписанного протокола в `1С:ERP` / `1С:УСО`.

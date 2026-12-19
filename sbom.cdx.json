@@ -1,0 +1,53 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:5e8f2a10-2026-4d01-b001-000000000001",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-19T00:00:00Z",
+    "component": {
+      "type": "application",
+      "name": "provero-mvk",
+      "version": "0.1.0",
+      "description": "Deterministic on-premise construction estimate firewall (0 third-party runtime dependencies, Python stdlib only).",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary - Evaluation License"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/KonkovDV/Provero"
+        }
+      ]
+    }
+  },
+  "components": [],
+  "dependencies": [
+    {
+      "ref": "provero-mvk@0.1.0",
+      "dependsOn": []
+    }
+  ],
+  "properties": [
+    {
+      "name": "provero:runtime_dependencies_count",
+      "value": "0"
+    },
+    {
+      "name": "provero:python_min_version",
+      "value": "3.11"
+    },
+    {
+      "name": "provero:dev_only_dependencies",
+      "value": "pytest>=8.0,ruff>=0.8,mypy>=1.13,bandit>=1.7"
+    },
+    {
+      "name": "provero:base_image_digest",
+      "value": "python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+    }
+  ]
+}

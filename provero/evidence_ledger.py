@@ -20,10 +20,13 @@ import hmac
 import json
 import os
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from provero.strict_json import loads_strict
 
 
 def _canonical_json_str(obj: Any) -> str:
@@ -73,6 +76,34 @@ def _rfc6962_audit_path(index: int, leaf_hashes: list[str]) -> list[tuple[str, s
     path = _rfc6962_audit_path(index - k, leaf_hashes[k:])
     path.append(("L", _rfc6962_mth(leaf_hashes[:k])))
     return path
+
+
+def _rfc6962_compact_path(index: int, leaf_hashes: list[str]) -> list[str]:
+    """Compute compact direction-free RFC 9162 section 2.1.3.1 inclusion proof."""
+    n = len(leaf_hashes)
+    if n <= 1:
+        return []
+    k = _largest_power_of_two_less_than(n)
+    if index < k:
+        return [*_rfc6962_compact_path(index, leaf_hashes[:k]), _rfc6962_mth(leaf_hashes[k:])]
+    return [*_rfc6962_compact_path(index - k, leaf_hashes[k:]), _rfc6962_mth(leaf_hashes[:k])]
+
+
+def _rfc6962_consistency_subproof(m: int, leaf_hashes: list[str], is_complete: bool) -> list[str]:
+    """Compute RFC 6962 section 2.1.2 SUBPROOF(m, D[n], b)."""
+    n = len(leaf_hashes)
+    if m == n:
+        return [] if is_complete else [_rfc6962_mth(leaf_hashes)]
+    k = _largest_power_of_two_less_than(n)
+    if m <= k:
+        return [
+            *_rfc6962_consistency_subproof(m, leaf_hashes[:k], is_complete),
+            _rfc6962_mth(leaf_hashes[k:]),
+        ]
+    return [
+        *_rfc6962_consistency_subproof(m - k, leaf_hashes[k:], False),
+        _rfc6962_mth(leaf_hashes[:k]),
+    ]
 
 
 @dataclass(frozen=True)
@@ -141,7 +172,9 @@ class MerkleEvidenceLedger:
         for line in self._storage_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
-            row = json.loads(line)
+            row = loads_strict(line)
+            if not isinstance(row, dict):
+                raise ValueError("Corrupted ledger JSONL row (expected object)")
             self._entries.append(
                 EvidenceEntry(
                     index=int(row["index"]),
@@ -162,7 +195,9 @@ class MerkleEvidenceLedger:
         for line in self._anchor_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
-            row = json.loads(line)
+            row = loads_strict(line)
+            if not isinstance(row, dict):
+                raise ValueError("Corrupted anchor JSONL row (expected object)")
             self._anchored_roots.append(
                 (int(row["tree_size"]), str(row["merkle_root"]), row.get("hmac_sha256"))
             )
@@ -254,6 +289,107 @@ class MerkleEvidenceLedger:
             if index < 0 or index >= len(self._entries):
                 raise IndexError(f"Entry index out of range: {index}")
             return _rfc6962_audit_path(index, [e.entry_hash for e in self._entries])
+
+    def compact_inclusion_proof(self, index: int) -> list[str]:
+        """Generate compact direction-free RFC 9162 inclusion proof (list of sibling hex hashes)."""
+        with self._lock:
+            if index < 0 or index >= len(self._entries):
+                raise IndexError(f"Entry index out of range: {index}")
+            return _rfc6962_compact_path(index, [e.entry_hash for e in self._entries])
+
+    @staticmethod
+    def verify_compact_inclusion(
+        entry_hash: str,
+        index: int,
+        tree_size: int,
+        proof: Sequence[str],
+        expected_root: str,
+    ) -> bool:
+        """Verify direction-free RFC 9162 section 2.1.3.2 inclusion proof."""
+        if tree_size <= 0 or not (0 <= index < tree_size):
+            return False
+        fn = index
+        sn = tree_size - 1
+        acc = entry_hash
+        for sibling in proof:
+            if sn == 0:
+                return False
+            if (fn & 1) or (fn == sn):
+                acc = _hash_node(sibling, acc)
+                if not (fn & 1):
+                    while (fn & 1) == 0 and fn != 0:
+                        fn >>= 1
+                        sn >>= 1
+            else:
+                acc = _hash_node(acc, sibling)
+            fn >>= 1
+            sn >>= 1
+        return sn == 0 and hmac.compare_digest(acc, expected_root)
+
+    def consistency_proof(self, old_size: int, new_size: int | None = None) -> list[str]:
+        """Generate RFC 6962 section 2.1.2 consistency proof between two ledger checkpoints."""
+        with self._lock:
+            target = len(self._entries) if new_size is None else new_size
+            if old_size <= 0 or target > len(self._entries) or old_size > target:
+                raise ValueError(
+                    f"Invalid consistency proof range: old_size={old_size}, new_size={target}"
+                )
+            if old_size == target:
+                return []
+            leaves = [e.entry_hash for e in self._entries[:target]]
+            return _rfc6962_consistency_subproof(old_size, leaves, True)
+
+    @staticmethod
+    def verify_consistency_proof(
+        old_size: int,
+        new_size: int,
+        old_root: str,
+        new_root: str,
+        proof: Sequence[str],
+    ) -> bool:
+        """Verify RFC 6962/9162 append-only consistency proof in O(log n) hashes."""
+        if old_size <= 0 or old_size > new_size:
+            return False
+        if old_size == new_size:
+            return len(proof) == 0 and hmac.compare_digest(old_root, new_root)
+        proof_list = list(proof)
+        if not proof_list:
+            return False
+
+        node = old_size - 1
+        last_node = new_size - 1
+        while node & 1:
+            node >>= 1
+            last_node >>= 1
+
+        if node != 0:
+            fn_hash = proof_list[0]
+            sn_hash = proof_list[0]
+            rest = proof_list[1:]
+        else:
+            fn_hash = old_root
+            sn_hash = old_root
+            rest = proof_list
+
+        for sibling in rest:
+            if last_node == 0:
+                return False
+            if (node & 1) or (node == last_node):
+                fn_hash = _hash_node(sibling, fn_hash)
+                sn_hash = _hash_node(sibling, sn_hash)
+                while node != 0 and (node & 1) == 0:
+                    node >>= 1
+                    last_node >>= 1
+            else:
+                sn_hash = _hash_node(sn_hash, sibling)
+            node >>= 1
+            last_node >>= 1
+
+        return (
+            last_node == 0
+            and hmac.compare_digest(fn_hash, old_root)
+            and hmac.compare_digest(sn_hash, new_root)
+        )
 
     @staticmethod
     def verify_inclusion_proof(

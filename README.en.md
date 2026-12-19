@@ -23,6 +23,8 @@
   <a href="README.md">Русская версия</a> ·
   <a href="CLAIMS_REGISTRY.md">Claims Registry</a> ·
   <a href="evidence.json"><code>evidence.json</code></a> ·
+  <a href="PROVENANCE.md">Provenance</a> ·
+  <a href="sbom.cdx.json">SBOM</a> ·
   <a href="LIMITS.md">Honest Limits</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -42,11 +44,12 @@
   * Separate accounting for confirmed arithmetic/volume overpayment (`confirmed_overpayment_rub`) vs estimated material-substitution risk (`estimated_material_risk_rub`).
   * Signed `1C` exchange JSON protocol (`Provero.1C.ПротоколВерификацииКС2.v1`, UUID4 nonce, UTC freshness, SHA-256 + HMAC-SHA256).
   * Boardroom-ready Russian CFO Shadow Audit reports in Markdown and XSS-escaped offline HTML (`--report-md`, `--report-html`, sample in [examples/sample_shadow_audit_report.md](examples/sample_shadow_audit_report.md)).
-  * Structural taint guard (`CaMeLGuard` with 50/50 zero-regex-overlap evasion blocks in CI) and exact `RFC 6962` Merkle Evidence Ledger.
+  * Structural taint guard (`CaMeLGuard` with 50/50 zero-regex-overlap evasion blocks in CI), exact `RFC 6962 / 9162` Merkle Evidence Ledger (compact inclusion + $O(\log n)$ consistency proofs), **Strict I-JSON (RFC 7493) + JCS (RFC 8785)** (`strict_json.py`), **AST-isolated Notary verifier** (`notary.py`, `provero verify-protocol`), and **offline customer-side anonymizer** (`anonymizer.py`, `provero anonymize`, zero mapping written to disk).
+  * Machine-readable JSON Schemas (`schemas/`), CycloneDX 1.5 `sbom.cdx.json`, `PROVENANCE.md`, `Makefile`, and SHA-256-pinned `gitleaks` full-history secret scan.
 
 ## Honest Scope Boundary (`v0.1` vs `v0.2` Pilots)
 
-* **Verified in CI today (`v0.1`):** 55 `pytest` tests, `ruff`, `mypy` (12 modules), `bandit -r provero -ll`, CodeQL, OpenSSF Scorecard, and a 1,050-case internal synthetic & adversarial test bench (`reliability_lab/`, including 80 real-format Russian cases and 50/50 zero-regex structural taint blocks).
+* **Verified in CI today (`v0.1`):** 62 `pytest` tests, `ruff`, `mypy` (15 modules + PEP 561 `py.typed`), `bandit -r provero -ll`, `gitleaks`, CodeQL, OpenSSF Scorecard, and a 1,050-case internal synthetic & adversarial test bench (`reliability_lab/`, including 80 real-format Russian cases and 50/50 zero-regex structural taint blocks).
 * **Planned for `v0.2` pilots (H1 2027):** local on-premise OCR/VLM extraction for unstructured PDF contract scans (isolated from payment actions), native `1C` `.cfe` extension, and external WORM anchoring (`S3 Object Lock` / SIEM). See [LIMITS.md](LIMITS.md) and [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md).
 
 ## Quickstart

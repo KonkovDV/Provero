@@ -5,19 +5,22 @@
   "runtime_dependencies": [],
   "runtime_dependency_count": 0,
   "kernel_modules": [
+    "anonymizer.py",
     "camel_guard.py",
     "cli.py",
     "evidence_ledger.py",
     "gge_parser.py",
     "kernel.py",
     "mandat_engine.py",
+    "notary.py",
     "onec_bridge.py",
     "report_generator.py",
+    "strict_json.py",
     "tabular_io.py",
     "unit_normalizer.py",
     "wdl.py"
   ],
-  "pytest_test_functions": 55,
+  "pytest_test_functions": 62,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,
