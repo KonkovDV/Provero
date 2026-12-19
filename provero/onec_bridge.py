@@ -23,8 +23,24 @@ from typing import Any
 from provero.messages_ru import detail_ru
 
 
+def _whole_floats_as_ints(obj: Any) -> Any:
+    """1C reads JSON numbers as decimals and writes 1.0 back as 1, so a whole float is hashed as an int.
+
+    The one float of the protocol, ВремяПроверкиМс, carries at most 3 decimals, so its repr never
+    takes an exponent and the canonical text stays reproducible by integrations/1c/provero_client.bsl.
+    """
+    if isinstance(obj, float) and obj.is_integer():
+        return int(obj)
+    if isinstance(obj, dict):
+        return {key: _whole_floats_as_ints(value) for key, value in obj.items()}
+    if isinstance(obj, list):
+        return [_whole_floats_as_ints(value) for value in obj]
+    return obj
+
+
 def _canonical_bytes(obj: Any) -> bytes:
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    canonical = _whole_floats_as_ints(obj)
+    return json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
 def _map_1c_status(verdict: str) -> str:
