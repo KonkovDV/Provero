@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_bytes(pdf)
     print(
-        f"Wrote {args.out.relative_to(ROOT)}: {SLIDES} slides, 16:9, fonts embedded, {len(pdf) // 1024} KB."
+        f"Wrote {args.out.relative_to(ROOT) if args.out.is_relative_to(ROOT) else args.out}: {SLIDES} slides, 16:9, fonts embedded, {len(pdf) // 1024} KB."
     )
     return 0
 

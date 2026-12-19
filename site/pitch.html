@@ -17,10 +17,10 @@ scripts: pitch.js
     <div class="bar-group">
       <select id="deck-target" class="bar-btn" aria-label="Адаптация 11-го слайда под аудиторию">
         <option value="mik" selected>Слайд 11: Академия инноваторов, 11-й поток</option>
-        <option value="universal">Слайд 11: Универсальный (Корпоративные пилоты)</option>
-        <option value="1c_skolkovo">Слайд 11: «1С: ИИ Вызов» / Сколково</option>
-        <option value="buildup">Слайд 11: Build UP / ДОМ.РФ / Девелоперы</option>
-        <option value="corp">Слайд 11: МТС / ФРИИ «Спринт» / Sber500</option>
+        <option value="universal">Слайд 11: корпоративные пилоты</option>
+        <option value="1c_skolkovo">Слайд 11: «1С: ИИ Вызов» и Сколково</option>
+        <option value="buildup">Слайд 11: Build UP, ДОМ.РФ и девелоперы</option>
+        <option value="corp">Слайд 11: МТС StartUp Hub, ФРИИ, Sber500</option>
       </select>
       <a href="demo.html" class="bar-btn">Демо</a>
       <button id="btn-pdf" class="bar-btn emerald">Сохранить в PDF (16:9)</button>
@@ -32,43 +32,43 @@ scripts: pitch.js
     <!-- 1. Титульный слайд (по памятке Академии) -->
     <section class="slide slide-dark active" data-slide="1">
       <div class="slide-top">
-        <span class="kicker">Автономный B2B On-Premise стартап · ConTech · 2027</span>
+        <span class="kicker">Академия инноваторов · 11-й поток · 2027</span>
         <span class="slide-num-pill">01 / 11</span>
       </div>
       <div class="slide-body">
         <div class="row-hero">
           <div>
-            <span class="tag u-3f4fa7f">Проверо.Строй · Рабочий MVP v0.1 · 100% On-Premise</span>
+            <span class="tag u-3f4fa7f">Работающий MVP · версия 0.1 · у заказчика, без интернета</span>
             <h1 class="title-hero">Проверо.Строй <span class="u-d276b37">(Provero)</span></h1>
             <p class="u-59822fa">
-              Сметный файрвол перед оплатой КС-2 в 1С
+              Проверка актов КС-2 до оплаты в 1С
             </p>
             <p class="u-1d30e0e">
-              За 48 часов в закрытом контуре без интеграции с 1С выявляем двойное актирование, завышение цен, подмену материалов и ошибки НДС 22% на миллионах рублей.
+              Программа сверяет акт подрядчика со сметой и с уже оплаченными объёмами и показывает в рублях, где завышен объём, подменён материал, ошибка в цене или в НДС. Нейросеть в расчёте не участвует.
             </p>
           </div>
 
           <div class="u-ca39a2d">
-            <div class="u-9382cdb">Как работает за 3 шага</div>
+            <div class="u-9382cdb">Как это работает</div>
             <div class="u-63bcaca">
               <div class="u-a242e20">
-                <strong class="u-729d2fa">1. Архив объекта (без доступа к 1С)</strong><br>
-                <span class="u-9729620">Смета .gge / «Гранд-Смета» + КС-2 (Excel / CSV / XML) + КС-6а</span>
+                <strong class="u-729d2fa">1. Архив объекта</strong><br>
+                <span class="u-9729620">Смета в XML Минстроя или «Гранд-Смете», акты КС-2 в Excel, CSV или XML, ведомость КС-6а</span>
               </div>
               <div class="u-8401560">
-                <strong class="u-4fe22d1">2. Детерминированный движок (0 облаков)</strong><br>
-                <span class="u-1459dfa">Точная арифметика Decimal · 0 галлюцинаций · НДС 20%/22%</span>
+                <strong class="u-4fe22d1">2. Проверка на компьютере заказчика</strong><br>
+                <span class="u-1459dfa">Точная арифметика: одни и те же файлы всегда дают один и тот же ответ</span>
               </div>
               <div class="u-a242e20">
-                <strong class="u-729d2fa">3. Отчёт CFO + протокол в 1С за 48 часов</strong><br>
-                <span class="u-9729620">Разделение переплаты и риска · HMAC-SHA256 · ЗапретОплаты</span>
+                <strong class="u-729d2fa">3. Решение об оплате</strong><br>
+                <span class="u-9729620">Отчёт финансовому директору и подписанный протокол для 1С: платить или остановить</span>
               </div>
             </div>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Основатель: Дмитрий Коньков (github.com/KonkovDV/Provero)</span>
+        <span>Дмитрий Коньков, основатель</span>
         <span>konkovdv.github.io/Provero</span>
       </div>
     </section>
@@ -76,112 +76,112 @@ scripts: pitch.js
     <!-- 2. Проблема (по памятке Академии) -->
     <section class="slide" data-slide="2">
       <div class="slide-top">
-        <span class="kicker">Проблема и макротриггер 2026–2027</span>
+        <span class="kicker">Проблема</span>
         <span class="slide-num-pill">02 / 11</span>
       </div>
-      <h2 class="slide-title">Акт КС-2 сверяют со сметой вручную: завышение уходит в оплату, а эскроу 65% и НДС 22% поднимают цену ошибки</h2>
+      <h2 class="slide-title">Акт КС-2 сверяют со сметой вручную, и пропущенное завышение уходит в оплату</h2>
       <div class="slide-body">
         <div class="row-2">
           <div class="box box-red">
             <div class="hero-num red">Вручную</div>
-            <h3>Приёмка КС-2 — сверка в Excel</h3>
-            <p>Акт сверяют со сметой и КС-6а: разные единицы, объёмы прошлых месяцев, сторно. Двойное актирование, завышение цен и подмена материалов доходят до оплаты; сколько — измеряем в пилотах.</p>
+            <h3>Приёмка КС-2 — это сверка в Excel</h3>
+            <p>Инженер сверяет акт со сметой и с прошлыми актами: разные единицы, объёмы прошлых месяцев, сторно. Пропущенное завышение оплачивают, а вернуть деньги можно только претензией или через суд. Сколько пропускают, измерим на пилотах.</p>
           </div>
           <div class="box box-navy">
-            <div class="hero-num light">11.6 трлн ₽</div>
-            <h3>Портфель 214-ФЗ · эскроу упал до 65%</h3>
-            <p>Рынок строительства РФ — <strong>18.82 трлн ₽</strong> (Росстат, 2025). Покрытие долга эскроу снизилось на 4.4 п.п. (ЦБ РФ), бюджет реновации Москвы — <strong>1.43 трлн ₽</strong>.</p>
+            <div class="hero-num light">11,6 трлн ₽</div>
+            <h3>Проектное финансирование по 214-ФЗ</h3>
+            <p>Таков портфель на конец 2026 года, а эскроу покрывает уже только 65 % долга. Строительство в России — <strong>18,82 трлн ₽</strong> в год, бюджет реновации Москвы на 2026–2028 годы — <strong>1,43 трлн ₽</strong>.</p>
           </div>
           <div class="box box-amber">
-            <h3>Налоговый шок 2026 года: НДС 20% → 22% (425-ФЗ)</h3>
-            <p>С 1 января 2026 года базовая ставка НДС повышена до <strong>22%</strong> — ошибки подрядчиков в переходных КС-2 по договорам 2025→2026 стали массовой болью бухгалтерии и ПТО.</p>
+            <h3>С 2026 года НДС — 22 %</h3>
+            <p>Базовая ставка выросла с 20 до <strong>22 %</strong> (425-ФЗ). В актах по договорам, начатым в 2025 году, теперь встречаются обе ставки, и ошибиться стало проще.</p>
           </div>
           <div class="box">
-            <h3>Почему не спасают OCR и облачные ИИ-боты</h3>
-            <p>OCR переносит поля одного документа без сверки сметы, а облачные ИИ запрещены ИБ и галлюцинируют (<strong>Gartner, июнь 2025: &gt;40% агентных проектов закроют к концу 2027</strong>).</p>
+            <h3>Почему не помогают распознавание и облачный ИИ</h3>
+            <p>Распознавание переносит поля одного документа, но не сверяет акт со сметой и прошлыми актами. Облачный сервис служба безопасности к сметам не допустит, а языковая модель может ошибиться в сумме.</p>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Проверо.Строй · Проблема рынка</span>
-        <span>Источники: Росстат (2025), ЦБ РФ (01.12.2026), 425-ФЗ (НДС 22%), Бюджет Москвы, Gartner (2025)</span>
+        <span>Проверо.Строй</span>
+        <span>Источники: Росстат (2025), Банк России (01.12.2026), 425-ФЗ, бюджет Москвы на 2026–2028 годы</span>
       </div>
     </section>
 
     <!-- 3. Решение (по памятке Академии) -->
     <section class="slide" data-slide="3">
       <div class="slide-top">
-        <span class="kicker">Решение · 100% On-Premise Docker · 0 байт в облако</span>
+        <span class="kicker">Решение</span>
         <span class="slide-num-pill">03 / 11</span>
       </div>
-      <h2 class="slide-title">Точная математика вместо догадок ИИ: честная граница работающего MVP v0.1 и этапа пилотов v0.2</h2>
+      <h2 class="slide-title">Каждую строку акта проверяет код с точной арифметикой, без нейросети и без доступа к 1С</h2>
       <div class="slide-body">
         <div class="row-2">
           <div class="box box-green">
-            <span class="tag">РАБОТАЕТ СЕГОДНЯ · MVP v0.1 (ПРОВЕРЯЕТСЯ В CI)</span>
-            <h3 class="u-d2c171b">Детерминированный сметный движок (0 LLM)</h3>
+            <span class="tag">РАБОТАЕТ СЕЙЧАС · ВЕРСИЯ 0.1</span>
+            <h3 class="u-d2c171b">Сверка акта со сметой</h3>
             <ul class="clean">
-              <li>Читает XML-сметы Минстроя (<span class="mono">.gge</span> РИМ/БИМ, обязательный XML ВОР для госэкспертизы с 11.01.2025 по 783/пр), «Гранд-Смету», Excel <span class="mono">.xlsx</span> и <span class="mono">CSV</span> из 1С.</li>
-              <li>На точной арифметике <span class="mono">Decimal</span> проверяет единицы (<span class="mono">100 м3 ↔ м³</span>, <span class="mono">кг ↔ тн</span>), разделы, индексы, сторно и <strong>НДС 20%/22% (425-ФЗ)</strong>.</li>
-              <li>Формирует отчёт CFO (Markdown/HTML) и подписанный JSON-протокол для 1С (<span class="mono">HMAC-SHA256</span>).</li>
+              <li>Читает сметы в XML Минстроя (приказ № 783/пр), выгрузки «Гранд-Сметы», Excel и CSV из 1С.</li>
+              <li>Пересчитывает единицы (100 м³ и м³, т и кг), учитывает уже оплаченные объёмы, сторно и <strong>НДС 20 и 22 %</strong>.</li>
+              <li>Выдаёт отчёт для финансового директора и протокол для 1С с подписью.</li>
             </ul>
           </div>
           <div class="box box-navy">
-            <span class="tag u-ad91cdb">ЭТАП v0.2 · НА ПИЛОТАХ H1 2027</span>
-            <h3 class="u-d2c171b">Локальный OCR для сканов и расширение 1С</h3>
+            <span class="tag u-ad91cdb">СЛЕДУЮЩИЙ ЭТАП · ВЕРСИЯ 0.2 · ПЕРВАЯ ПОЛОВИНА 2027</span>
+            <h3 class="u-d2c171b">Сканы и расширение для 1С</h3>
             <ul class="clean">
-              <li>Локальный on-premise OCR/VLM-контур для неструктурированных PDF-сканов договоров и допсоглашений (с физической изоляцией ИИ от платежей и смены реквизитов).</li>
-              <li>Штатное расширение <span class="mono">1С (.cfe)</span> для прямой загрузки протокола в <span class="mono">1С:ERP/УСО</span> и промышленный WORM (<span class="mono">S3 Object Lock</span>).</li>
+              <li>Распознавание сканов договоров на сервере заказчика. Модель будет только читать текст и не сможет менять суммы и реквизиты.</li>
+              <li>Расширение 1С, которое само загружает протокол, и хранилище журнала, где запись нельзя изменить или удалить.</li>
             </ul>
           </div>
         </div>
         <div class="box u-0b4bc54">
-          <strong class="u-aebf48e">Внутренний синтетический тест-стенд ({{tests}} {{tests_word}} + {{lab_cases}} кейсов в CI): 0 пропусков · 0 сторонних пакетов</strong>
-          <span class="u-da20163">Цель 12 недель: калибровка на 2–3 живых архивах</span>
+          <strong class="u-aebf48e">{{tests}} {{tests_word}} и {{lab_cases}} синтетических кейсов прогоняются при каждом изменении кода</strong>
+          <span class="u-da20163">Задача на 12 недель: проверить программу на 2–3 реальных архивах</span>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Проверо.Строй · Архитектура v0.1 и план v0.2</span>
-        <span>Работает поверх 1С, «Гранд-Сметы» и любых строительных СОД</span>
+        <span>Проверо.Строй · что есть и что будет</span>
+        <span>Работает рядом с 1С, «Гранд-Сметой» и системами управления стройкой</span>
       </div>
     </section>
 
     <!-- 4. Технология (по памятке Академии) -->
     <section class="slide" data-slide="4">
       <div class="slide-top">
-        <span class="kicker">Продукт в действии · Фактический вывод ядра (examples/sample_shadow_audit_report.md)</span>
+        <span class="kicker">Как это выглядит</span>
         <span class="slide-num-pill">04 / 11</span>
       </div>
-      <h2 class="slide-title">За доли секунды ядро отделяет {{demo_confirmed_rub}} доказанной переплаты от {{demo_risk_rub}} оценочного риска подмены</h2>
+      <h2 class="slide-title">В демо-акте программа отделяет {{demo_confirmed_rub}} доказанной переплаты от {{demo_risk_rub}} риска, который проверяют на объекте</h2>
       <div class="slide-body">
         <div class="row-hero">
           <div class="u-ba4e4cf">
             <div class="box box-red u-01b9273">
               <div class="u-bb8b38b">
-                <strong class="u-3b747b7">{{demo_confirmed_rub}} — подтверждённая переплата</strong>
-                <span class="tag tag-red">СТОП ОПЛАТЫ В 1С</span>
+                <strong class="u-3b747b7">{{demo_confirmed_rub}} — доказанная переплата</strong>
+                <span class="tag tag-red">ОПЛАТУ ОСТАНОВИТЬ</span>
               </div>
-              <p class="u-fe7b497">Акт КС-2 № 7: двойное актирование <strong>420 м³ бетона В25</strong> сверх лимита сметы (накоплено 1 560 м³ при лимите 1 140 м³) — бухгалтерия стопорит сразу.</p>
+              <p class="u-fe7b497">Акт № 7: с учётом прошлых актов оплачено 1 560 м³ бетона В25 при лимите сметы 1 140 м³. Лишние <strong>420 м³</strong> видны по документам.</p>
             </div>
 
             <div class="box box-amber u-01b9273">
               <div class="u-bb8b38b">
-                <strong class="u-70d1980">{{demo_risk_rub}} — оценочный риск подмены материала</strong>
-                <span class="tag u-c7c8590">ПРОВЕРКА ТЕХНАДЗОРА</span>
+                <strong class="u-70d1980">{{demo_risk_rub}} — риск подмены материала</strong>
+                <span class="tag u-c7c8590">ПРОВЕРИТЬ НА ОБЪЕКТЕ</span>
               </div>
-              <p class="u-fe7b497">Замена арматуры <strong>А500С → А400</strong> (строка <span class="mono">GESN-06-01-019</span>) вынесена отдельно от арифметической переплаты для проверки согласования.</p>
+              <p class="u-fe7b497">В смете арматура <strong>А500С</strong>, в акте — <strong>А400</strong>. Это не арифметика, поэтому сумма стоит отдельно: подмену подтверждает технадзор.</p>
             </div>
 
             <div class="box box-navy u-01b9273">
-              <strong class="u-4fe22d1">Подписанный JSON-протокол для 1С + отчёт CFO</strong>
-              <p class="u-fe7b497">Выдаётся <span class="mono">Provero.1C.ПротоколВерификацииКС2.v1</span> (<span class="mono">ЗапретОплаты = true</span>, <span class="mono">HMAC-SHA256</span>, хэш <span class="mono">RFC 6962</span>) и готовый отчёт Markdown/HTML.</p>
+              <strong class="u-4fe22d1">Протокол для 1С и отчёт</strong>
+              <p class="u-fe7b497">1С получает решение «оплату остановить» с подписью: если протокол изменить по дороге, подпись не сойдётся. Финансовый директор получает отчёт на одной странице.</p>
             </div>
           </div>
 
           <div class="box u-4c0bd16">
-            <span class="tag tag-navy">ОФЛАЙН-СТЕНД · БЕЗ РЕГИСТРАЦИИ</span>
-            <div class="hero-num red u-deb24fc">1.85 млн ₽</div>
-            <p class="u-24301c5">Защищено до оплаты ({{demo_confirmed_rub}} + {{demo_risk_rub}}). Проверьте свой обезличенный XML/CSV прямо в браузере (0 байт в сеть):</p>
+            <span class="tag tag-navy">ДЕМО БЕЗ РЕГИСТРАЦИИ</span>
+            <div class="hero-num red u-deb24fc">1,85 млн ₽</div>
+            <p class="u-24301c5">остановлено до оплаты в демо-акте. Свои обезличенные файлы можно проверить прямо в браузере, они никуда не отправляются:</p>
             <div class="u-eb787cd">
               konkovdv.github.io/Provero/demo.html
             </div>
@@ -189,296 +189,296 @@ scripts: pitch.js
         </div>
       </div>
       <div class="slide-foot">
-        <span>Проверо.Строй · Раздельный учёт подтверждённой переплаты и риска (F-10)</span>
-        <span>Образец отчёта: examples/sample_shadow_audit_report.md</span>
+        <span>Проверо.Строй · демо-акт с модельными данными</span>
+        <span>Отчёт и протокол собраны кодом этой версии</span>
       </div>
     </section>
 
     <!-- 5. Объём рынка (по памятке Академии) -->
     <section class="slide" data-slide="5">
       <div class="slide-top">
-        <span class="kicker">Рынок РФ, Москва и мировое подтверждение ниши</span>
+        <span class="kicker">Рынок</span>
         <span class="slide-num-pill">05 / 11</span>
       </div>
-      <h2 class="slide-title">Целевой рынок РФ — 10–20 млрд ₽/год на базе стройки 18.82 трлн ₽ с прямым фокусом на Москву</h2>
+      <h2 class="slide-title">Наш рынок в России — 10–20 млрд ₽ в год, начинаем с Москвы</h2>
       <div class="slide-body">
         <div class="row-3">
           <div class="box box-green">
             <div class="hero-num green">10–20</div>
-            <h3>млрд ₽ / год · SAM РФ</h3>
-            <p>Расчёт снизу вверх по чеку флагмана: ~<strong>2 500</strong> средних и крупных застройщиков, техзаказчиков, строймониторинга и банков 214-ФЗ × <strong>4.0–7.8 млн ₽/год</strong>.</p>
+            <h3>млрд ₽ в год в России</h3>
+            <p>По нашей оценке, около <strong>2 500</strong> средних и крупных застройщиков, технических заказчиков, строительного контроля и банков 214-ФЗ, умноженные на подписку <strong>4–7,8 млн ₽</strong> в год.</p>
           </div>
           <div class="box">
-            <div class="hero-num">1.43 трлн ₽</div>
-            <h3>Эффект для Москвы</h3>
-            <p>Цифровой контроль КС-2 на объектах реновации (2026–2028) и портфеля 214-ФЗ (11.6 трлн ₽) — без ломки систем подрядчиков и с прямым импортозамещением.</p>
+            <div class="hero-num">1,43 трлн ₽</div>
+            <h3>Москва</h3>
+            <p>Бюджет реновации на 2026–2028 годы и проекты по 214-ФЗ: по ним каждый месяц подписывают акты КС-2. Проверка работает рядом с системами подрядчиков и ничего в них не меняет.</p>
           </div>
           <div class="box box-navy">
             <div class="hero-num light">2025–2026</div>
-            <h3>Мировая валидация ConTech</h3>
-            <p><strong>Trimble купила Document Crunch</strong> (апрель 2026), <strong>Trunk Tools привлекла $40M Series B</strong> (июль 2025). В РФ они недоступны и не знают КС-2, <span class="mono">.gge</span>, 1С и 425-ФЗ.</p>
+            <h3>Спрос в мире</h3>
+            <p><strong>Trimble купила Document Crunch</strong> (апрель 2026), <strong>Trunk Tools привлекла 40 млн $</strong> (июль 2025). В России их сервисов нет, и они не знают ни КС-2, ни смет Минстроя, ни 1С.</p>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Проверо.Строй · Bottom-Up оценка рынка</span>
-        <span>Источники: Росстат (2025: 18.82 трлн ₽), Бюджет Москвы, Trimble (02.04.2026), Trunk Tools (2025)</span>
+        <span>Проверо.Строй · оценка снизу вверх</span>
+        <span>Источники: Росстат (2025), бюджет Москвы, Trimble (02.04.2026), Trunk Tools (2025)</span>
       </div>
     </section>
 
     <!-- 6. Конкуренты (по памятке Академии) -->
     <section class="slide" data-slide="6">
       <div class="slide-top">
-        <span class="kicker">Реальная конкурентная карта РФ</span>
+        <span class="kicker">Конкуренты</span>
         <span class="slide-num-pill">06 / 11</span>
       </div>
-      <h2 class="slide-title">«Проверо.Строй» не заменяет 1С и СОД — он ставит независимый предплатёжный файрвол поверх любой системы</h2>
+      <h2 class="slide-title">Проверо не заменяет 1С и сметные программы, а проверяет акт до оплаты рядом с ними</h2>
       <div class="slide-body">
         <table class="deck-table">
           <thead>
             <tr>
               <th>Класс решений</th>
-              <th>Представители в РФ</th>
+              <th>Кто в России</th>
               <th>Срок запуска</th>
-              <th>Независимый контроль CFO/КРУ до оплаты</th>
+              <th>Проверка акта до оплаты на стороне заказчика</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Сметное ПО и учёт</strong></td>
+              <td><strong>Сметные программы и учёт</strong></td>
               <td>Гранд-Смета, Smeta.ru, 1С:Смета, 1С:УСО</td>
-              <td>Установлено</td>
-              <td class="no">Нет (инструмент выпуска актов и бухучёта)</td>
+              <td>уже стоят</td>
+              <td class="no">Нет: в них составляют смету и проводят оплату</td>
             </tr>
             <tr>
-              <td><strong>Строительные СОД / ERP</strong></td>
+              <td><strong>Системы управления стройкой</strong></td>
               <td>Pragmacore, ЦУС, Экзон, Sarex, Tangl, Larix</td>
               <td>6–12 мес.</td>
-              <td class="no">Только внутри СОД при переводе всех подрядчиков</td>
+              <td class="no">Только если все подрядчики работают в этой системе</td>
             </tr>
             <tr>
-              <td><strong>OCR первички</strong></td>
+              <td><strong>Распознавание первички</strong></td>
               <td>1С:РПД, Entera</td>
               <td>1–4 нед.</td>
-              <td class="no">Нет (1 документ без сверки сметы и КС-6а)</td>
+              <td class="no">Нет: читают один документ и не сверяют его со сметой и КС-6а</td>
             </tr>
             <tr class="win-row">
               <td>Проверо.Строй</td>
-              <td>Предплатёжный сметный файрвол</td>
-              <td class="yes">48 часов (офлайн)</td>
-              <td class="yes">Да (поверх 1С, Гранд-Сметы и СОД; RFC 6962 SHA-256, WORM в v0.2)</td>
+              <td>Проверка акта до оплаты</td>
+              <td class="yes">48 часов, без интеграции</td>
+              <td class="yes">Да: рядом с 1С и сметными программами, каждый вывод записан в журнал</td>
             </tr>
           </tbody>
         </table>
       </div>
       <div class="slide-foot">
-        <span>Проверо.Строй · Конкурентная отстройка в РФ</span>
-        <span>Независимый ревизор на стороне CFO, КРУ и банка 214-ФЗ</span>
+        <span>Проверо.Строй · конкуренты в России</span>
+        <span>Работаем на стороне финансового директора, внутреннего контроля и банка</span>
       </div>
     </section>
 
     <!-- 7. Бизнес-модель (по памятке Академии) -->
     <section class="slide" data-slide="7">
       <div class="slide-top">
-        <span class="kicker">Бизнес-модель и экономика «Проверо.Строй»</span>
+        <span class="kicker">Бизнес-модель</span>
         <span class="slide-num-pill">07 / 11</span>
       </div>
-      <h2 class="slide-title">Простая B2B-подписка под реальный объём актов с окупаемостью на первой выявленной переплате</h2>
+      <h2 class="slide-title">Годовая подписка по числу актов. При оплатах 2 млрд ₽ в год она окупается, если найдёт переплату от 0,21 %</h2>
       <div class="slide-body">
         <div class="row-2">
           <div class="box">
-            <span class="tag tag-navy">ТАРИФ 1 · СРЕДНИЙ ЗАСТРОЙЩИК / ТЕХЗАКАЗЧИК</span>
+            <span class="tag tag-navy">ТАРИФ 1 · СРЕДНИЙ ЗАСТРОЙЩИК ИЛИ ТЕХЗАКАЗЧИК</span>
             <div class="u-db1ae81">
-              <div class="hero-num">3.0–4.2 млн ₽</div>
-              <span class="tag">50–100 актов/мес</span>
+              <div class="hero-num">3,0–4,2 млн ₽</div>
+              <span class="tag">50–100 актов в месяц</span>
             </div>
-            <p class="u-9552c3a">Подписка 250–350 тыс. ₽ / мес (On-Premise лицензия)</p>
+            <p class="u-9552c3a">в год, или 250–350 тыс. ₽ в месяц; программа стоит у заказчика</p>
             <ul class="clean">
-              <li>Закрывает ежемесячный поток актов КС-2 по 2–5 объектам строительства.</li>
-              <li>Окупается первой же предотвращённой ошибкой объёма, расценки или НДС 22%.</li>
+              <li>Хватает на поток актов по 2–5 объектам.</li>
+              <li>Калькулятор на сайте считает окупаемость для любого объёма оплат.</li>
             </ul>
           </div>
 
           <div class="box box-navy">
-            <span class="tag u-ad91cdb">ТАРИФ 2 · КРУПНЫЙ ДЕВЕЛОПЕР / БАНК 214-ФЗ</span>
+            <span class="tag u-ad91cdb">ТАРИФ 2 · КРУПНЫЙ ДЕВЕЛОПЕР ИЛИ БАНК 214-ФЗ</span>
             <div class="u-db1ae81">
-              <div class="hero-num light">7.8 млн ₽</div>
-              <span class="tag u-ad91cdb">200–300 актов/мес</span>
+              <div class="hero-num light">7,8 млн ₽</div>
+              <span class="tag u-ad91cdb">200–300 актов в месяц</span>
             </div>
-            <p class="u-f6179b4">Подписка 650 тыс. ₽ / мес (350 тыс. база + 1 000 ₽/пакет)</p>
+            <p class="u-f6179b4">в год: 350 тыс. ₽ в месяц плюс 1 000 ₽ за пакет документов</p>
             <ul class="clean">
-              <li>Сокращение ручной сверки (~6 000 → ~3 470 ₽/пакет) + блокировка переплат: окупаемость 1–2 мес.</li>
-              <li>Валовая маржа ПО <strong>75–80%</strong>, доля сервисных работ жёстко <strong>&lt;20%</strong>.</li>
+              <li>Цены — гипотезы: проверяем их в интервью и на первых аудитах.</li>
+              <li>Продукт ставится коробкой, заказная разработка — не больше <strong>20 %</strong> выручки.</li>
             </ul>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Проверо.Строй · Единая продуктовая экономика 2027 года</span>
-        <span>Вход через 48-часовой Shadow Audit (200 тыс. ₽ референс / 400–500 тыс. ₽ стандарт)</span>
+        <span>Проверо.Строй · цены до первых аудитов</span>
+        <span>Вход — аудит архива за 48 часов: 200 тыс. ₽ для первых двух заказчиков, дальше 400–500 тыс. ₽</span>
       </div>
     </section>
 
     <!-- 8. Бизнес-модель (по памятке Академии) -->
     <section class="slide" data-slide="8">
       <div class="slide-top">
-        <span class="kicker">Механика продаж (GTM) · Нулевой барьер входа</span>
+        <span class="kicker">Как продаём</span>
         <span class="slide-num-pill">08 / 11</span>
       </div>
-      <h2 class="slide-title">Входим за 48 часов без интеграции в 1С к контролирующей стороне (CFO, СЭБ/КРУ и банки 214-ФЗ)</h2>
+      <h2 class="slide-title">Первая продажа — аудит архива за 48 часов: заказчику ничего не нужно подключать к 1С</h2>
       <div class="slide-body">
         <div class="box box-green u-c79b155">
           <div>
-            <span class="tag">48-ЧАСОВОЙ SHADOW AUDIT · БЕЗ ДОСТУПА К БОЕВОЙ 1С</span>
-            <h3 class="u-8a77e5a">Проверка архива одного завершённого объекта в read-only контейнере</h3>
-            <p>Контролирующая сторона (CFO, КРУ/СЭБ застройщика, техзаказчик или банк 214-ФЗ) передаёт обезличенную выгрузку сметы и КС-2 и через 48 часов получает отчёт о переплатах и рисках в рублях.</p>
+            <span class="tag">АУДИТ АРХИВА ЗА 48 ЧАСОВ · БЕЗ ДОСТУПА К 1С</span>
+            <h3 class="u-8a77e5a">Проверяем архив одного завершённого объекта у заказчика</h3>
+            <p>Заказчик сам обезличивает смету и акты на своём компьютере и через 48 часов получает отчёт: каждое расхождение с суммой и пояснением, отдельно доказанная переплата и риск.</p>
           </div>
           <div class="u-6745a10">
             <div class="u-dd37975">200 тыс. ₽</div>
-            <div class="u-c31812c">первые 2 референс-аудита (без тендера)</div>
-            <div class="u-441fbb2">400–500 тыс. ₽ стандарт</div>
-            <div class="u-2f112b8">100% зачёт в годовой контракт</div>
+            <div class="u-c31812c">первые два аудита</div>
+            <div class="u-441fbb2">дальше 400–500 тыс. ₽</div>
+            <div class="u-2f112b8">сумма засчитывается в годовой контракт</div>
           </div>
         </div>
 
         <div class="row-3">
           <div class="box">
-            <span class="tag tag-navy">КТО ПОКУПАЕТ</span>
-            <h3 class="u-8a77e5a">CFO, КРУ и СЭБ застройщика</h3>
-            <p>Независимый контроль без конфликта интересов с линейным ПТО и подрядчиками.</p>
+            <span class="tag tag-navy">КТО ПЛАТИТ</span>
+            <h3 class="u-8a77e5a">Финансовый директор и внутренний контроль</h3>
+            <p>Им нужна проверка, которая не зависит от инженеров, принимавших работы, и от подрядчика.</p>
           </div>
           <div class="box">
             <span class="tag tag-navy">БАНКИ 214-ФЗ</span>
-            <h3 class="u-8a77e5a">Контроль траншей эскроу</h3>
-            <p>Сверка КС-2 против сметы до выдачи очередного транша при покрытии эскроу 65%.</p>
+            <h3 class="u-8a77e5a">Контроль траншей</h3>
+            <p>Банк проверяет акты перед очередной выдачей, когда эскроу покрывает только 65 % долга.</p>
           </div>
           <div class="box">
-            <span class="tag">СТРОЙМОНИТОРИНГ</span>
-            <h3 class="u-8a77e5a">Ускорение экспертизы</h3>
-            <p>Автоматизация рутинной арифметики, единиц и НДС 22% на потоке объектов.</p>
+            <span class="tag">СТРОИТЕЛЬНЫЙ КОНТРОЛЬ</span>
+            <h3 class="u-8a77e5a">Меньше ручной арифметики</h3>
+            <p>Единицы, НДС и накопленные объёмы проверяет программа, инженер смотрит только на расхождения.</p>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Проверо.Строй · Неинвазивный вход за 48 часов</span>
-        <span>Единый фокус 2027 года — строительный контроль КС-2</span>
+        <span>Проверо.Строй · вход без интеграции</span>
+        <span>В 2027 году занимаемся только проверкой КС-2</span>
       </div>
     </section>
 
     <!-- 9. Динамика развития (по памятке Академии) -->
     <section class="slide" data-slide="9">
       <div class="slide-top">
-        <span class="kicker">Реалистичная дорожная карта на 18 месяцев (2027–2028)</span>
+        <span class="kicker">План на 18 месяцев</span>
         <span class="slide-num-pill">09 / 11</span>
       </div>
-      <h2 class="slide-title">От рабочего MVP к 2–4 платным аудитам за 12 недель и 70–110 млн ₽ ARR в 2028 году</h2>
+      <h2 class="slide-title">План: первые платные аудиты весной 2027 года и 15–20 клиентов в 2028 году</h2>
       <div class="slide-body">
         <div class="row-hero">
           <div class="u-63bcaca">
             <div class="box box-green u-186530a">
-              <strong>Фев–Май 2027 (Академия инноваторов, 11-й поток):</strong> ООО + Роспатент, <strong>2–4 платных Shadow Audit (0.8–1.2 млн ₽)</strong>, <strong>1–2 пилота на площадках МИК</strong>, подключение B2B-партнёра.
+              <strong>Февраль–май 2027, Академия:</strong> регистрация ООО и программы в Роспатенте, <strong>2–4 платных аудита (0,8–1,2 млн ₽)</strong>, <strong>1–2 пилота на площадках Москвы</strong>, партнёр по продажам.
             </div>
             <div class="box u-186530a">
-              <strong>H2 2027 (v0.2 · 15–25 млн ₽ ARR):</strong> 3–5 годовых контрактов «Проверо.Строй», локальный OCR для сканов PDF, штатное расширение 1С (<span class="mono">.cfe</span>), WORM (<span class="mono">S3 Object Lock</span>).
+              <strong>Вторая половина 2027, версия 0.2:</strong> 3–5 годовых контрактов (15–25 млн ₽ в год), распознавание сканов, расширение 1С, защищённое хранилище журнала.
             </div>
             <div class="box u-186530a">
-              <strong>2028 (70–110 млн ₽ ARR):</strong> 15–20 клиентов в стройке и банках 214-ФЗ + опция Фазы 2 (банковский модуль «Проверо.Мандат» поверх операторов МЧД).
+              <strong>2028:</strong> 15–20 клиентов среди застройщиков, технических заказчиков и банков 214-ФЗ, 70–110 млн ₽ выручки в год.
             </div>
           </div>
 
           <div class="box box-navy u-f2a28f8">
-            <div class="u-e65ba0c">Реалистичная траектория РФ (млн ₽)</div>
-            <svg viewBox="0 0 360 240" width="100%" aria-label="Траектория выручки 2027-2028">
+            <div class="u-e65ba0c">План выручки, млн ₽</div>
+            <svg viewBox="0 0 360 240" width="100%" aria-label="План выручки на 2027 и 2028 годы">
               <line x1="20" y1="200" x2="340" y2="200" stroke="#334155" stroke-width="1.5"/>
               <rect x="45" y="188" width="68" height="12" rx="4" fill="#34d399"/>
               <text x="79" y="178" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle">0.8–1.2</text>
-              <text x="79" y="222" fill="#94a3b8" font-size="12.5" text-anchor="middle">АИ 11 (май 27)</text>
+              <text x="79" y="222" fill="#94a3b8" font-size="12.5" text-anchor="middle">май 2027</text>
               <rect x="146" y="148" width="68" height="52" rx="4" fill="#10b981"/>
               <text x="180" y="138" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle">15–25</text>
-              <text x="180" y="222" fill="#94a3b8" font-size="12.5" text-anchor="middle">H2 2027 ARR</text>
+              <text x="180" y="222" fill="#94a3b8" font-size="12.5" text-anchor="middle">2027, в год</text>
               <rect x="247" y="42" width="68" height="158" rx="4" fill="#059669"/>
               <text x="281" y="32" fill="#34d399" font-size="14" font-weight="800" text-anchor="middle">70–110</text>
-              <text x="281" y="222" fill="#ffffff" font-size="12.5" font-weight="700" text-anchor="middle">2028 ARR</text>
+              <text x="281" y="222" fill="#ffffff" font-size="12.5" font-weight="700" text-anchor="middle">2028, в год</text>
             </svg>
-            <div class="u-4b93c7d">Рост на выручке от аудитов + пилоты МИК</div>
+            <div class="u-4b93c7d">Сначала аудиты и пилоты, потом подписки</div>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Проверо.Строй · 18-месячный план без раздутых обещаний</span>
-        <span>Pre-Seed обсуждается после первых годовых контрактов</span>
+        <span>Проверо.Строй · это план, а не прогноз</span>
+        <span>Инвестиции обсуждаем после первых годовых контрактов</span>
       </div>
     </section>
 
     <!-- 10. Команда (по памятке Академии) -->
     <section class="slide" data-slide="10">
       <div class="slide-top">
-        <span class="kicker">Команда и подтверждённый инженерный задел</span>
+        <span class="kicker">Команда</span>
         <span class="slide-num-pill">10 / 11</span>
       </div>
-      <h2 class="slide-title">Рабочий код уже проверен в CI — в 11-м потоке закрываем коммерческий и отраслевой контур</h2>
+      <h2 class="slide-title">В команде пока один человек. Продукт работает, в Академии ищем отраслевого эксперта и партнёра по продажам</h2>
       <div class="slide-body">
         <div class="row-2">
           <div class="box box-navy">
-            <span class="tag u-ad91cdb">ОСНОВАТЕЛЬ И АРХИТЕКТОР</span>
+            <span class="tag u-ad91cdb">ОСНОВАТЕЛЬ</span>
             <h3 class="u-25b1438">Дмитрий Коньков <span class="mono u-53882a2">github.com/KonkovDV</span></h3>
             <ul class="clean u-d2c171b">
-              <li>Разработчик полного цикла (Python, TS/React, Rust, C#/.NET, PostgreSQL, Docker) с культурой CI, статического анализа и автотестов.</li>
-              <li><strong>Отраслевой эдвайзер (до 20 янв):</strong> профильный эксперт сметного контроля / ПТО / строймониторинга для валидации реальных архивов.</li>
-              <li><strong>Открытые роли в 11-м потоке:</strong> B2B-партнёр (продажи в девелопмент) и Lead Backend Engineer.</li>
+              <li>Разработчик полного цикла: Python, TypeScript и React, Rust, C# и .NET, PostgreSQL, Docker. Сам написал «Проверо.Строй» вместе с тестами и проверками безопасности.</li>
+              <li><strong>Отраслевой эксперт:</strong> ищем сметчика или инженера ПТО, который проверит программу на реальных актах.</li>
+              <li><strong>Открытые роли:</strong> партнёр по продажам застройщикам и бэкенд-разработчик.</li>
             </ul>
           </div>
 
           <div class="u-63bcaca">
             <div class="box box-green u-bb1d98a">
-              <strong>Рабочий Python MVP (provero/) в GitHub Actions CI</strong> — <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV, НДС 20%/22%, сторно, подписанный JSON для 1С, отчёты CFO, <strong>{{tests}} pytest</strong>, <span class="mono">ruff/mypy/bandit</span>, pinned read-only Docker, {{lab_cases}} кейсов тест-стенда.
+              <strong>Код открыт для оценки и проверяется при каждом изменении</strong> — сметы Минстроя, «Гранд-Смета», Excel и CSV, НДС 20 и 22 %, сторно, протокол для 1С, <strong>{{tests}} {{tests_word}}</strong>, {{lab_cases}} кейсов тест-стенда, Docker без сети.
             </div>
             <div class="box u-bb1d98a">
-              <strong>Базовые открытые MIT-проекты основателя</strong> — <span class="mono">AeroBIM</span> (строительный верификатор IFC/IDS + React UI), <span class="mono">Vesta</span> (журнал + шлюз одобрения), <span class="mono">Mandat</span> (39 правил полномочий, Фаза 2).
+              <strong>Другие открытые проекты основателя</strong> — AeroBIM (проверка BIM-моделей в формате IFC), Vesta (журнал и согласование действий), Mandat (проверка полномочий подписанта).
             </div>
             <div class="box u-bb1d98a">
-              <strong>Живое веб-демо без регистрации</strong> — <span class="mono">konkovdv.github.io/Provero/demo.html</span> (офлайн-проверка локальных XML/CSV).
+              <strong>Демо без регистрации</strong> — <span class="mono">konkovdv.github.io/Provero/demo.html</span>: проверка своих XML и CSV прямо в браузере.
             </div>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Проверо.Строй · Команда и открытый код</span>
-        <span>Репозиторий: github.com/KonkovDV/Provero</span>
+        <span>Проверо.Строй · команда</span>
+        <span>Код: github.com/KonkovDV/Provero</span>
       </div>
     </section>
 
     <!-- 11. Запрос (по памятке Академии) -->
     <section class="slide slide-dark" data-slide="11">
       <div class="slide-top">
-        <span id="s12-kicker" class="kicker">Запрос к 11-му потоку «Академии инноваторов» (февраль — май 2027)</span>
+        <span id="s12-kicker" class="kicker">Что просим у Академии · февраль–май 2027</span>
         <span class="slide-num-pill">11 / 11</span>
       </div>
-      <h2 id="s12-title" class="slide-title">За 12 недель превратим рабочий MVP в 2–4 платных аудита (0.8–1.2 млн ₽) и 1–2 пилота на стройках Москвы</h2>
+      <h2 id="s12-title" class="slide-title">За 12 недель хотим провести 2–4 платных аудита и запустить 1–2 пилота на стройках Москвы</h2>
       <div class="slide-body">
         <div class="row-3">
           <div class="u-379446d">
-            <strong class="u-6bdd875" id="s12-c1-t">1. Трекер B2B-продаж (0.8–1.2 млн ₽)</strong>
-            <p class="u-0bdb744" id="s12-c1-p">Еженедельная работа по воронке 48ч Shadow Audit: 2 референс-аудита (по 200 тыс. ₽) + 1–2 стандартных (по 400 тыс. ₽) и конверсия в 1-й годовой контракт.</p>
+            <strong class="u-6bdd875" id="s12-c1-t">1. Трекер по продажам</strong>
+            <p class="u-0bdb744" id="s12-c1-p">Каждую неделю разбирать воронку: два первых аудита по 200 тыс. ₽, один-два по 400 тыс. ₽ и первый годовой контракт.</p>
           </div>
           <div class="u-379446d">
-            <strong class="u-6bdd875" id="s12-c2-t">2. 1–2 пилотные площадки Москвы (МИК)</strong>
-            <p class="u-0bdb744" id="s12-c2-p">Выход через Программу пилотного тестирования МИК на девелоперов, подрядчиков реновации или банки 214-ФЗ для калибровки на живых архивах и доработки v0.2.</p>
+            <strong class="u-6bdd875" id="s12-c2-t">2. Пилотные площадки Москвы</strong>
+            <p class="u-0bdb744" id="s12-c2-p">Через программу пилотного тестирования выйти на застройщиков, подрядчиков реновации и банки 214-ФЗ и проверить программу на реальных архивах.</p>
           </div>
           <div class="u-71ef09f">
-            <strong class="u-8369e88" id="s12-c3-t">3. Коммерческий кофаундер и Демо-день</strong>
-            <p class="u-0bdb744" id="s12-c3-p">Закрытие роли B2B-партнёра с опытом в девелопменте через комьюнити МИК, регистрация ООО/Роспатент и выход на Демо-день в мае 2027 с живым кейсом.</p>
+            <strong class="u-8369e88" id="s12-c3-t">3. Партнёр и Демо-день</strong>
+            <p class="u-0bdb744" id="s12-c3-p">Найти в сообществе Академии партнёра с опытом продаж девелоперам, зарегистрировать ООО и программу и прийти на Демо-день в мае с живым кейсом.</p>
           </div>
         </div>
 
         <div class="u-81abebf">
-          <div class="u-e0dc04f">«Проверо.Строй — не догадка ИИ, а доказанный рубль перед оплатой в 1С.»</div>
+          <div class="u-e0dc04f">«Рубль, остановленный до оплаты, не нужно возвращать через суд»</div>
           <div class="u-6bb3f49">Дмитрий Коньков · github.com/KonkovDV/Provero · konkovdv.github.io/Provero/demo.html</div>
         </div>
       </div>
       <div class="slide-foot">
-        <span id="s12-foot">Проверо.Строй (Provero) · 11-й поток «Академии инноваторов»</span>
-        <span>Спасибо за внимание · Готов ответить на вопросы</span>
+        <span id="s12-foot">Проверо.Строй · Академия инноваторов, 11-й поток</span>
+        <span>Спасибо! Готов ответить на вопросы</span>
       </div>
     </section>
 
