@@ -259,11 +259,29 @@ def _fields(groups: dict[str, str]) -> dict[str, str]:
     return fields
 
 
+# A standalone figure: not part of a code (GESN-06-01-001, KS2-07, A400), a date or a negative value.
+_FIGURE = re.compile(r"(?<![\w.,-])(\d+)(?:\.(\d+))?(?![\w-])")
+_SQUARE_CUBE = re.compile(r"\bм([23])\b")
+
+
+def _ru_figures(text: str) -> str:
+    """Russian figures: a decimal comma, thousands split from five digits on, м² and м³."""
+
+    def one(match: re.Match[str]) -> str:
+        whole, fraction = match.group(1), match.group(2)
+        if len(whole) >= 5:
+            whole = f"{int(whole):,}".replace(",", " ")
+        return whole if fraction is None else f"{whole},{fraction}"
+
+    text = _SQUARE_CUBE.sub(lambda m: "м²" if m.group(1) == "2" else "м³", text)
+    return _FIGURE.sub(one, text)
+
+
 def detail_ru(detail: object) -> str:
     """Russian wording of a kernel detail string; an unknown string is returned unchanged."""
     text = str(detail)
     for pattern, template in _RULES:
         match = pattern.match(text)
         if match is not None:
-            return template.format(**_fields(match.groupdict()))
+            return _ru_figures(template.format(**_fields(match.groupdict())))
     return text

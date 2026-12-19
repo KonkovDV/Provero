@@ -24,6 +24,19 @@ def _fmt_ms(val: float | str) -> str:
     return f"{val} мс".replace(".", ",")
 
 
+def _fmt_when(value: str | None) -> str:
+    """19.12.2026 19:34 UTC: the moment of the check as a Russian reader writes it."""
+    if value is None:
+        return datetime.now(UTC).strftime("%d.%m.%Y %H:%M UTC")
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(UTC)
+    return moment.strftime("%d.%m.%Y %H:%M UTC")
+
+
 def _verdict_label_ru(verdict: str) -> tuple[str, str]:
     if verdict == "VERIFIED":
         return "Оплату можно провести", "verified"
@@ -72,7 +85,7 @@ def render_shadow_audit_markdown(
     evidence = kernel_report["evidence"]
     verdict = kernel_report["final_verdict"]
     label_ru, _ = _verdict_label_ru(verdict)
-    ts = generated_at_utc or datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    ts = _fmt_when(generated_at_utc)
 
     confirmed = audit.get("confirmed_overpayment_rub", audit["total_overpayment_rub"])
     risk = audit.get("estimated_material_risk_rub", "0.00")
@@ -182,7 +195,7 @@ def render_shadow_audit_html(
     evidence = kernel_report["evidence"]
     verdict = kernel_report["final_verdict"]
     label_ru, badge_cls = _verdict_label_ru(verdict)
-    ts = generated_at_utc or datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    ts = _fmt_when(generated_at_utc)
     esc = lambda s: html.escape(str(s), quote=True)  # noqa: E731
 
     confirmed = audit.get("confirmed_overpayment_rub", audit["total_overpayment_rub"])
@@ -280,7 +293,7 @@ def render_shadow_audit_html(
     </div>
 
     <div class="kpis">
-      <div class="kpi"><div class="kpi-v">{esc(_fmt_rub(claimed))}</div><div class="kpi-l">Предъявлено по КС-2, актов: {esc(audit["acts_checked"])}</div></div>
+      <div class="kpi"><div class="kpi-v">{esc(_fmt_rub(claimed))}</div><div class="kpi-l">Предъявлено по актам КС-2</div></div>
       <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(confirmed))}</div><div class="kpi-l">Подтверждённая переплата</div></div>
       <div class="kpi"><div class="kpi-v amber">{esc(_fmt_rub(risk))}</div><div class="kpi-l">Риск подмены материала</div></div>
       <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(total_block))}</div><div class="kpi-l">Остановлено до оплаты</div></div>
