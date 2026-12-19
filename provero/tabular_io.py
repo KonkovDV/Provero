@@ -411,6 +411,13 @@ def _match_ks2_header(row: list[str]) -> dict[str, int | None] | None:
                 exact=("тип акта", "сторно", "корректировка", "acttype"),
                 contains=("тип акта", "сторно"),
             ),
+            # «Номер позиции по смете»: the link to the estimate when a line has no rate code.
+            "position": _claim_col(
+                row,
+                used,
+                exact=("позиции по смете", "номер позиции по смете", "номер позиции", "поз. по смете"),
+                contains=("позиции по смете", "номер позиции"),
+            ),
             "ref_act": _claim_col(
                 row,
                 used,
@@ -525,10 +532,12 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
         # The work name lets the checker find a grade the form has no column for («бетон В25»).
         work_name = _cell(r, "name")
         name_attr = f' name="{_xml_escape(work_name)}"' if work_name else ""
+        position = _cell(r, "position")
+        position_attr = f' estimatePosition="{_xml_escape(position)}"' if position else ""
         # No grade column means the act does not state a grade; an empty cell in one does.
         grade_attr = f' grade="{_xml_escape(grade)}"' if col_map.get("grade") is not None else ""
         xml_lines.append(
-            f'  <Line lineNo="{line_no}" code="{_xml_escape(code)}"{sec_attr}{name_attr} '
+            f'  <Line lineNo="{line_no}" code="{_xml_escape(code)}"{sec_attr}{name_attr}{position_attr} '
             f'unit="{_xml_escape(unit)}"{grade_attr} '
             f'qty="{_xml_escape(qty)}" unitPrice="{_xml_escape(price)}" total="{_xml_escape(total)}"/>'
         )
@@ -552,6 +561,84 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
     )
 
 
+def _ks6a_quantity(raw: str, code: str) -> Decimal:
+    cleaned = raw.replace("\u00a0", "").replace(" ", "").replace(",", ".")
+    try:
+        val = Decimal(cleaned)
+    except InvalidOperation as exc:
+        raise ValueError(f"Invalid KS-6a quantity for {code!r}: {raw!r}") from exc
+    if not val.is_finite() or val < Decimal("0"):
+        raise ValueError(f"Negative or non-finite KS-6a quantity for {code!r}: {val}")
+    return val
+
+
+def _official_ks6a(rows: list[list[str]]) -> dict[str, Decimal] | None:
+    """The unified KS-6a journal (Goskomstat No. 100): quantities done month by month.
+
+    Seven constant columns describe the estimate position («Количество работ по смете» is the
+    estimate's own quantity, not work done); then «Выполнено работ» gives each month a quantity, a
+    cost and a cost since the start, and a «за ... год» block may total the year. The header takes
+    up to four rows: column names, months, sub-columns, and the row of column numbers.
+    Returns None for a table of another shape.
+    """
+    top = next(
+        (i for i, row in enumerate(rows[:40]) if any("выполнено работ" in _norm_header(c) for c in row)),
+        None,
+    )
+    if top is None:
+        return None
+    numbers = next(
+        (i for i in range(top + 1, min(top + 6, len(rows))) if is_column_number_row(rows[i])), None
+    )
+    header_rows = rows[top : numbers if numbers is not None else min(top + 3, len(rows))]
+    width = max(len(r) for r in header_rows)
+    filled: list[list[str]] = []
+    for row in header_rows:
+        cells = [_norm_header(row[k]) if k < len(row) else "" for k in range(width)]
+        # A merged cell keeps its text in its first column: carry it to the right.
+        first = next((k for k, c in enumerate(cells) if c), width)
+        for k in range(first + 1, width):
+            cells[k] = cells[k] or cells[k - 1]
+        filled.append(cells)
+    columns = [" ".join(row[k] for row in filled if row[k]) for k in range(width)]
+    code_col = next((k for k, h in enumerate(columns) if "единичной расценки" in h or "шифр" in h), None)
+    if code_col is None:
+        return None
+    done = [
+        k
+        for k, h in enumerate(columns)
+        if "выполнено работ" in h and filled[-1][k].startswith("количество") and "по смете" not in h
+    ]
+    year = [k for k in done if "год" in columns[k] and " за " in f" {columns[k]} "]
+    months = [k for k in done if k not in year]
+    if not months and not year:
+        raise ValueError("KS-6a journal has no «количество» columns under «Выполнено работ»")
+    result: dict[str, Decimal] = {}
+    section = ""
+    for row in rows[(numbers if numbers is not None else top + len(header_rows)) + 1 :]:
+        code = row[code_col].strip() if code_col < len(row) else ""
+        label = _norm_header(next((c for c in row if c.strip()), ""))
+        if not code:
+            if opens := _SECTION_ROW.match(label):
+                section = opens.group(1)
+            continue
+        if (
+            _norm_header(code).startswith(("итого", "всего", "накладные"))
+            or _norm_header(code) in columns[code_col]
+        ):
+            continue
+        qty_cols = year if any(k < len(row) and row[k].strip() for k in year) else months
+        qty = sum(
+            (_ks6a_quantity(row[k], code) for k in qty_cols if k < len(row) and row[k].strip()),
+            Decimal("0"),
+        )
+        # Keyed by section when the journal has sections, and by code alone for the checker to fall back on.
+        if section:
+            result[f"{section}::{code}"] = result.get(f"{section}::{code}", Decimal("0")) + qty
+        result[code] = result.get(code, Decimal("0")) + qty
+    return result
+
+
 def load_tabular_ks6a(path: Path) -> dict[str, Decimal]:
     """Load prior KS-6a cumulative quantities from Excel (.xlsx, multi-sheet aware) or CSV/TSV."""
     suffix = path.suffix.lower()
@@ -566,6 +653,9 @@ def load_tabular_ks6a(path: Path) -> dict[str, Decimal]:
     for rows in sheet_candidates:
         if len(rows) < 2:
             continue
+        official = _official_ks6a(rows)
+        if official is not None:
+            return official
         for i, row in enumerate(rows[:30]):
             used: set[int] = set()
             _claim_col(row, used, exact=("наименование",), contains=("наименование",))
@@ -582,6 +672,10 @@ def load_tabular_ks6a(path: Path) -> dict[str, Decimal]:
                 contains=("накоп", "выполнено", "кол-во", "количество", "объем"),
             )
             cand_sec = _claim_col(row, used, exact=("раздел", "section"), contains=("раздел",))
+            if cand_qty is not None and "по смете" in _norm_header(row[cand_qty]):
+                raise ValueError(
+                    "KS-6a column of the estimate quantity («по смете») is not the quantity done"
+                )
             if cand_code is not None and cand_qty is not None:
                 chosen_rows = rows
                 header_idx = i

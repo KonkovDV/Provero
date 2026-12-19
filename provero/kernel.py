@@ -87,6 +87,7 @@ class ProveroKernel:
         payment_amount_rub: Decimal | None = None,
         actor_role: str = "settlement_worker",
         known_prior_act_ids: set[str] | None = None,
+        vat_rate_pct: Decimal | None = None,
     ) -> dict[str, Any]:
         """Run full Double-Entry construction verification with contract-enforced CaMeL guard."""
         contract.validate()
@@ -98,6 +99,7 @@ class ProveroKernel:
             ks2_acts_xml=ks2_acts_xml,
             prior_ks6a_cumulative=prior_ks6a_cumulative,
             known_prior_act_ids=known_prior_act_ids,
+            vat_rate_pct=vat_rate_pct,
         )
 
         # 2. CaMeL payment/document authorization gate + mandatory Hard Ruin Boundary check (N-10)

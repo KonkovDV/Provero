@@ -38,6 +38,8 @@ FIXTURE_FILES = [
     "examples/grand_smeta_2026_vat22.xml",
     "examples/ks2_07_overpayment.xml",
     "examples/ks2_from_1c.csv",
+    "examples/ks2_unified_form.csv",
+    "examples/lsr_bim_1_09.gge",
     "examples/ks6a_prior.json",
 ]
 

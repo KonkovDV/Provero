@@ -22,7 +22,7 @@
     "wdl.py"
   ],
   "package_module_count": 16,
-  "pytest_tests": 151,
+  "pytest_tests": 168,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,
@@ -49,6 +49,8 @@
     "examples/grand_smeta_2026_vat22.xml": "0d387f9565eaf1af487cd14acbe6f1f174a140875e848e3bc72014d602e04f40",
     "examples/ks2_07_overpayment.xml": "604cf41f884ed40524622c38406bdef92a9d25c4ad28b6ca89cfe96fbf6c4f9a",
     "examples/ks2_from_1c.csv": "bdcdf51048ebd1fe950a3f46034b1fd2839679221cef25397139dc886f01e12b",
+    "examples/ks2_unified_form.csv": "3350513c17f782f1137ad69003eb21e4339d5389fb1f27ca0fd6b0300ea84244",
+    "examples/lsr_bim_1_09.gge": "5d5bf4901d3f43861d6dbe1ac53240153dff813ee3b8aaed50dfe179a982609c",
     "examples/ks6a_prior.json": "8de59d877f603de53c0c89573839f7996bb07226d6233dd21fb1d7b884ea7a4b"
   },
   "scope_note": "All metrics in this file reflect deterministic verification on v0.1 internal unit tests and synthetic/adversarial test benches in CI; field OCR/LLM accuracy and customer retention are validated in H1 2027 Shadow Audit pilots."

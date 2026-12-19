@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Образец локального сметного расчёта по XML-схеме Минстроя LocalEstimateBaseIndexMethod-1_09.xsd.
+     Данные модельные, организации вымышлены. Файл проходит проверку по официальной схеме 1.09. -->
+<Construction xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="LocalEstimateBaseIndexMethod-1_09.xsd">
+  <Meta>
+    <Soft>
+      <Name>Проверо.Строй, образец</Name>
+      <Version>0.1</Version>
+    </Soft>
+  </Meta>
+  <Num>14</Num>
+  <Name>Жилой комплекс «Северный»</Name>
+  <Object>
+    <Num>02</Num>
+    <Name>Корпус 14, монолитный каркас</Name>
+    <Region>77</Region>
+    <Estimate>
+      <Num>02-01-01</Num>
+      <Name>Монолитные конструкции и стены</Name>
+      <Date>
+        <Year>2025</Year>
+        <Month>11</Month>
+        <Day>20</Day>
+      </Date>
+      <IndexType>Индексы к СМР</IndexType>
+      <Normative>
+        <Name>ФСНБ-2022</Name>
+        <Legal>
+          <Type>ГСН</Type>
+          <Date>
+            <Year>2022</Year>
+            <Month>8</Month>
+            <Day>26</Day>
+          </Date>
+          <Num>648</Num>
+        </Legal>
+      </Normative>
+      <Sections>
+        <Section>
+          <Code>1</Code>
+          <Name>Фундаментная плита</Name>
+          <Items>
+            <Item>
+              <SummaryType>Строительные</SummaryType>
+              <WorkType>Строительные</WorkType>
+              <Cost>
+                <Num>1</Num>
+                <Prefix>ГЭСН</Prefix>
+                <Code>06-01-001-01</Code>
+                <Name>Устройство фундаментных плит из бетона В25</Name>
+                <Quantity>6</Quantity>
+                <QuantityTotal>6</QuantityTotal>
+                <Unit>100 м3</Unit>
+                <PerUnit>
+                  <Base>
+                    <Total>34210.53</Total>
+                  </Base>
+                </PerUnit>
+                <Totals>
+                  <Base>
+                    <Total>205263.18</Total>
+                  </Base>
+                </Totals>
+              </Cost>
+              <Totals>
+                <Base>205263.18</Base>
+                <Current>1950000.00</Current>
+              </Totals>
+            </Item>
+            <Item>
+              <SummaryType>Строительные</SummaryType>
+              <WorkType>Строительные</WorkType>
+              <Cost>
+                <Num>2</Num>
+                <Prefix>ГЭСН</Prefix>
+                <Code>06-01-019-01</Code>
+                <Name>Армирование фундаментных плит, арматура А500С</Name>
+                <Quantity>45</Quantity>
+                <QuantityTotal>45</QuantityTotal>
+                <Unit>т</Unit>
+                <PerUnit>
+                  <Base>
+                    <Total>4004.13</Total>
+                  </Base>
+                </PerUnit>
+                <Totals>
+                  <Base>
+                    <Total>180185.85</Total>
+                  </Base>
+                </Totals>
+              </Cost>
+              <Totals>
+                <Base>180185.85</Base>
+                <Current>1711764.90</Current>
+              </Totals>
+            </Item>
+          </Items>
+          <SectionPrice>
+            <Building>
+              <PriceBase>385449.03</PriceBase>
+              <PriceCurrent>3661764.90</PriceCurrent>
+            </Building>
+            <Mounting>
+              <PriceBase>0</PriceBase>
+              <PriceCurrent>0</PriceCurrent>
+            </Mounting>
+          </SectionPrice>
+        </Section>
+        <Section>
+          <Code>2</Code>
+          <Name>Типовой этаж</Name>
+          <Items>
+            <Item>
+              <SummaryType>Строительные</SummaryType>
+              <WorkType>Строительные</WorkType>
+              <Cost>
+                <Num>3</Num>
+                <Prefix>ГЭСН</Prefix>
+                <Code>06-01-001-01</Code>
+                <Name>Устройство плит перекрытий из бетона В25</Name>
+                <Quantity>5.4</Quantity>
+                <QuantityTotal>5.4</QuantityTotal>
+                <Unit>100 м3</Unit>
+                <PerUnit>
+                  <Base>
+                    <Total>34210.53</Total>
+                  </Base>
+                </PerUnit>
+                <Totals>
+                  <Base>
+                    <Total>184736.86</Total>
+                  </Base>
+                </Totals>
+              </Cost>
+              <Totals>
+                <Base>184736.86</Base>
+                <Current>1755000.00</Current>
+              </Totals>
+            </Item>
+            <Item>
+              <SummaryType>Строительные</SummaryType>
+              <WorkType>Строительные</WorkType>
+              <Cost>
+                <Num>4</Num>
+                <Prefix>ГЭСН</Prefix>
+                <Code>08-02-001-01</Code>
+                <Name>Кладка стен из газобетонных блоков D500</Name>
+                <Quantity>620</Quantity>
+                <QuantityTotal>620</QuantityTotal>
+                <Unit>м3</Unit>
+                <PerUnit>
+                  <Base>
+                    <Total>431.58</Total>
+                  </Base>
+                </PerUnit>
+                <Totals>
+                  <Base>
+                    <Total>267579.60</Total>
+                  </Base>
+                </Totals>
+              </Cost>
+              <Totals>
+                <Base>267579.60</Base>
+                <Current>2542000.00</Current>
+              </Totals>
+            </Item>
+            <Item>
+              <SummaryType>Строительные</SummaryType>
+              <WorkType>Строительные</WorkType>
+              <Material>
+                <Num>5</Num>
+                <Code>04.1.02.05-0045</Code>
+                <Name>Смесь бетонная тяжёлого бетона, класс В25</Name>
+                <Consumption>540</Consumption>
+                <Unit>м3</Unit>
+                <PricePerUnitCur>7450.00</PricePerUnitCur>
+                <PriceTotalCur>4023000.00</PriceTotalCur>
+                <ConsumptionTotal>540</ConsumptionTotal>
+                <PricePerUnitBase>784.21</PricePerUnitBase>
+                <PriceTotalBase>423473.40</PriceTotalBase>
+              </Material>
+              <Totals>
+                <Base>423473.40</Base>
+                <Current>4023000.00</Current>
+              </Totals>
+            </Item>
+          </Items>
+          <SectionPrice>
+            <Building>
+              <PriceBase>875789.86</PriceBase>
+              <PriceCurrent>8320000.00</PriceCurrent>
+            </Building>
+            <Mounting>
+              <PriceBase>0</PriceBase>
+              <PriceCurrent>0</PriceCurrent>
+            </Mounting>
+          </SectionPrice>
+        </Section>
+      </Sections>
+    </Estimate>
+  </Object>
+</Construction>

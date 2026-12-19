@@ -56,6 +56,13 @@ PACKAGES: dict[str, tuple[str, list[str], str | None, str, tuple[str, ...]]] = {
         "VERIFIED",
         ("GS-MOSCOW-KORP-14",),
     ),
+    "lsr-1.09+form": (
+        "lsr_bim_1_09.gge",
+        ["ks2_unified_form.csv"],
+        None,
+        "VERIFIED",
+        ("Северный", "Корпус 14, монолитный каркас", "Монолит-Строй"),
+    ),
     "unified-form": (
         "grand_smeta_export.xml",
         ["ks2_unified_form.csv"],

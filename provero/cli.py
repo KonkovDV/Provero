@@ -130,6 +130,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Номера ранее принятых актов, на которые могут ссылаться сторно",
     )
     p_audit.add_argument(
+        "--vat-rate",
+        default=None,
+        help="Ставка НДС подрядчика, если смета её не указывает (в XML Минстроя её нет): 22, 20, 10, 7, 5 или 0",
+    )
+    p_audit.add_argument(
         "--supplement",
         type=Path,
         default=None,
@@ -368,6 +373,7 @@ def main(argv: list[str] | None = None) -> int:
                 proposed_payment_iban=proposed_iban,
                 payment_amount_rub=None,
                 known_prior_act_ids=set(args.known_acts) if args.known_acts else None,
+                vat_rate_pct=_parse_optional_decimal(args.vat_rate, "--vat-rate"),
             )
 
             proto_1c = to_1c_protocol(report, signing_key=sign_key)

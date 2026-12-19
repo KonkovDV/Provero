@@ -113,6 +113,22 @@
         return s;
       }
 
+      // «ГЭСН 06-01-001-01» and «гэсн06-01-001-01» are one rate code (provero/gge_parser.py: code_key).
+      function codeKey(code) {
+        return String(code || "").replace(/\s+/g, "").toUpperCase().replace(/Ё/g, "Е");
+      }
+
+      // «100 м3 бетона»: a multiplier, a unit and the words a rate adds after it.
+      function unitParts(u) {
+        const scaled = /^\s*(\d+(?:[.,]\d+)?)\s+(.+)$/.exec(String(u || ""));
+        const mult = scaled ? Number(scaled[1].replace(",", ".")) : 1;
+        const rest = scaled ? scaled[2] : String(u || "");
+        const known = ["м3", "м2", "т", "шт", "м"];
+        const whole = unitKey(rest);
+        const head = unitKey(rest.trim().split(/\s+/)[0] || "");
+        return { mult: mult > 0 ? mult : 1, base: known.indexOf(whole) >= 0 ? whole : (known.indexOf(head) >= 0 ? head : whole) };
+      }
+
       // В25 written in Cyrillic and B25 in Latin are one grade (provero/gge_parser.py: grade_key).
       const GRADE_LOOKALIKES = { "А": "A", "В": "B", "С": "C", "Е": "E", "К": "K", "М": "M", "Н": "H", "О": "O", "Р": "P", "Т": "T", "Х": "X", "У": "Y", "Д": "D" };
       function gradeKey(g) {
@@ -448,10 +464,48 @@
           }
           const ggeRoot = ggeDoc.documentElement;
           objectId = ggeRoot.getAttribute("objectId") || findChildText(ggeRoot, ["ObjectCode", "ObjectId", "Cipher"]) || "UNKNOWN";
+          // The rules below mirror provero/gge_parser.py: the demo format and the Minstroy schema
+          // (Construction / Section / Item / Cost or a resource), codes compared without spaces.
+          const items = [];
+          const child = function (node, name) {
+            for (let c = node.firstElementChild; c; c = c.nextElementSibling) {
+              if (c.localName.toLowerCase() === name.toLowerCase()) return c;
+            }
+            return null;
+          };
+          const pathText = function (node) {
+            let cur = node;
+            for (let k = 1; k < arguments.length && cur; k++) cur = child(cur, arguments[k]);
+            return cur && cur.textContent.trim() ? cur.textContent.trim() : null;
+          };
+          const sectionOf = function (node) {
+            for (let up = node.parentNode; up && up.nodeType === 1; up = up.parentNode) {
+              if (/^(section|chapter)$/i.test(up.localName)) {
+                return (up.getAttribute("number") || up.getAttribute("Number") || pathText(up, "Code") || pathText(up, "Number") || "").trim();
+              }
+            }
+            return "";
+          };
           const allNodes = ggeRoot.getElementsByTagName("*");
           for (let i = 0; i < allNodes.length; i++) {
             const n = allNodes[i];
             if (n.localName !== "Item") continue;
+            const cost = child(n, "Cost");
+            const resource = ["Material", "Machine", "Equipment", "Transport"].map(function (r) { return child(n, r); }).filter(Boolean)[0] || null;
+            const body = cost || resource;
+            if (body && child(body, "Code")) {
+              const prefix = pathText(body, "Prefix") || "";
+              const raw = pathText(body, "Code") || "";
+              const code = codeKey(raw).indexOf(codeKey(prefix)) === 0 ? raw : prefix + raw;
+              const qty = parseNum(cost ? (pathText(cost, "QuantityTotal") || pathText(cost, "Quantity")) : (pathText(body, "ConsumptionTotal") || pathText(body, "Consumption")));
+              const current = parseNum(pathText(n, "Totals", "Current"));
+              let price = Number.isFinite(current) && qty > 0 ? current / qty : parseNum(cost ? pathText(cost, "PerUnit", "Current", "Total") : pathText(body, "PricePerUnitCur"));
+              if (!Number.isFinite(price) || !Number.isFinite(qty)) throw new Error("Не указана цена или количество для " + code);
+              const name = pathText(body, "Name") || code;
+              const named = /(?:^|[^0-9A-Za-zА-Яа-яЁё])([ABDMFWАВДМ] ?\d{1,4}(?:[,.]\d)?(?: ?[CС])?)(?![0-9A-Za-zА-Яа-яЁё])/.exec(name);
+              items.push({ code: code, name: name, unit: pathText(body, "Unit") || "", grade: named ? named[1] : "", qty: qty, unitPrice: Math.round(price * 100) / 100, section: sectionOf(n), position: pathText(body, "Num") || "" });
+              continue;
+            }
             const code = (n.getAttribute("code") || findChildText(n, ["Code", "Justification", "Cipher"]) || "").trim();
             if (!code) throw new Error("У позиции сметы <Item> отсутствует код");
             const qty = parseNum(n.getAttribute("qty") || findChildText(n, ["Quantity", "Volume", "Qty"]));
@@ -462,19 +516,46 @@
               unitPrice = Math.round((totalCost / qty) * 100) / 100;
             }
             if (!Number.isFinite(qty) || qty < 0 || unitPrice < 0) throw new Error("Некорректное число в позиции " + code);
-            estimate[code] = {
+            items.push({
               code: code,
               name: (n.getAttribute("name") || findChildText(n, ["Name", "Caption"]) || code).trim(),
               unit: (n.getAttribute("unit") || findChildText(n, ["Unit", "Measure"]) || "").trim(),
               grade: (n.getAttribute("grade") || findChildText(n, ["MaterialGrade", "Grade"]) || "").trim(),
               qty: qty,
-              unitPrice: unitPrice
-            };
+              unitPrice: unitPrice,
+              section: sectionOf(n),
+              position: ""
+            });
           }
-          if (!Object.keys(estimate).length) throw new Error("Смета .gge не содержит позиций <Item>");
+          if (!items.length) throw new Error("Смета не содержит позиций <Item>");
+          items.forEach(function (it) { estimate[(it.section ? it.section + "::" : "") + it.code] = it; });
+
+          const sameCode = function (code) { return items.filter(function (it) { return codeKey(it.code) === codeKey(code); }); };
+          const resolve = function (code, section, position) {
+            const same = sameCode(code);
+            if (section) {
+              const inSection = same.filter(function (it) { return it.section === section; });
+              if (inSection.length === 1) return inSection[0];
+            }
+            if (same.length === 1) return same[0];
+            if (position && code.replace(/[\s\-\u2013\u2014]/g, "") === "") {
+              const cited = items.filter(function (it) { return it.position === position && (!section || !it.section || it.section === section); });
+              if (cited.length === 1) return cited[0];
+            }
+            return null;
+          };
+          const ks6aKey = function (k) {
+            const cut = k.lastIndexOf("::");
+            return cut >= 0 ? k.slice(0, cut) + "::" + codeKey(k.slice(cut + 2)) : codeKey(k);
+          };
+          const cumKeyOf = function (ref) {
+            const own = (ref.section ? ref.section + "::" : "") + codeKey(ref.code);
+            if (sameCode(ref.code).length > 1) return own;
+            return (own in cumulative) ? own : ((codeKey(ref.code) in cumulative) ? codeKey(ref.code) : own);
+          };
 
           const parsedKs6a = JSON.parse(ks6aRaw || "{}");
-          Object.keys(parsedKs6a).forEach(function (k) { cumulative[k] = parseNum(parsedKs6a[k]) || 0; });
+          Object.keys(parsedKs6a).forEach(function (k) { cumulative[ks6aKey(k)] = parseNum(parsedKs6a[k]) || 0; });
 
           const ks2Doc = parser.parseFromString(ks2Xml, "application/xml");
           if (ks2Doc.getElementsByTagName("parsererror").length) {
@@ -494,40 +575,48 @@
             const billedQty = parseNum(ln.getAttribute("qty"));
             const unitPrice = parseNum(ln.getAttribute("unitPrice"));
             const claimedTotal = parseNum(ln.getAttribute("total"));
+            const ref = resolve(code, (ln.getAttribute("section") || "").trim(), (ln.getAttribute("estimatePosition") || "").trim());
 
-            if (!estimate[code]) {
+            if (!ref) {
               const noCode = code.replace(/[\s\-\u2013\u2014]/g, "") === "";
               findings.push({ type: "UNKNOWN_CODE", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: Math.max(0, Math.round(claimedTotal * 100)), detail: noCode ? "В строке акта нет шифра расценки (стоит «" + code + "»): сопоставить её со сметой нельзя" : "Кода работ «" + code + "» нет в утверждённой смете", val: "VAL-2" });
               continue;
             }
-            const ref = estimate[code];
             const expectedKop = Math.round(billedQty * unitPrice * 100);
             const claimedKop = Math.round(claimedTotal * 100);
             if (Math.abs(claimedKop - expectedKop) > 50) {
               findings.push({ type: "ARITHMETIC_MISMATCH", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: Math.max(0, claimedKop - expectedKop), detail: "Арифметика строки: заявлено " + fmtRub(claimedKop / 100) + " ≠ кол-во × цена (" + fmtRub(expectedKop / 100) + ")", val: "VAL-1" });
             }
-            if (unitKey(unit) !== unitKey(ref.unit)) {
+            const billedUnit = unitParts(unit);
+            const refUnit = unitParts(ref.unit);
+            if (billedUnit.base !== refUnit.base) {
               findings.push({ type: "UNIT_MISMATCH", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: Math.max(0, claimedKop), detail: "Подмена единицы измерения: в КС-2 «" + ruUnit(unit) + "», в смете «" + ruUnit(ref.unit) + "»", val: "VAL-2" });
+              continue;
             }
+            // «м3» in the act against «100 м3» in the estimate: 100 m3 of the act are 1 unit of the estimate.
+            const scale = billedUnit.mult / refUnit.mult;
+            const qtyRef = billedQty * scale;
+            const priceRef = unitPrice / scale;
             const stated = ref.grade ? billedGrade(grade, ln.hasAttribute("grade"), workName, ref.grade) : null;
             if (stated !== null && gradeKey(stated) !== gradeKey(ref.grade)) {
-              const subKop = Math.round(billedQty * ref.unitPrice * 0.15 * 100);
+              const subKop = Math.round(qtyRef * ref.unitPrice * 0.15 * 100);
               findings.push({ type: "MATERIAL_SUBSTITUTION", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: subKop, detail: ref.name + ": марка «" + stated + "» вместо утверждённой в смете «" + ref.grade + "» (оценка риска — 15 % стоимости строки)", val: "VAL-2" });
             }
-            if (unitPrice > ref.unitPrice * 1.001) {
-              const overKop = Math.round((unitPrice - ref.unitPrice) * billedQty * 100);
-              findings.push({ type: "PRICE_OVERCHARGE", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: overKop, detail: "Завышение расценки: " + fmtRub(unitPrice) + " > лимита сметы " + fmtRub(ref.unitPrice), val: "VAL-2" });
+            if (priceRef > ref.unitPrice * 1.001) {
+              const overKop = Math.round((priceRef - ref.unitPrice) * qtyRef * 100);
+              findings.push({ type: "PRICE_OVERCHARGE", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: overKop, detail: "Завышение расценки: " + fmtRub(priceRef) + " > лимита сметы " + fmtRub(ref.unitPrice), val: "VAL-2" });
             }
-            const prevQty = cumulative[code] || 0;
-            const newQty = prevQty + billedQty;
-            if (newQty > ref.qty) {
+            const cumKey = cumKeyOf(ref);
+            const prevQty = cumulative[cumKey] || 0;
+            const newQty = prevQty + qtyRef;
+            if (newQty > ref.qty + 1e-9) {
               const excess = newQty - Math.max(prevQty, ref.qty);
               if (excess > 0) {
                 const dblKop = Math.round(excess * ref.unitPrice * 100);
-                findings.push({ type: "DOUBLE_BILLING", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: dblKop, detail: ref.name + ": накопленный объём " + newQty + " " + ruUnit(ref.unit) + " (КС-6а: " + prevQty + " + КС-2: " + billedQty + ") превышает лимит сметы " + ref.qty + " " + ruUnit(ref.unit) + " на " + excess + " " + ruUnit(ref.unit), val: "VAL-2" });
+                findings.push({ type: "DOUBLE_BILLING", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: dblKop, detail: ref.name + ": накопленный объём " + newQty + " " + ruUnit(ref.unit) + " (КС-6а: " + prevQty + " + КС-2: " + qtyRef + ") превышает лимит сметы " + ref.qty + " " + ruUnit(ref.unit) + " на " + excess + " " + ruUnit(ref.unit), val: "VAL-2" });
               }
             }
-            cumulative[code] = newQty;
+            cumulative[cumKey] = newQty;
           }
         } catch (err) {
           findings.push({ type: "MALFORMED_XML", act_id: actId, line_no: 0, gge_code: "N/A", overpayment_kop: 0, detail: err.message, val: "VAL-0" });

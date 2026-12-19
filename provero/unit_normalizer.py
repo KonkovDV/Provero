@@ -6,7 +6,8 @@ Smeta.ru, and 1C:USO KS-2 exports:
   т == тн == тонн == t; шт == шт. == ед. == pcs; м == m == п.м == м.п. == пог.м.
 - Distinct kit/set dimension: `компл` / `комплект` (COUNT_SET) is strictly separated from
   individual pieces `шт` (COUNT_PCS) so kit substitution cannot pass silently.
-- Scaled GESN/FER base units (`100 м3` <-> `м³`, `1000 шт` <-> `шт.`, `кг` <-> `тн`) with
+- Scaled GESN/FER base units (`100 м3` <-> `м³`, `1000 шт` <-> `шт.`, `кг` <-> `тн`), also with
+  the words a rate adds after the unit (`1000 м3 грунта`, `1 т конструкций`), with
   strict rejection of non-positive multipliers (prevents DivisionByZero on `0 м3`).
 """
 
@@ -117,6 +118,9 @@ def parse_unit(raw_unit: str) -> CanonicalUnit:
             token = rest
 
     compact = token.replace(" ", "")
+    if compact not in _BASE_ALIASES and token.split() and token.split()[0] in _BASE_ALIASES:
+        # A GESN unit names what it measures: «1000 м3 грунта», «100 м3 бетона», «1 т конструкций».
+        compact = token.split()[0]
     if compact in _BASE_ALIASES:
         dim, base, unit_mult = _BASE_ALIASES[compact]
         scale = prefix_mult * unit_mult

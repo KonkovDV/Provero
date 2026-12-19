@@ -22,6 +22,7 @@ Handles the real Russian construction data zoo using exact Decimal arithmetic (0
 from __future__ import annotations
 
 import codecs
+import dataclasses
 import re
 import time
 import xml.etree.ElementTree as ET  # nosec B405
@@ -42,6 +43,18 @@ LINE_ARITHMETIC_TOLERANCE_RUB = Decimal("0.02")
 ESTIMATE_PRICE_FIELDS = ("unitPrice", "priceCurr", "pricePerUnit", "price")
 ESTIMATE_BASE_PRICE_FIELDS = ("basePrice", "priceBase", "pz")
 ESTIMATE_COST_FIELDS = ("Total", "Current", "Cost")
+# Money elements of the Minstroy local estimate schema (LocalEstimateBaseIndexMethod 1.09 and later).
+OFFICIAL_MONEY_FIELDS = (
+    "Base",
+    "PricePerUnitCur",
+    "PriceTotalCur",
+    "PricePerUnitBase",
+    "PriceTotalBase",
+    "PriceBase",
+    "PriceCurrent",
+)
+# An official estimate item is a rate (Cost) or a resource priced on its own.
+_OFFICIAL_RESOURCES = ("material", "machine", "equipment", "transport")
 ACT_QTY_FIELDS = ("qty", "quantity")
 ACT_PRICE_FIELDS = ("unitPrice", "price")
 ACT_TOTAL_FIELDS = ("total", "sum")
@@ -72,6 +85,22 @@ def parse_act_date(raw: str, act_id: str) -> date:
 _GRADE_LOOKALIKES = str.maketrans("АВСЕКМНОРТХУД", "ABCEKMHOPTXYD")
 # A grade named in a work's name: concrete class B25 or B7,5, rebar A500C, density D500, mark M300.
 _GRADE_IN_NAME = re.compile(r"(?<![\wА-Яа-яЁё])[ABDMFWАВДМ] ?\d{1,4}(?:[,.]\d)?(?: ?[CС])?(?![\wА-Яа-яЁё])")
+
+
+def code_key(code: str) -> str:
+    """A rate code as the checker matches it: «ГЭСН 06-01-001-01» and «гэсн06-01-001-01» are one code."""
+    return "".join(code.split()).upper().replace("Ё", "Е")
+
+
+def _ks6a_key(key: str) -> str:
+    """A KS-6a key («code» or «section::code») with its code part matched like any other code."""
+    section, sep, code = key.rpartition("::")
+    return f"{section}::{code_key(code)}" if sep else code_key(key)
+
+
+def has_no_rate_code(code: str) -> bool:
+    """«--», «—» or nothing where the rate code should be: a hand-made act."""
+    return code.strip(" -\u2013\u2014") == ""
 
 
 def grade_key(grade: str) -> str:
@@ -114,6 +143,7 @@ MONEY_FIELDS = frozenset(
         *ESTIMATE_PRICE_FIELDS,
         *ESTIMATE_BASE_PRICE_FIELDS,
         *ESTIMATE_COST_FIELDS,
+        *OFFICIAL_MONEY_FIELDS,
         *ACT_PRICE_FIELDS,
         *ACT_TOTAL_FIELDS,
         *ACT_VAT_FIELDS,
@@ -133,6 +163,8 @@ class EstimateItem:
     unit_price: Decimal
     section: str = ""
     price_index: Decimal = Decimal("1")
+    # «Номер позиции по смете»: Cost/Num of the official schema, Number of Grand-Smeta.
+    position: str = ""
 
     @property
     def key(self) -> str:
@@ -166,6 +198,8 @@ class KS2Line:
     name: str = ""
     # False when the line carries no grade attribute at all (the unified form has no grade column).
     grade_stated: bool = True
+    # «Номер позиции по смете» of the act: the fallback when the line has no rate code.
+    estimate_position: str = ""
 
 
 @dataclass(frozen=True)
@@ -359,15 +393,111 @@ def _positive_index(raw: str | None, field_name: str, default: Decimal) -> Decim
     return val
 
 
+def _child(node: ET.Element, name: str) -> ET.Element | None:
+    """The first direct child with this local name, case ignored."""
+    wanted = name.lower()
+    return next((ch for ch in node if _local_tag(ch.tag).lower() == wanted), None)
+
+
+def _path_text(node: ET.Element, *path: str) -> str | None:
+    """Text at a path of direct children (Totals/Current), or None."""
+    cur: ET.Element | None = node
+    for name in path:
+        cur = _child(cur, name) if cur is not None else None
+    if cur is None or cur.text is None or not cur.text.strip():
+        return None
+    return cur.text.strip()
+
+
+def _estimate_price_ratio(root: ET.Element) -> Decimal | None:
+    """Current to base price ratio of the whole estimate (EstimatePrice), for items priced in base only."""
+    for estimate in root.iter():
+        if _local_tag(estimate.tag).lower() != "estimateprice":
+            continue
+        parts = (
+            [_child(estimate, "Total")]
+            if _child(estimate, "Total") is not None
+            else [_child(estimate, name) for name in ("Building", "Mounting", "Restoration")]
+        )
+        base = current = Decimal("0")
+        for part in parts:
+            if part is None:
+                continue
+            raw_base, raw_current = _path_text(part, "PriceBase"), _path_text(part, "PriceCurrent")
+            if raw_base is None or raw_current is None:
+                return None
+            base += _dec(raw_base, "EstimatePrice.PriceBase")
+            current += _dec(raw_current, "EstimatePrice.PriceCurrent")
+        return (current / base) if base > 0 else None
+    return None
+
+
+def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> EstimateItem | None:
+    """An estimate item of the Minstroy schema: a rate (Cost) or a resource (Material and others).
+
+    The approved quantity is QuantityTotal, with coefficients. The unit price is what a KS-2 shows:
+    the item's current total divided by that quantity. An estimate priced in base only is brought to
+    current prices with its own current-to-base ratio.
+    """
+    cost = _child(item, "Cost")
+    resource = next((ch for ch in item if _local_tag(ch.tag).lower() in _OFFICIAL_RESOURCES), None)
+    body = cost if cost is not None else resource
+    if body is None or _child(body, "Code") is None:
+        # Not the official shape: the item's own code sits next to its Cost (older exports).
+        return None
+    raw_code = _path_text(body, "Code") or ""
+    prefix = _path_text(body, "Prefix") or ""
+    # Prefix «ГЭСН» and Code «06-01-001-01» print as one rate code; a Code may already carry it.
+    code = raw_code if code_key(raw_code).startswith(code_key(prefix)) else f"{prefix}{raw_code}"
+    if not code:
+        raise ValueError("Estimate <Item> missing required code / <Code>")
+    if cost is not None:
+        raw_qty = _path_text(cost, "QuantityTotal") or _path_text(cost, "Quantity")
+    else:
+        raw_qty = _path_text(body, "ConsumptionTotal") or _path_text(body, "Consumption")
+    qty = _dec(raw_qty, f"{code}.qty")
+    name = _path_text(body, "Name") or ""
+
+    current_total = _path_text(item, "Totals", "Current")
+    per_unit_current = (
+        _path_text(cost, "PerUnit", "Current", "Total")
+        if cost is not None
+        else _path_text(body, "PricePerUnitCur")
+    )
+    base_total = _path_text(item, "Totals", "Base")
+    if current_total is not None and qty > 0:
+        unit_price = _dec(current_total, f"{code}.Totals.Current") / qty
+    elif per_unit_current is not None:
+        unit_price = _dec(per_unit_current, f"{code}.PerUnit.Current")
+    elif base_total is not None and ratio is not None and qty > 0:
+        unit_price = _dec(base_total, f"{code}.Totals.Base") * ratio / qty
+    else:
+        raise ValueError(f"Missing price or Cost for estimate item {code}")
+    named = _GRADE_IN_NAME.search(name)
+    return EstimateItem(
+        code=code,
+        name=name,
+        unit=_path_text(body, "Unit") or "",
+        material_grade=named.group(0) if named else "",
+        approved_qty=qty,
+        unit_price=unit_price.quantize(Decimal("0.01")),
+        section=section,
+        price_index=ratio or Decimal("1"),
+        position=_path_text(body, "Num") or "",
+    )
+
+
 def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
     """Parse Minstroy .gge (compact or hierarchical RIM/BIM/VOR) or Grand-Smeta XML."""
     root = _safe_parse_xml(gge_xml)
     root_tag = _local_tag(root.tag).lower()
 
     source_format = "grand-smeta" if root_tag in {"document", "grandsmeta"} else "gge"
+    official_object = _child(root, "Object") if root_tag == "construction" else None
     object_id = (
         _attr_ci(root, "objectId", "ObjectCode", "Code", "Number", "Caption")
         or _child_text(root, "ObjectCode", "ObjectId", "Cipher", "ObjectName", "Caption")
+        or (_path_text(official_object, "Estimate", "Num") if official_object is not None else None)
         or "UNKNOWN-OBJECT"
     ).strip()
 
@@ -386,6 +516,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
     doc_index = _positive_index(raw_doc_idx, "docIndex", Decimal("1"))
 
     items: dict[str, EstimateItem] = {}
+    official_ratio = _estimate_price_ratio(root)
 
     def _walk(node: ET.Element, current_section: str, current_index: Decimal) -> None:
         tag = _local_tag(node.tag)
@@ -405,6 +536,14 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
                 node, "SectionIndex", "PriceIndex"
             )
             idx = _positive_index(sec_idx_raw, f"section.{sec}.index", idx)
+
+        if tag_l == "item" and (official := _official_item(node, sec, official_ratio)) is not None:
+            if official.key in items:
+                raise ValueError(
+                    f"Duplicate estimate item code {official.code!r} in section {sec or '<root>'!r}"
+                )
+            items[official.key] = official
+            return
 
         if tag_l in {"item", "position"}:
             code = (
@@ -466,6 +605,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
                 unit_price=unit_price,
                 section=sec,
                 price_index=item_index,
+                position=(_attr_ci(node, "number", "num") or "").strip(),
             )
             if item.key in items:
                 raise ValueError(f"Duplicate estimate item code {code!r} in section {sec or '<root>'!r}")
@@ -551,6 +691,7 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
                 material_grade=(_attr_ci(node, "grade", "materialGrade") or "").strip(),
                 # _attr_ci skips empty values; an empty grade attribute still counts as stated.
                 grade_stated=any(k.lower() in {"grade", "materialgrade"} for k in node.attrib),
+                estimate_position=(_attr_ci(node, "estimatePosition", "position") or "").strip(),
                 billed_qty=qty,
                 unit_price=unit_price,
                 claimed_total=claimed_total,
@@ -582,17 +723,32 @@ def _resolve_estimate_item(
     by_code: dict[str, list[EstimateItem]],
     code: str,
     section: str,
+    position: str = "",
 ) -> EstimateItem | None:
-    """Resolve estimate item by explicit section::code, root code, or unambiguous code."""
+    """Resolve an estimate item by section and code, by code alone if it is unambiguous (codes
+    compared without spaces and case), or, for a line with no rate code, by the position it cites."""
     if section:
         composite = f"{section}::{code}"
         if composite in estimate_items:
             return estimate_items[composite]
     if code in estimate_items:
         return estimate_items[code]
-    matches = by_code.get(code, [])
+    matches = by_code.get(code_key(code), [])
+    if section:
+        in_section = [m for m in matches if m.section == section]
+        if len(in_section) == 1:
+            return in_section[0]
     if len(matches) == 1:
         return matches[0]
+    if position and has_no_rate_code(code):
+        # No rate code in the act: the estimate position number it cites is the only link left.
+        cited = [
+            m
+            for m in estimate_items.values()
+            if m.position == position and m.section in ("", section or m.section)
+        ]
+        if len(cited) == 1:
+            return cited[0]
     return None
 
 
@@ -603,8 +759,13 @@ def audit_construction_package(
     price_tolerance_ratio: Decimal = Decimal("0.001"),
     material_substitution_risk_ratio: Decimal = Decimal("0.15"),
     known_prior_act_ids: set[str] | None = None,
+    vat_rate_pct: Decimal | None = None,
 ) -> ConstructionAuditResult:
-    """Deterministically verify KS-2 acts against approved estimate (.gge / Grand-Smeta) & KS-6a."""
+    """Deterministically verify KS-2 acts against approved estimate (.gge / Grand-Smeta) & KS-6a.
+
+    `vat_rate_pct` is the contractor's VAT rate for an estimate that states none: the Minstroy local
+    estimate schema carries no VAT, and a contractor on the simplified system may charge 5 or 7 %.
+    """
     t0 = time.perf_counter()
     findings: list[AuditFinding] = []
     # Deduplication keyed by unique (act_id, seq_idx) — immune to duplicate lineNo attacks (N-05)
@@ -644,7 +805,7 @@ def audit_construction_package(
     cumulative: dict[str, Decimal] = {}
     try:
         for k, v in (prior_ks6a_cumulative or {}).items():
-            cumulative[str(k)] = _dec(v, f"ks6a.{k}")
+            cumulative[_ks6a_key(str(k))] = _dec(v, f"ks6a.{k}")
     except ValueError as exc:
         elapsed = (time.perf_counter() - t0) * 1000.0
         return ConstructionAuditResult(
@@ -689,10 +850,14 @@ def audit_construction_package(
             elapsed_ms=elapsed,
         )
 
+    if parsed_est.vat_rate_pct is None and vat_rate_pct is not None:
+        if not Decimal("0") <= vat_rate_pct <= Decimal("100"):
+            raise ValueError(f"VatRate must be in [0, 100], got {vat_rate_pct}")
+        parsed_est = dataclasses.replace(parsed_est, vat_rate_pct=vat_rate_pct)
     estimate = parsed_est.items
     by_code: dict[str, list[EstimateItem]] = {}
     for item in estimate.values():
-        by_code.setdefault(item.code, []).append(item)
+        by_code.setdefault(code_key(item.code), []).append(item)
 
     if not ks2_acts_xml:
         elapsed = (time.perf_counter() - t0) * 1000.0
@@ -794,9 +959,9 @@ def audit_construction_package(
             act_expected_sum += expected_line_total
             line_cap = max(line.claimed_total.copy_abs(), expected_line_total.copy_abs())
 
-            ref = _resolve_estimate_item(estimate, by_code, line.code, line.section)
+            ref = _resolve_estimate_item(estimate, by_code, line.code, line.section, line.estimate_position)
             if ref is None:
-                if len(by_code.get(line.code, [])) > 1 and not line.section:
+                if len(by_code.get(code_key(line.code), [])) > 1 and not line.section:
                     detail = (
                         f"Work code {line.code!r} exists in multiple estimate sections; "
                         f"KS-2 line must specify explicit section attribute"
@@ -863,12 +1028,13 @@ def audit_construction_package(
             price_per_ref_unit = line.unit_price / scale
 
             # Strict per-section KS-6a key isolation when multiple sections share a code (N-11)
-            multi_section_code = len(by_code.get(ref.code, [])) > 1
+            multi_section_code = len(by_code.get(code_key(ref.code), [])) > 1
+            ref_key, ref_code = _ks6a_key(ref.key), code_key(ref.code)
             if multi_section_code:
-                cum_key = ref.key
+                cum_key = ref_key
             else:
                 cum_key = (
-                    ref.key if ref.key in cumulative else (ref.code if ref.code in cumulative else ref.key)
+                    ref_key if ref_key in cumulative else (ref_code if ref_code in cumulative else ref_key)
                 )
             prev_qty = cumulative.get(cum_key, Decimal("0"))
 

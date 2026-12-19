@@ -54,6 +54,8 @@ FONT_BUDGET = 110_000  # bytes of woff2 on the site
 DEMO_GGE = ROOT / "examples" / "moscow_minstroy_rim_301.gge.xml"
 # A KS-2 as 1C prints it (unified form), which the demo must read as the kernel does.
 DEMO_FORM = ROOT / "examples" / "ks2_unified_form.csv"
+# An estimate laid out by the Minstroy schema LocalEstimateBaseIndexMethod 1.09.
+DEMO_LSR = ROOT / "examples" / "lsr_bim_1_09.gge"
 DEMO_KS2 = ROOT / "examples" / "ks2_07_overpayment.xml"
 
 # Payback calculator inputs: tariff (million RUB a year), payments (billion RUB a year), share found (%).
@@ -584,6 +586,29 @@ class Checker:
             self.fail("demo.html, a 1C form", f"{act.count('<Line ')} work lines read, the form has 4")
         self.counts["demo"] += 1
         self.report("demo.html, a 1C form", errors)
+        context.close()
+
+        # The 1C form against an estimate in the Minstroy schema: codes with and without a space,
+        # «м3» against «100 м3», sections; the browser must agree with the kernel that it is clean.
+        context = self.context()
+        page, errors = self.open(context, "demo.html")
+        page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
+        page.set_input_files("#upload-gge", str(DEMO_LSR))
+        wait_until(page, "document.getElementById('upload-status').textContent.includes('смета')")
+        with tempfile.TemporaryDirectory() as tmp:
+            form = Path(tmp) / "act_7.csv"
+            form.write_bytes(DEMO_FORM.read_text(encoding="utf-8").replace("\n", "\r\n").encode("cp1251"))
+            page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
+            page.set_input_files("#upload-ks2", str(form))
+            wait_until(page, "document.getElementById('c1-1c-preview').textContent.length > 0")
+        protocol = json.loads(page.text_content("#c1-1c-preview") or "{}")
+        if protocol.get("ВнутреннийВердикт") != "VERIFIED":
+            self.fail(
+                "demo.html, the Minstroy schema",
+                f"verdict {protocol.get('ВнутреннийВердикт')!r}, the kernel says VERIFIED",
+            )
+        self.counts["demo"] += 1
+        self.report("demo.html, the Minstroy schema", errors)
         context.close()
 
 

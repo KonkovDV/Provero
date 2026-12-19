@@ -59,6 +59,8 @@ _SENSITIVE_TAGS_PREFIX = {
     "supplier": "ПОСТАВЩИК",
     "author": "ИСПОЛНИТЕЛЬ",
     "signedby": "ПОДПИСАНТ",
+    "composefio": "ПОДПИСАНТ",
+    "verifyfio": "ПОДПИСАНТ",
     "address": "АДРЕС",
     "regionname": "РЕГИОН",
     "contractnumber": "ДОГОВОР",
@@ -66,6 +68,9 @@ _SENSITIVE_TAGS_PREFIX = {
     "inn": "ИНН",
     "kpp": "КПП",
 }
+
+# The Minstroy local estimate schema names the construction and the object in a plain <Name>.
+_OFFICIAL_NAME_OWNERS = {"construction": "СТРОЙКА", "object": "ОБЪЕКТ"}
 
 _SENSITIVE_ATTRS_PREFIX = {
     "objectid": "OBJ",
@@ -127,6 +132,34 @@ def _same_vat_side(original: date, shifted: date) -> date:
     if original < VAT_22_FROM <= shifted:
         return VAT_22_FROM - timedelta(days=1)
     return shifted
+
+
+# The heading of the unified KS-2 form: a label, then the value in the cells to its right.
+_FORM_PARTIES = {
+    "инвестор": "ОРГ",
+    "заказчик": "ОРГ",
+    "заказчик (генподрядчик)": "ОРГ",
+    "подрядчик": "ОРГ",
+    "подрядчик (субподрядчик)": "ОРГ",
+    "стройка": "СТРОЙКА",
+    "объект": "ОБЪЕКТ",
+}
+# Labels that sit in the same rows and are not values: the form's own captions.
+_FORM_CAPTIONS = ("по окпо", "форма по окуд", "код", "вид деятельности по окдп")
+
+
+def _form_party_cells(rows: list[list[str]]) -> dict[tuple[int, int], str]:
+    """Cells of the heading that name a party, a construction or an object, with the code prefix."""
+    cells: dict[tuple[int, int], str] = {}
+    for r, row in enumerate(rows):
+        normed = [" ".join(cell.lower().split()) for cell in row]
+        first = next((c for c, cell in enumerate(normed) if cell), None)
+        if first is None or normed[first] not in _FORM_PARTIES:
+            continue
+        for c in range(first + 1, len(row)):
+            if normed[c] and not normed[c].startswith(_FORM_CAPTIONS):
+                cells[(r, c)] = _FORM_PARTIES[normed[first]]
+    return cells
 
 
 def _form_cells(rows: list[list[str]], label: str) -> set[tuple[int, int]]:
@@ -308,8 +341,10 @@ class ConstructionAnonymizer:
         is_act = root_low.startswith("ks2") or any(k.lower() in {"actid", "refactid"} for k in root.attrib)
         root_ids = _ACT_ROOT_ID_ATTRS if is_act else _ESTIMATE_ROOT_ID_ATTRS
 
+        parents = {child: parent for parent in root.iter() for child in parent}
         for elem in root.iter():
             tag_low = self._local_name(elem.tag)
+            owner = self._local_name(parents[elem].tag) if elem in parents else ""
 
             # An act line carrying quantity, price and total keeps its arithmetic (see _scale_line).
             line_keys = {k.lower(): k for k in elem.attrib}
@@ -344,6 +379,8 @@ class ConstructionAnonymizer:
             if elem.text and elem.text.strip():
                 if tag_low in _SENSITIVE_TAGS_PREFIX:
                     elem.text = self._code_for(_SENSITIVE_TAGS_PREFIX[tag_low], elem.text)
+                elif tag_low == "name" and owner in _OFFICIAL_NAME_OWNERS:
+                    elem.text = self._code_for(_OFFICIAL_NAME_OWNERS[owner], elem.text)
                 elif tag_low in _MONEY_TAGS:
                     elem.text = self._scale_money_str(elem.text)
                 else:
@@ -397,9 +434,12 @@ class ConstructionAnonymizer:
         headers = [h.strip().lower() for h in rows[head_idx]]
         act_number_cells = _form_cells(rows[:head_idx], "номер документа")
         date_cells = _form_cells(rows[:head_idx], "дата составления")
+        party_cells = _form_party_cells(rows[:head_idx])
         out = [
             [
-                self._code_for("АКТ", cell)
+                self._code_for(party_cells[(r, c)], cell)
+                if (r, c) in party_cells
+                else self._code_for("АКТ", cell)
                 if (r, c) in act_number_cells
                 else self._shift_excel_day(cell)
                 if (r, c) in date_cells
