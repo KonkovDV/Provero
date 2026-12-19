@@ -15,6 +15,7 @@ import io
 import json
 import os
 import random
+import re
 import subprocess  # nosec B404 - runs the CLI under test with fixed arguments
 import sys
 import zipfile
@@ -262,13 +263,16 @@ def test_cli_input_errors_are_in_russian_with_the_original_kept(tmp_path: Path, 
     assert answer["error"].startswith("act.xlsx не открывается как книга Excel")
     assert "not a readable .xlsx workbook" in answer["error_en"]
 
-    ledger = tmp_path / "ks6a.json"
-    ledger.write_text('{"a": 1,}', encoding="utf-8")
     act = str(EXAMPLES / "ks2_07_overpayment.xml")
-    cli_main(
-        ["audit", "--gge", str(EXAMPLES / "moscow_zhk_estimate.gge.xml"), "--ks2", act, "--ks6a", str(ledger)]
-    )
-    answer = json.loads(capsys.readouterr().out)
-    assert (
-        answer["error"] == "файл JSON повреждён: имя поля должно быть в двойных кавычках, строка 1, позиция 9"
-    )
+    estimate = str(EXAMPLES / "moscow_zhk_estimate.gge.xml")
+    # Python 3.13 reports a trailing comma by name, older versions as a missing field name:
+    # both have to reach the user in Russian, with the place of the error.
+    for broken in ('{"a": 1,}', '{"x": ', "[1, 2,]"):
+        ledger = tmp_path / "ks6a.json"
+        ledger.write_text(broken, encoding="utf-8")
+        cli_main(["audit", "--gge", estimate, "--ks2", act, "--ks6a", str(ledger)])
+        message = json.loads(capsys.readouterr().out)["error"]
+        assert message.startswith("файл JSON повреждён: "), message
+        assert "строка 1, позиция" in message, message
+        reason = message.removeprefix("файл JSON повреждён: ")
+        assert not re.search(r"[A-Za-z]{3,}", reason), message  # no English left untranslated

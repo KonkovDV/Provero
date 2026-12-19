@@ -36,6 +36,9 @@ _JSON = {
     "Unterminated string starting at": "незакрытая строка",
     "Extra data": "лишние данные после конца документа",
     "Invalid control character at": "недопустимый управляющий символ",
+    # Python 3.13 names a trailing comma itself; older versions report the missing value.
+    "Illegal trailing comma before end of object": "лишняя запятая перед концом объекта",
+    "Illegal trailing comma before end of array": "лишняя запятая перед концом списка",
 }
 
 
