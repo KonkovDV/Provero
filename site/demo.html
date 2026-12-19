@@ -295,7 +295,7 @@
       <div class="section-head" style="margin-bottom:20px;">
         <div class="section-kicker">Интерактивная браузерная песочница · Реальные вычисления локально в JS (0 байт в сеть)</div>
         <h2>Проверяем строительные акты КС-2 со сметой до оплаты в 1С — находим 1 850 000.06 ₽ расхождений</h2>
-        <p>Все расчёты ниже выполняются <strong>реально в браузере</strong> (парсер XML <span class="mono">DOMParser</span>, импорт локальных <span class="mono">.xml/.csv</span> без отправки в сеть, целочисленная арифметика копеек, генерация протокола 1С и битово-точный <span class="mono">FIPS 180-4 SHA-256</span>) — вы можете редактировать входы или загрузить свой обезличенный файл. Серверное Python-ядро (<span class="mono">provero/</span>), 55 автотестов <span class="mono">pytest</span> и внутренний синтетический тест-стенд <span class="mono">Reliability Lab</span> (1 050 кейсов) проверяются в GitHub Actions CI (вкладка 4).</p>
+        <p>Все расчёты ниже выполняются <strong>реально в браузере</strong> (парсер XML <span class="mono">DOMParser</span>, импорт локальных <span class="mono">.xml/.csv</span> без отправки в сеть, целочисленная арифметика копеек, генерация протокола 1С и битово-точный <span class="mono">FIPS 180-4 SHA-256</span>) — вы можете редактировать входы или загрузить свой обезличенный файл. Серверное Python-ядро (<span class="mono">provero/</span>), 62 автотеста <span class="mono">pytest</span> и внутренний синтетический тест-стенд <span class="mono">Reliability Lab</span> (1 050 кейсов) проверяются в GitHub Actions CI (вкладка 4).</p>
       </div>
 
       <!-- 4 MODE TABS -->
@@ -596,7 +596,7 @@
               <tbody>
                 <tr class="row-highlight">
                   <td><span class="pill pill-green">1. Реализовано и проверено в CI</span></td>
-                  <td>Исполняемый Python MVP <span class="mono">v0.1</span> (<span class="mono">provero/</span>): Минстрой <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV, единицы, НДС 20%/22% (425-ФЗ), сторно, подписанный JSON-протокол для 1С (<span class="mono">onec_bridge.py</span>), генератор CFO-отчётов (<span class="mono">report_generator.py</span>), структурная защита <span class="mono">CaMeL</span>, <span class="mono">RFC 6962 Merkle Ledger</span>, pinned read-only <span class="mono">Dockerfile</span>, <strong>55 автотестов <span class="mono">pytest</span></strong>, <span class="mono">ruff/mypy/bandit</span> и 1 050 кейсов тест-стенда</td>
+                  <td>Исполняемый Python MVP <span class="mono">v0.1</span> (<span class="mono">provero/</span>): Минстрой <span class="mono">.gge</span> РИМ/БИМ, «Гранд-Смета», Excel/CSV, единицы, НДС 20%/22% (425-ФЗ), сторно, подписанный JSON-протокол для 1С (<span class="mono">onec_bridge.py</span>), <span class="mono">Strict I-JSON RFC 7493 / JCS RFC 8785</span>, AST-изолированный «Нотариус» (<span class="mono">verify-protocol</span>), офлайн-анонимайзер (<span class="mono">anonymize</span>), генератор CFO-отчётов, <span class="mono">CaMeL</span>, <span class="mono">RFC 6962/9162 Merkle Ledger</span>, pinned read-only <span class="mono">Dockerfile</span>, <strong>62 автотеста <span class="mono">pytest</span></strong>, <span class="mono">ruff/mypy/bandit/gitleaks/CodeQL</span> и 1 050 кейсов тест-стенда</td>
                   <td><span class="mono">ruff · mypy · bandit · pytest -v · reliability_lab</span> в GitHub Actions CI</td>
                 </tr>
                 <tr>
@@ -990,7 +990,7 @@
 
         return {
           product: "Provero.Stroy Browser Sandbox (live DOMParser JS)",
-          server_mvk_ref: "provero/gge_parser.py (55 pytest + 1 050 Reliability Lab CI)",
+          server_mvk_ref: "provero/gge_parser.py (62 pytest + 1 050 Reliability Lab CI)",
           wdl_spec: "urn:provero:wdl:1.0-rc",
           contour: "CLIENT-SIDE LOCAL EXECUTION / 0 BYTES TO NETWORK",
           object_id: objectId,

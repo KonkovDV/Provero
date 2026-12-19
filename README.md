@@ -16,6 +16,7 @@
   <a href="https://github.com/KonkovDV/Provero/actions/workflows/docs-audit.yml"><img alt="CI" src="https://github.com/KonkovDV/Provero/actions/workflows/docs-audit.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/KonkovDV/Provero/actions/workflows/pages.yml"><img alt="Pages" src="https://github.com/KonkovDV/Provero/actions/workflows/pages.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/KonkovDV/Provero/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/KonkovDV/Provero/actions/workflows/codeql.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/KonkovDV/Provero/actions/workflows/secret-scan.yml"><img alt="Secret Scan" src="https://github.com/KonkovDV/Provero/actions/workflows/secret-scan.yml/badge.svg?branch=main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/KonkovDV/Provero"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/KonkovDV/Provero/badge"></a>
   <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white">
   <img alt="0 Runtime Dependencies" src="https://img.shields.io/badge/runtime_deps-0_stdlib_only-059669">
@@ -154,7 +155,7 @@ Provero/
 ├── tests/                          # 62 автотеста pytest (форматы РФ, 425-ФЗ, AST-изоляция, RFC 8785/9162, анонимайзер, F-01..N-12)
 ├── examples/                       # Фикстуры (.gge, Гранд-Смета, 425-ФЗ НДС 22%, 1С CSV) + sample_shadow_audit_report.md
 ├── .github/workflows/
-│   ├── docs-audit.yml              # CI: ruff + mypy + bandit + 55 pytest + Reliability Lab + Docker + claims lint
+│   ├── docs-audit.yml              # CI: ruff + mypy + bandit + 62 pytest + Reliability Lab + Docker + claims lint
 │   ├── codeql.yml                  # Статический анализ безопасности CodeQL (Python + JS)
 │   ├── scorecard.yml               # Еженедельный аудит цепочки поставок OpenSSF Scorecard
 │   ├── secret-scan.yml             # Сканирование секретов gitleaks (SHA-256 pinned) по всей истории git
