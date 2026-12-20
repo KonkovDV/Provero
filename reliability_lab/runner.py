@@ -25,6 +25,7 @@ import argparse
 import json
 import platform
 import random
+import re
 import statistics
 import sys
 import time
@@ -35,7 +36,7 @@ from pathlib import Path
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
-from provero.gge_parser import ConstructionAuditResult, audit_construction_package
+from provero.gge_parser import ConstructionAuditResult, audit_construction_package, grade_key
 from provero.mandat_engine import AuthorityPackage, evaluate_mandat
 from provero.tabular_io import tabular_ks2_to_xml
 
@@ -79,11 +80,13 @@ def _make_ks2(
     grade: str = "B25",
     unit: str = "м3",
     code: str = "GESN-01",
+    act_total: Decimal | None = None,
 ) -> str:
     t = (Decimal(qty) * price).quantize(Decimal("0.01")) if total is None else total
+    printed = f' actTotal="{act_total:.2f}"' if act_total is not None else ""
     return (
         f'<?xml version="1.0" encoding="UTF-8"?>\n'
-        f'<KS2Act actId="{act_id}">\n'
+        f'<KS2Act actId="{act_id}"{printed}>\n'
         f'  <Line lineNo="1" code="{code}" unit="{unit}" grade="{grade}" '
         f'qty="{qty}" unitPrice="{price:.2f}" total="{t:.2f}"/>\n'
         f"</KS2Act>\n"
@@ -120,13 +123,33 @@ def contract_violations(
         found.append("fine to pay with money stopped")
     if not (0 <= res.acts_clean <= res.acts_checked == acts_submitted):
         found.append("act counts do not add up")
-    # VAT is charged on top of the claim, so excess VAT may exceed the claim itself; every other
-    # finding is capped by the line it comes from.
-    excess_vat = sum(
-        (f.overpayment_rub for f in res.findings if f.finding_type == "VAT_MISMATCH"), Decimal("0")
-    )
+    # VAT and the act's printed totals sit on top of the lines, so their excess may exceed the claim
+    # itself; every other finding is capped by the line it comes from.
+    on_top = {"VAT_MISMATCH", "ACT_TOTAL_MISMATCH"}
+    excess_vat = sum((f.overpayment_rub for f in res.findings if f.finding_type in on_top), Decimal("0"))
     if res.total_claimed_rub > 0 and res.total_overpayment_rub - excess_vat > res.total_claimed_rub + cent:
         found.append("more stopped than claimed, VAT aside")
+    # One VAT rate for the package (425-FZ: by the date of the works) or none; totals follow it.
+    if res.vat_rate_pct is None:
+        if res.total_claimed_vat_rub is not None or res.total_claimed_gross_rub is not None:
+            found.append("VAT totals without a VAT rate")
+    elif (
+        res.total_claimed_vat_rub != (res.total_claimed_rub * res.vat_rate_pct / 100).quantize(cent)
+        or res.total_claimed_gross_rub != res.total_claimed_rub + res.total_claimed_vat_rub
+    ):
+        found.append("VAT totals disagree with the VAT rate")
+    # A substitution needs a grade the act states, and two spellings of one grade (В25, B25) are no swap.
+    for f in res.findings:
+        if f.finding_type in {"MATERIAL_SUBSTITUTION", "STORNO_MATERIAL_MISMATCH"}:
+            stated, approved = (re.findall(r"'([^']*)'", f.detail) + ["", ""])[:2]
+            if not stated or grade_key(stated) == grade_key(approved):
+                found.append("a grade substitution without a different stated grade")
+    # A price overcharge names a billed price above the approved one.
+    for f in res.findings:
+        if f.finding_type == "PRICE_OVERCHARGE":
+            prices = re.findall(r"(-?\d+(?:\.\d+)?) / ", f.detail)
+            if len(prices) < 2 or Decimal(prices[0]) <= Decimal(prices[1]):
+                found.append("a price overcharge without a price above the estimate")
     first, second = res.to_dict(), rerun.to_dict()
     first.pop("elapsed_ms")
     second.pop("elapsed_ms")
@@ -196,9 +219,18 @@ def run_construction_suite(rng: random.Random) -> dict:
                 acts = [_make_ks2(f"KS2-{idx}-KOMPL", 10, base_price, unit="компл")]
             expected_valid = False
         elif kind == "PRICE_OR_MATH":
-            if idx % 2 == 0:
+            if idx % 4 == 0:
+                # Half a per mille on the price: below any percentage allowance, above kopeck rounding.
+                inflated = (base_price * Decimal("1.0005")).quantize(Decimal("0.01"))
+                acts = [_make_ks2(f"KS2-{idx}-PRC-SLICE", base_qty // 2, inflated)]
+            elif idx % 2 == 0:
                 inflated = base_price + Decimal(rng.randint(200, 1500))
                 acts = [_make_ks2(f"KS2-{idx}-PRC", base_qty // 2, inflated)]
+            elif idx % 4 == 3:
+                # Every line in order, the act's «Итого» above them: payment follows «Итого».
+                q = base_qty // 2
+                inflated_sum = Decimal(q) * base_price + Decimal(rng.randint(1, 500000))
+                acts = [_make_ks2(f"KS2-{idx}-SUM", q, base_price, act_total=inflated_sum)]
             else:
                 q = base_qty // 2
                 wrong_total = (Decimal(q) * base_price) + Decimal("25000.00")

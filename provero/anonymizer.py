@@ -36,16 +36,29 @@ from pathlib import Path
 from typing import Any
 
 from provero.gge_parser import (
+    ACT_GROSS_FIELDS,
     ACT_PRICE_FIELDS,
     ACT_QTY_FIELDS,
+    ACT_SUM_FIELDS,
     ACT_TOTAL_FIELDS,
+    ACT_VAT_FIELDS,
     LINE_ARITHMETIC_TOLERANCE_RUB,
+    MAX_FIGURE,
     MONEY_FIELDS,
+    VAT_22_FROM,
     decode_xml_bytes,
 )
-from provero.tabular_io import locate_ks2_header, read_xlsx_rows
+from provero.tabular_io import (
+    SIGNER_LABEL,
+    act_total_rows,
+    is_column_number_row,
+    locate_ks2_header,
+    read_xlsx_sheets,
+    signer_label_cell,
+)
 
 _KOPECK = Decimal("0.01")
+_HALF_KOPECK = Decimal("0.005")
 
 # XML tags and attributes that carry commercial / identifying metadata
 _SENSITIVE_TAGS_PREFIX = {
@@ -58,6 +71,8 @@ _SENSITIVE_TAGS_PREFIX = {
     "supplier": "ПОСТАВЩИК",
     "author": "ИСПОЛНИТЕЛЬ",
     "signedby": "ПОДПИСАНТ",
+    "composefio": "ПОДПИСАНТ",
+    "verifyfio": "ПОДПИСАНТ",
     "address": "АДРЕС",
     "regionname": "РЕГИОН",
     "contractnumber": "ДОГОВОР",
@@ -65,6 +80,9 @@ _SENSITIVE_TAGS_PREFIX = {
     "inn": "ИНН",
     "kpp": "КПП",
 }
+
+# The Minstroy local estimate schema names the construction and the object in a plain <Name>.
+_OFFICIAL_NAME_OWNERS = {"construction": "СТРОЙКА", "object": "ОБЪЕКТ"}
 
 _SENSITIVE_ATTRS_PREFIX = {
     "objectid": "OBJ",
@@ -106,6 +124,46 @@ _RE_ORG_QUOTED = re.compile(
 _RE_IP_PERSON = re.compile(
     r"\bИП\s+[А-ЯЁ][а-яё\-]+(?:\s+[А-ЯЁ][а-яё\-]+|\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.)",
 )
+# A person: «Сидоров С. С.», «С.С. Сидоров», «Иванов Иван Иванович». Work names and rate codes
+# hold no initials or patronymics, so the findings stay the same.
+_RE_PERSON = re.compile(
+    r"\b[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?\s+[А-ЯЁ]\.\s?[А-ЯЁ]\.(?![А-Яа-яЁё])"
+    r"|\b[А-ЯЁ]\.\s?[А-ЯЁ]\.\s?[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?"
+    r"|\b[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?\s+[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+(?:ович|евич|ич|овна|евна|ична|инична)\b"
+)
+# A name after a position, «Прораб Кузнецов Олег»: the position stays, the name is coded.
+_RE_POSITION_NAME = re.compile(
+    r"((?i:\b(?:прораб|мастер|инженер|начальник|директор|представитель|руководитель|технадзор)\w*)"
+    r"(?:\s+(?i:участка|объекта|проекта|технадзора|строительного\s+контроля|заказчика|подрядчика))?\s+)"
+    r"([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?(?:\s+[А-ЯЁ][а-яё]+)?)"
+)
+# An INN without its label: ten or twelve digits that pass the FNS control digits.
+_RE_DIGITS_10_12 = re.compile(r"(?<!\d)(?:\d{12}|\d{10})(?!\d)")
+# An address: two parts or more in a row, «г. Москва, ул. Ленина, д. 5».
+_ADDRESS_PART = r"\b(?:г|ул|д|корп|стр|пр-т|просп|пер|наб|ш|мкр|обл|р-н|пос|кв|оф)\.\s*[А-ЯЁA-Z0-9][\w\-/]*(?:\s+[А-ЯЁ][\w\-]*)*"
+_RE_ADDRESS = re.compile(rf"{_ADDRESS_PART}(?:\s*,\s*{_ADDRESS_PART})+")
+# A contract number after «договор … №»; the word and the date stay (dates are shifted apart).
+_RE_CONTRACT_NO = re.compile(r"((?i:договор)\w*[^№\n]{0,40}№\s*)([0-9A-Za-zА-Яа-яЁё][\w/.\-]*)")
+
+
+def _is_inn(digits: str) -> bool:
+    """The FNS control digits of an INN: 10 digits for an organization, 12 for a person."""
+    d = [int(ch) for ch in digits]
+
+    def check(weights: tuple[int, ...]) -> int:
+        return sum(x * w for x, w in zip(d, weights, strict=False)) % 11 % 10
+
+    if len(d) == 10:
+        return check((2, 4, 10, 3, 5, 9, 4, 6, 8)) == d[9]
+    return (
+        len(d) == 12
+        and check((7, 2, 4, 10, 3, 5, 9, 4, 6, 8)) == d[10]
+        and check((3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)) == d[11]
+    )
+
+
+# Under a «Сдал» / «Принял» label the captions stay; every position and name in the row is coded.
+_SIGNER_CAPTIONS = ("(", "м.п", "м. п")
 _RE_ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _RE_RU_DATE = re.compile(r"\b(\d{2})\.(\d{2})\.(\d{4})\b")
 
@@ -117,6 +175,83 @@ class AnonymizeStats:
     dates_shifted: int
     prices_scaled: int
     pii_patterns_scrubbed: int
+
+
+def _same_vat_side(original: date, shifted: date) -> date:
+    """A shifted date stays on its side of 1 January 2026, so the VAT rate of the act cannot change."""
+    if original >= VAT_22_FROM > shifted:
+        return VAT_22_FROM
+    if original < VAT_22_FROM <= shifted:
+        return VAT_22_FROM - timedelta(days=1)
+    return shifted
+
+
+# The heading of the unified KS-2 form: a label, then the value in the cells to its right.
+_FORM_PARTIES = {
+    "инвестор": "ОРГ",
+    "заказчик": "ОРГ",
+    "заказчик (генподрядчик)": "ОРГ",
+    "подрядчик": "ОРГ",
+    "подрядчик (субподрядчик)": "ОРГ",
+    "стройка": "СТРОЙКА",
+    "объект": "ОБЪЕКТ",
+}
+# Labels that sit in the same rows and are not values: the form's own captions.
+_FORM_CAPTIONS = ("по окпо", "форма по окуд", "код", "вид деятельности по окдп")
+
+
+def _form_party_cells(rows: list[list[str]]) -> dict[tuple[int, int], str]:
+    """Cells of the heading that name a party, a construction or an object, with the code prefix."""
+    cells: dict[tuple[int, int], str] = {}
+    for r, row in enumerate(rows):
+        normed = [" ".join(cell.lower().split()) for cell in row]
+        first = next((c for c, cell in enumerate(normed) if cell), None)
+        if first is None or normed[first] not in _FORM_PARTIES:
+            continue
+        for c in range(first + 1, len(row)):
+            if normed[c] and not normed[c].startswith(_FORM_CAPTIONS):
+                cells[(r, c)] = _FORM_PARTIES[normed[first]]
+    return cells
+
+
+def _contract_number_cells(rows: list[list[str]]) -> set[tuple[int, int]]:
+    """The contract number in the heading: right of «номер» in the row of «Договор подряда (контракт)»."""
+    cells: set[tuple[int, int]] = set()
+    for r, row in enumerate(rows):
+        normed = [" ".join(cell.lower().split()) for cell in row]
+        if not any(cell.startswith("договор") for cell in normed) or "номер" not in normed:
+            continue
+        right = next((c for c in range(normed.index("номер") + 1, len(row)) if normed[c]), None)
+        if right is not None:
+            cells.add((r, right))
+    return cells
+
+
+def _heading_money_rows(rows: list[list[str]]) -> set[int]:
+    """Rows of the heading that state money: «Сметная (договорная) стоимость …». An amount left as it
+    was would give away the coefficient the prices were multiplied by."""
+    return {
+        r
+        for r, row in enumerate(rows)
+        if any(" ".join(cell.lower().split()).startswith("сметная (договорная) стоимость") for cell in row)
+    }
+
+
+def _form_cells(rows: list[list[str]], label: str) -> set[tuple[int, int]]:
+    """Where the unified KS-2 form writes a value under its label («Номер документа», «Дата составления»)."""
+    for r, row in enumerate(rows):
+        labels = [" ".join(cell.lower().split()) for cell in row]
+        if label not in labels:
+            continue
+        c = labels.index(label)
+        for below in range(r + 1, min(r + 4, len(rows))):
+            if c < len(rows[below]) and rows[below][c].strip():
+                return {(below, c)}
+    return set()
+
+
+_EXCEL_DAY = re.compile(r"^(\d{5})(?:\.0+)?$")
+_EXCEL_EPOCH = date(1899, 12, 30)
 
 
 class ConstructionAnonymizer:
@@ -162,7 +297,7 @@ class ConstructionAnonymizer:
         def _repl_iso(match: re.Match[str]) -> str:
             try:
                 dt = date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
-                shifted = dt + timedelta(days=self._shift_days)
+                shifted = _same_vat_side(dt, dt + timedelta(days=self._shift_days))
                 self.dates_shifted += 1
                 return shifted.isoformat()
             except ValueError:
@@ -171,7 +306,7 @@ class ConstructionAnonymizer:
         def _repl_ru(match: re.Match[str]) -> str:
             try:
                 dt = date(int(match.group(3)), int(match.group(2)), int(match.group(1)))
-                shifted = dt + timedelta(days=self._shift_days)
+                shifted = _same_vat_side(dt, dt + timedelta(days=self._shift_days))
                 self.dates_shifted += 1
                 return shifted.strftime("%d.%m.%Y")
             except ValueError:
@@ -180,6 +315,16 @@ class ConstructionAnonymizer:
         out = _RE_ISO_DATE.sub(_repl_iso, text)
         out = _RE_RU_DATE.sub(_repl_ru, out)
         return out
+
+    def _shift_excel_day(self, cell: str) -> str:
+        """A date Excel keeps as a day number (46053 is 31.01.2026) is shifted like a written one."""
+        match = _EXCEL_DAY.match(cell.strip())
+        if match is None or self._shift_days == 0:
+            return self.scrub_free_text(cell)
+        day = _EXCEL_EPOCH + timedelta(days=int(match.group(1)))
+        shifted = _same_vat_side(day, day + timedelta(days=self._shift_days))
+        self.dates_shifted += 1
+        return str((shifted - _EXCEL_EPOCH).days)
 
     def scrub_free_text(self, text: str) -> str:
         if not text:
@@ -192,6 +337,8 @@ class ConstructionAnonymizer:
             (_RE_INN_KPP_OGRN, "РЕКВИЗИТ"),
             (_RE_ORG_QUOTED, "ОРГ"),
             (_RE_IP_PERSON, "ИП"),
+            (_RE_PERSON, "ФИО"),
+            (_RE_ADDRESS, "АДРЕС"),
         ]
         for pattern, prefix in replacements:
 
@@ -203,7 +350,24 @@ class ConstructionAnonymizer:
                 return _sub
 
             out = pattern.sub(_make_sub(prefix), out)
-        return out
+
+        def _keep_label(prefix: str):
+            def _sub(match: re.Match[str]) -> str:
+                self.pii_patterns_scrubbed += 1
+                return match.group(1) + self._code_for(prefix, match.group(2))
+
+            return _sub
+
+        out = _RE_POSITION_NAME.sub(_keep_label("ФИО"), out)
+        out = _RE_CONTRACT_NO.sub(_keep_label("ДОГОВОР"), out)
+
+        def _inn(match: re.Match[str]) -> str:
+            if not _is_inn(match.group(0)):
+                return match.group(0)
+            self.pii_patterns_scrubbed += 1
+            return self._code_for("РЕКВИЗИТ", match.group(0))
+
+        return _RE_DIGITS_10_12.sub(_inn, out)
 
     @staticmethod
     def _number(raw: str | None) -> Decimal | None:
@@ -215,7 +379,8 @@ class ConstructionAnonymizer:
             val = Decimal(cleaned) if cleaned else None
         except InvalidOperation:
             return None
-        return val if val is not None and val.is_finite() else None
+        # A figure the parser refuses (MAX_FIGURE) is no amount to scale, and scaling it could overflow.
+        return val if val is not None and val.is_finite() and val.copy_abs() < MAX_FIGURE else None
 
     def _scale_money_str(self, raw: str) -> str:
         if self._price_scale == Decimal("1"):
@@ -249,6 +414,47 @@ class ConstructionAnonymizer:
         self.prices_scaled += 2
         return format(new_price, "f"), format(new_total, "f")
 
+    def _scale_act_totals(
+        self,
+        lines: tuple[Decimal, Decimal, int],
+        printed_sum: Decimal | None,
+        vat: tuple[Decimal, Decimal] | None,
+        printed_gross: Decimal | None,
+    ) -> tuple[Decimal | None, Decimal | None]:
+        """«Итого» and «Всего по акту» for the scaled lines, so the act-total check gives the same answer.
+
+        `lines` is the sum of the act's line totals before and after scaling and the line count.
+        Each total keeps its gap to what it sums: within rounding as it was, a larger gap (a finding)
+        scaled with the lines and kept above the allowance, the way _scale_line keeps a line's gap.
+        """
+        line_sum, line_sum_s, n = lines
+        ratio = line_sum_s / line_sum if line_sum else self._price_scale
+
+        def gap(value: Decimal, allowance: Decimal) -> Decimal:
+            if value.copy_abs() <= allowance:
+                return value
+            scaled = (value * ratio).quantize(_KOPECK, rounding=ROUND_HALF_UP)
+            floor = allowance + _KOPECK
+            return scaled if scaled.copy_abs() >= floor else floor.copy_sign(value)
+
+        sum_s = None
+        if printed_sum is not None:
+            sum_s = line_sum_s + gap(
+                printed_sum - line_sum, max(LINE_ARITHMETIC_TOLERANCE_RUB, _HALF_KOPECK * n)
+            )
+        gross_s = None
+        if printed_gross is not None:
+            base, base_s = (
+                (printed_sum, sum_s)
+                if printed_sum is not None and sum_s is not None
+                else (line_sum, line_sum_s)
+            )
+            if vat is not None:
+                gross_s = base_s + vat[1] + gap(printed_gross - base - vat[0], LINE_ARITHMETIC_TOLERANCE_RUB)
+            else:  # no VAT row: the gap is nothing or the VAT at the act's rate, which scales with the lines
+                gross_s = base_s + gap(printed_gross - base, LINE_ARITHMETIC_TOLERANCE_RUB)
+        return sum_s, gross_s
+
     @staticmethod
     def _local_name(tag: str) -> str:
         if "}" in tag:
@@ -271,8 +477,18 @@ class ConstructionAnonymizer:
         is_act = root_low.startswith("ks2") or any(k.lower() in {"actid", "refactid"} for k in root.attrib)
         root_ids = _ACT_ROOT_ID_ATTRS if is_act else _ESTIMATE_ROOT_ID_ATTRS
 
+        parents = {child: parent for parent in root.iter() for child in parent}
+        # An act's «Итого» and «Всего по акту» are rebuilt from its scaled lines after the loop.
+        act_keys = {k.lower(): k for k in root.attrib} if is_act else {}
+        sum_key, gross_key, vat_key = (
+            next((act_keys[n.lower()] for n in names if n.lower() in act_keys), None)
+            for names in (ACT_SUM_FIELDS, ACT_GROSS_FIELDS, ACT_VAT_FIELDS)
+        )
+        totals_before = {k: self._number(root.attrib[k]) for k in (sum_key, gross_key, vat_key) if k}
+        line_sum, line_sum_s, n_lines = Decimal("0"), Decimal("0"), 0
         for elem in root.iter():
             tag_low = self._local_name(elem.tag)
+            owner = self._local_name(parents[elem].tag) if elem in parents else ""
 
             # An act line carrying quantity, price and total keeps its arithmetic (see _scale_line).
             line_keys = {k.lower(): k for k in elem.attrib}
@@ -286,8 +502,13 @@ class ConstructionAnonymizer:
                     elem.attrib[qty_key], elem.attrib[price_key], elem.attrib[total_key]
                 )
                 if scaled is not None:
+                    line_sum += self._number(elem.attrib[total_key]) or Decimal("0")
+                    line_sum_s += Decimal(scaled[1])
+                    n_lines += 1
                     elem.attrib[price_key], elem.attrib[total_key] = scaled
                     done = {price_key, total_key}
+            if elem is root:
+                done |= {k for k in (sum_key, gross_key) if k}
 
             # Anonymize sensitive attributes (preserving actId <-> refActId & objectId consistency)
             for attr_key, attr_val in list(elem.attrib.items()):
@@ -307,11 +528,26 @@ class ConstructionAnonymizer:
             if elem.text and elem.text.strip():
                 if tag_low in _SENSITIVE_TAGS_PREFIX:
                     elem.text = self._code_for(_SENSITIVE_TAGS_PREFIX[tag_low], elem.text)
+                elif tag_low == "name" and owner in _OFFICIAL_NAME_OWNERS:
+                    elem.text = self._code_for(_OFFICIAL_NAME_OWNERS[owner], elem.text)
                 elif tag_low in _MONEY_TAGS:
                     elem.text = self._scale_money_str(elem.text)
                 else:
                     elem.text = self.scrub_free_text(elem.text)
 
+        if self._price_scale != Decimal("1") and (sum_key or gross_key):
+            vat_before = totals_before.get(vat_key) if vat_key else None
+            vat_after = self._number(root.attrib[vat_key]) if vat_key else None
+            sum_s, gross_s = self._scale_act_totals(
+                (line_sum, line_sum_s, n_lines),
+                totals_before.get(sum_key) if sum_key else None,
+                (vat_before, vat_after) if vat_before is not None and vat_after is not None else None,
+                totals_before.get(gross_key) if gross_key else None,
+            )
+            for key, value in ((sum_key, sum_s), (gross_key, gross_s)):
+                if key and value is not None:
+                    root.attrib[key] = format(value, "f")
+                    self.prices_scaled += 1
         return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
 
     def anonymize_csv_bytes(self, raw_bytes: bytes) -> str:
@@ -332,8 +568,11 @@ class ConstructionAnonymizer:
         return self._rows_to_csv(self.anonymize_rows(rows), delim)
 
     def anonymize_xlsx_bytes(self, raw_bytes: bytes) -> str:
-        """Anonymize the first worksheet of an .xlsx act or KS-6a into UTF-8 CSV (`;`)."""
-        return self._rows_to_csv(self.anonymize_rows(read_xlsx_rows(raw_bytes)), ";")
+        """Anonymize the visible worksheet the parser reads (the one with a KS-2 table, else the first:
+        a KS-6a) into UTF-8 CSV (`;`). Hidden sheets, rows and columns do not leave the customer."""
+        sheets = read_xlsx_sheets(raw_bytes)
+        act = next((rows for rows in sheets if len(rows) >= 2 and locate_ks2_header(rows) is not None), None)
+        return self._rows_to_csv(self.anonymize_rows(act or (sheets[0] if sheets else [])), ";")
 
     @staticmethod
     def _rows_to_csv(rows: list[list[str]], delim: str) -> str:
@@ -348,19 +587,52 @@ class ConstructionAnonymizer:
             return []
         located = locate_ks2_header(rows)
         line_cols: tuple[int, int, int] | None = None
+        totals: dict[str, int] = {}
+        code_col: int | None = None
         if located is None:
             head_idx, money_cols, act_cols = 0, set(), set()
         else:
             head_idx, col_map = located
+            totals, code_col = act_total_rows(rows, head_idx, col_map), col_map["code"]
             money_cols = {col_map[k] for k in ("price", "total") if col_map[k] is not None}
             act_cols = {col_map["ref_act"]} if col_map["ref_act"] is not None else set()
             qty_col, price_col, total_col = col_map["qty"], col_map["price"], col_map["total"]
             if qty_col is not None and price_col is not None and total_col is not None:
                 line_cols = (qty_col, price_col, total_col)
         headers = [h.strip().lower() for h in rows[head_idx]]
-        out = [[self.scrub_free_text(cell) for cell in row] for row in rows[:head_idx]]
+        act_number_cells = _form_cells(rows[:head_idx], "номер документа")
+        date_cells = _form_cells(rows[:head_idx], "дата составления")
+        party_cells = _form_party_cells(rows[:head_idx])
+        contract_cells = _contract_number_cells(rows[:head_idx])
+        money_rows = _heading_money_rows(rows[:head_idx])
+        out = [
+            [
+                self._code_for(party_cells[(r, c)], cell)
+                if (r, c) in party_cells
+                else self._code_for("АКТ", cell)
+                if (r, c) in act_number_cells
+                else self._code_for("ДОГОВОР", cell)
+                if (r, c) in contract_cells
+                else self._shift_excel_day(cell)
+                if (r, c) in date_cells
+                else self._scale_money_str(cell)
+                if r in money_rows and self._number(cell) is not None
+                else self.scrub_free_text(cell)
+                for c, cell in enumerate(row)
+            ]
+            for r, row in enumerate(rows[:head_idx])
+        ]
         out.append(list(rows[head_idx]))
+        line_sum, line_sum_s, n_lines = Decimal("0"), Decimal("0"), 0
         for row in rows[head_idx + 1 :]:
+            signer = self._signer_row(row)
+            if signer is not None:
+                out.append(signer)
+                continue
+            if is_column_number_row(row):
+                # «1 2 3 … 8» under the unified form's header is layout, not a work line to scale.
+                out.append(list(row))
+                continue
             new_row: list[str] = []
             scaled_line: dict[int, str] = {}
             if line_cols is not None and max(line_cols) < len(row):
@@ -368,12 +640,23 @@ class ConstructionAnonymizer:
                 scaled = self._scale_line(row[q], row[pr], row[tot])
                 if scaled is not None:
                     scaled_line = {pr: scaled[0], tot: scaled[1]}
+                    code = (
+                        row[code_col].strip().lower() if code_col is not None and code_col < len(row) else ""
+                    )
+                    if code and not code.startswith(("итого", "всего", "ндс")):  # a work line to the parser
+                        line_sum += self._number(row[tot]) or Decimal("0")
+                        line_sum_s += Decimal(scaled[1])
+                        n_lines += 1
             for idx, cell in enumerate(row):
                 if idx in scaled_line:
                     new_row.append(scaled_line[idx])
                     continue
                 hdr = headers[idx] if idx < len(headers) else ""
-                if idx in act_cols or (located is None and any(tok in hdr for tok in _CSV_ACT_HEADER_TOKENS)):
+                if line_cols is not None and idx == line_cols[0]:
+                    new_row.append(cell)  # a quantity: no name or number to hide, nothing to scale
+                elif idx in act_cols or (
+                    located is None and any(tok in hdr for tok in _CSV_ACT_HEADER_TOKENS)
+                ):
                     new_row.append(self._code_for("АКТ", cell))
                 elif idx in money_cols or (
                     located is None and any(tok in hdr for tok in _CSV_MONEY_HEADER_TOKENS)
@@ -384,6 +667,42 @@ class ConstructionAnonymizer:
                 else:
                     new_row.append(self.scrub_free_text(cell))
             out.append(new_row)
+        if (
+            line_cols is not None
+            and self._price_scale != Decimal("1")
+            and ("sum" in totals or "gross" in totals)
+        ):
+            tot = line_cols[2]
+            amount = {kind: self._number(rows[i][tot]) for kind, i in totals.items()}
+            vat_s = self._number(out[totals["vat"]][tot]) if "vat" in totals else None
+            vat = amount.get("vat")
+            sum_s, gross_s = self._scale_act_totals(
+                (line_sum, line_sum_s, n_lines),
+                amount.get("sum"),
+                (vat, vat_s) if vat is not None and vat_s is not None else None,
+                amount.get("gross"),
+            )
+            for kind, value in (("sum", sum_s), ("gross", gross_s)):
+                if kind in totals and value is not None:
+                    out[totals[kind]][tot] = format(value, "f")
+        return out
+
+    def _signer_row(self, row: list[str]) -> list[str] | None:
+        """A «Сдал» / «Принял» row with every position and name coded, or None for another row."""
+        first = signer_label_cell(row)
+        head = SIGNER_LABEL.match(row[first].strip()) if first is not None else None
+        if first is None or head is None:
+            return None
+        out = list(row)
+        label = row[first].strip()
+        if label[head.end() :].strip():  # «Сдал: прораб Сидоров С. С.» in one cell
+            out[first] = (
+                label[: head.end()].rstrip() + " " + self._code_for("ПОДПИСАНТ", label[head.end() :].strip())
+            )
+        for c in range(first + 1, len(row)):
+            cell = row[c].strip()
+            if cell and not cell.lower().startswith(_SIGNER_CAPTIONS):
+                out[c] = self._code_for("ПОДПИСАНТ", cell)
         return out
 
     def anonymize_ks6a_json_str(self, json_text: str) -> str:

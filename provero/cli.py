@@ -91,209 +91,233 @@ def main(argv: list[str] | None = None) -> int:
     _utf8_streams()
     parser = argparse.ArgumentParser(
         prog="provero",
-        description="Provero — checks KS-2 acts against the approved estimate before they are paid in 1C",
+        add_help=False,
+        description="Проверо.Строй: проверка актов КС-2 по утверждённой смете до оплаты в 1С",
         allow_abbrev=False,
     )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}", help="Показать версию и выйти"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     # Subcommand 1: Provero.Stroy construction audit
     p_audit = sub.add_parser(
         "audit",
-        help="Verify KS-2 (.xml/.xlsx/.csv) acts against approved .gge or Grand-Smeta estimate",
+        help="Проверить акты КС-2 (.xml, .xlsx, .csv) по смете Минстроя или «Гранд-Сметы»",
         allow_abbrev=False,
+        add_help=False,
     )
-    p_audit.add_argument("--gge", required=True, type=Path, help="Path to .gge / Grand-Smeta XML")
+    p_audit.add_argument(
+        "--gge", required=True, type=Path, help="Смета: XML по схемам Минстроя или выгрузка «Гранд-Сметы»"
+    )
     p_audit.add_argument(
         "--ks2",
         required=True,
         nargs="+",
         type=Path,
-        help="One or more KS-2 act paths (.xml, .xlsx, .csv, .tsv)",
+        help="Один или несколько актов КС-2: .xml, .xlsx, .csv, .tsv",
     )
     p_audit.add_argument(
         "--ks6a",
         type=Path,
         default=None,
-        help="Optional prior KS-6a cumulative quantities (.json, .xlsx, .csv)",
+        help="Журнал КС-6а с уже оплаченными объёмами: .json, .xlsx, .csv",
     )
     p_audit.add_argument(
         "--known-acts",
         nargs="*",
         default=None,
-        help="Optional list of previously verified act IDs permitted as STORNO refActId targets",
+        help="Номера ранее принятых актов, на которые могут ссылаться сторно",
+    )
+    p_audit.add_argument(
+        "--vat-rate",
+        default=None,
+        help="Ставка НДС подрядчика, если смета её не указывает (в XML Минстроя её нет): 22, 20, 10, 7, 5 или 0",
+    )
+    p_audit.add_argument(
+        "--approval-limit",
+        default=None,
+        help="Сумма к оплате в рублях, выше которой протокол требует подписи контролёра (по умолчанию 5000000)",
     )
     p_audit.add_argument(
         "--supplement",
         type=Path,
         default=None,
-        help="Optional untrusted supplement text file to scan for OWASP ASI01 injections",
+        help="Текст от подрядчика (например, допсоглашение) для проверки на скрытые команды",
     )
     p_audit.add_argument(
         "--iban",
         type=str,
         default=None,
-        help="Optional payment account (IBAN / R/s) to authorize through CaMeL guard",
+        help="Расчётный счёт получателя: программа проверит, откуда он взят",
     )
     p_audit.add_argument(
         "--iban-source",
         type=str,
         default="erp_master",
-        help="Provenance source label for --iban (e.g. erp_master or contractor_pdf)",
+        help="Откуда взят счёт: erp_master (справочник 1С) или contractor_pdf (документ подрядчика)",
     )
     p_audit.add_argument(
         "--iban-untrusted",
         action="store_true",
-        help="Mark --iban as UNTRUSTED provenance (tests CaMeL taint blocking)",
+        help="Считать счёт взятым из недоверенного источника",
     )
     p_audit.add_argument(
         "--ledger-file",
         type=Path,
         default=None,
-        help="Optional append-only JSONL file path for persistent Merkle ledger",
+        help="Файл журнала проверок (JSONL); без него журнал живёт только до конца прогона",
     )
     p_audit.add_argument(
         "--signing-key-file",
         type=Path,
         default=None,
-        help="Optional path to HMAC-SHA256 signing key file (alternative: PROVERO_SIGNING_KEY env)",
+        help="Файл ключа подписи протокола (или переменная окружения PROVERO_SIGNING_KEY)",
     )
     p_audit.add_argument(
         "--out",
         type=Path,
         default=None,
-        help="Optional path to write JSON Evidence Bundle or 1C protocol",
+        help="Куда записать результат: JSON проверки или протокол для 1С",
     )
     p_audit.add_argument(
         "--format",
         choices=("provero-json", "1c-json"),
         default="provero-json",
-        help="Output schema: native provero-json or 1C:USO/ERP exchange protocol (1c-json)",
+        help="Формат результата: provero-json или протокол для 1С (1c-json)",
     )
     p_audit.add_argument(
         "--report-md",
         type=Path,
         default=None,
-        help="Optional path to write the report for the finance director in Markdown (Russian)",
+        help="Куда записать отчёт для финансового директора (Markdown)",
     )
     p_audit.add_argument(
         "--report-html",
         type=Path,
         default=None,
-        help="Optional path to write the same report as a standalone printable HTML page",
+        help="Куда записать тот же отчёт страницей HTML для печати",
     )
 
     # Subcommand 2: Provero.Mandat authority check
     p_mandat = sub.add_parser(
         "mandat",
-        help="Evaluate corporate authority rules (Provero.Mandat) from a JSON package",
+        help="Проверить полномочия подписанта по пакету JSON (задел, в версию 0.1 не входит)",
         allow_abbrev=False,
+        add_help=False,
     )
     p_mandat.add_argument(
         "--package",
         required=True,
         type=Path,
-        help="Path to JSON authority package file",
+        help="Файл пакета полномочий (JSON)",
     )
     p_mandat.add_argument(
         "--ledger-file",
         type=Path,
         default=None,
-        help="Optional append-only JSONL file path for persistent Merkle ledger",
+        help="Файл журнала проверок (JSONL); без него журнал живёт только до конца прогона",
     )
     p_mandat.add_argument(
         "--out",
         type=Path,
         default=None,
-        help="Optional path to write JSON Mandat verdict",
+        help="Куда записать решение (JSON)",
     )
 
     # Subcommand 3: Offline customer-side archive anonymizer (from KonkovDV/SynAPS-ProgramPlan)
     p_anon = sub.add_parser(
         "anonymize",
-        help="Anonymize an estimate, KS-2 acts and KS-6a on the customer's machine before an archive audit",
+        help="Обезличить смету, акты КС-2 и журнал КС-6а на компьютере заказчика перед аудитом архива",
         allow_abbrev=False,
+        add_help=False,
     )
-    p_anon.add_argument("--gge", required=True, type=Path, help="Path to .gge / Grand-Smeta XML")
+    p_anon.add_argument(
+        "--gge", required=True, type=Path, help="Смета: XML по схемам Минстроя или выгрузка «Гранд-Сметы»"
+    )
     p_anon.add_argument(
         "--ks2",
         required=True,
         nargs="+",
         type=Path,
-        help="One or more KS-2 files (.xml, .xlsx, .csv, .tsv) to anonymize",
+        help="Акты КС-2 для обезличивания: .xml, .xlsx, .csv, .tsv",
     )
     p_anon.add_argument(
         "--ks6a",
         type=Path,
         default=None,
-        help="Optional KS-6a cumulative file (.json, .xlsx, .csv, .tsv) to anonymize",
+        help="Журнал КС-6а для обезличивания: .json, .xlsx, .csv, .tsv",
     )
     p_anon.add_argument(
         "--out-dir",
         required=True,
         type=Path,
-        help="Destination directory for anonymized package files",
+        help="Папка для обезличенных файлов",
     )
     p_anon.add_argument(
         "--shift-days",
         type=int,
         default=0,
-        help="Optional constant day shift for ISO and DD.MM.YYYY dates (default: 0)",
+        help="Сдвинуть даты на столько дней; через 1 января 2026 года даты не переходят (по умолчанию 0)",
     )
     p_anon.add_argument(
         "--price-scale",
         type=str,
         default="1",
-        help="Optional positive constant Decimal factor to scale unit prices/totals (default: 1)",
+        help="Умножить цены и суммы на этот коэффициент, больше нуля (по умолчанию 1)",
     )
     p_anon.add_argument(
         "--salt",
         type=str,
         default="",
-        help="Optional in-memory salt for hash-based pseudonym codes (never written to disk)",
+        help="Соль для кодов-псевдонимов: хранится только в памяти, на диск не пишется",
     )
 
     # Subcommand 4: Independent Notary protocol verification (from KonkovDV/Poruchenie)
     p_verify = sub.add_parser(
         "verify-protocol",
-        help="Independently verify a 1C JSON protocol using the isolated Notary checker",
+        help="Проверить протокол для 1С отдельно от ядра программы",
         allow_abbrev=False,
+        add_help=False,
     )
     p_verify.add_argument(
         "--protocol",
         required=True,
         type=Path,
-        help="Path to Provero.1C.ПротоколВерификацииКС2.v1 JSON file",
+        help="Файл протокола Provero.1C.ПротоколВерификацииКС2.v1 (JSON)",
     )
     p_verify.add_argument(
         "--signing-key-file",
         type=Path,
         default=None,
-        help="Optional path to HMAC-SHA256 key file (alternative: PROVERO_SIGNING_KEY env)",
+        help="Файл ключа подписи (или переменная окружения PROVERO_SIGNING_KEY)",
     )
     p_verify.add_argument(
         "--require-hmac",
         action="store_true",
-        help="Fail closed if HMAC-SHA256 signature is absent or invalid",
+        help="Считать протокол без подписи или с неверной подписью недействительным",
     )
     p_verify.add_argument(
         "--max-age-seconds",
         type=int,
         default=None,
-        help="Optional maximum protocol age in seconds (anti-replay freshness check)",
+        help="Наибольший возраст протокола в секундах: защита от повторной отправки",
     )
     p_verify.add_argument(
         "--expected-root",
         type=str,
         default=None,
-        help="Optional anchored RFC 6962 Merkle root hex digest to cross-check",
+        help="Корень журнала проверок (hex), сохранённый вне этого компьютера, для сверки",
     )
     p_verify.add_argument(
         "--proof-json",
         type=Path,
         default=None,
-        help="Optional JSON file containing compact RFC 9162 inclusion proof list of hex hashes",
+        help="Файл JSON с доказательством, что запись есть в журнале (список хешей)",
     )
+
+    for each in (parser, p_audit, p_mandat, p_anon, p_verify):
+        each.add_argument("-h", "--help", action="help", help="Показать эту справку и выйти")
 
     args = parser.parse_args(argv)
 
@@ -331,6 +355,11 @@ def main(argv: list[str] | None = None) -> int:
                     proposed_iban = TaintedValue.trusted(args.iban, args.iban_source)
 
             sign_key = _resolve_signing_key(args.signing_key_file)
+            approval_limit = _parse_optional_decimal(args.approval_limit, "--approval-limit")
+            if approval_limit is None:
+                approval_limit = Decimal("5000000")
+            if not approval_limit.is_finite() or approval_limit <= 0:
+                raise ValueError("--approval-limit must be a positive amount of roubles")
             contract = WDLContract(
                 contract_id="urn:provero:construction:ks2-audit:v1",
                 intent="Deterministic KS-2 verification against Minstroy .gge / Grand-Smeta estimate",
@@ -338,10 +367,11 @@ def main(argv: list[str] | None = None) -> int:
                 verifier_id="provero_deterministic_verifier_v1",
                 min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
                 autonomy_level="A3",
-                hard_ruin_limit_rub=Decimal("5000000"),
+                hard_ruin_limit_rub=approval_limit,
             )
             kernel = ProveroKernel(
                 autonomy_level=AutonomyLevel.A3_BOUNDED_FINANCE,
+                hard_ruin_limit_rub=approval_limit,
                 ledger_storage_path=args.ledger_file,
                 ledger_signing_key=sign_key,
             )
@@ -354,6 +384,7 @@ def main(argv: list[str] | None = None) -> int:
                 proposed_payment_iban=proposed_iban,
                 payment_amount_rub=None,
                 known_prior_act_ids=set(args.known_acts) if args.known_acts else None,
+                vat_rate_pct=_parse_optional_decimal(args.vat_rate, "--vat-rate"),
             )
 
             proto_1c = to_1c_protocol(report, signing_key=sign_key)

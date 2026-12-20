@@ -56,6 +56,20 @@ PACKAGES: dict[str, tuple[str, list[str], str | None, str, tuple[str, ...]]] = {
         "VERIFIED",
         ("GS-MOSCOW-KORP-14",),
     ),
+    "lsr-1.09+form": (
+        "lsr_bim_1_09.gge",
+        ["ks2_unified_form.csv"],
+        None,
+        "VERIFIED",
+        ("Северный", "Корпус 14, монолитный каркас", "Монолит-Строй"),
+    ),
+    "unified-form": (
+        "grand_smeta_export.xml",
+        ["ks2_unified_form.csv"],
+        None,
+        "VERIFIED",
+        ("Монолит-Строй", "Девелопер Север"),
+    ),
     "grand-smeta+xlsx": (
         "grand_smeta_export.xml",
         ["ks2_from_1c.xlsx"],
@@ -87,6 +101,8 @@ def _source(tmp_path: Path, name: str) -> Path:
 
 def _audit(gge: Path, acts: list[Path], ks6a: Path | None, out: Path) -> dict[str, Any]:
     argv = ["audit", "--gge", str(gge), "--ks2", *map(str, acts), "--format", "1c-json", "--out", str(out)]
+    # The controller's limit is no finding: out of reach, the verdict shows the findings alone.
+    argv += ["--approval-limit", "1000000000000"]
     if ks6a is not None:
         argv += ["--ks6a", str(ks6a)]
     assert cli_main(argv) in (0, 2)  # a verdict either way, never an input error

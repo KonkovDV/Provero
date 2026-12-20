@@ -51,21 +51,30 @@ def _verdict_label_ru(verdict: str) -> tuple[str, str]:
     return f"Оплату остановить ({verdict})", "blocked"
 
 
+# What the report is, in law: advice to the person who decides (the customer's authorized officer).
+ADVICE_NOTE = (
+    "Это вывод проверки, а не решение об оплате: решает уполномоченное лицо заказчика. "
+    "Отказ принять работы оформляют мотивированным отказом (ст. 753 ГК РФ); "
+    "за просрочку оплаты принятых работ договор или закон может предусматривать неустойку."
+)
+
+
 def _finding_label_ru(ftype: str) -> str:
     labels = {
         "DOUBLE_BILLING": "Объём сверх сметы с учётом прошлых актов",
-        "MATERIAL_SUBSTITUTION": "Подмена марки материала",
+        "MATERIAL_SUBSTITUTION": "Марка материала не совпадает со сметой",
         "UNIT_MISMATCH": "Несоответствие единиц измерения",
         "PRICE_OVERCHARGE": "Завышение единичной расценки",
         "ARITHMETIC_MISMATCH": "Арифметическая ошибка строки",
         "ACT_ARITHMETIC_DRIFT": "Накопленное расхождение итогов акта",
+        "ACT_TOTAL_MISMATCH": "Итог акта не сходится со строками",
         "VAT_MISMATCH": "Расхождение расчёта НДС",
-        "UNKNOWN_GGE_CODE": "Позиция отсутствует в смете",
+        "UNKNOWN_CODE": "Позиции нет в смете",
         "AMBIGUOUS_SECTION_CODE": "Неоднозначный код без указания раздела",
         "EXCESSIVE_STORNO": "Сторно превышает ранее принятый объём",
         "UNVERIFIED_STORNO_REF": "Сторно ссылается на неподтверждённый акт",
         "STORNO_PRICE_MISMATCH": "Сторно по другой цене",
-        "STORNO_MATERIAL_MISMATCH": "Подмена материала в сторно-акте",
+        "STORNO_MATERIAL_MISMATCH": "Марка в сторно-акте не совпадает со сметой",
         "DUPLICATE_ACT_ID": "Повторное предъявление номера акта",
         "MALFORMED_XML": "Некорректный или небезопасный файл",
         "MALFORMED_KS6A": "Некорректные данные журнала КС-6а",
@@ -96,7 +105,7 @@ def render_shadow_audit_markdown(
     lines: list[str] = [
         f"# Проверка актов КС-2 перед оплатой, объект `{audit['object_id']}`",
         "",
-        f"> Решение для 1С: **{label_ru}** (`{verdict}`)  ",
+        f"> Вывод проверки для 1С: **{label_ru}** (`{verdict}`)  ",
         f"> Формат сметы: `{audit.get('estimate_format', 'gge')}` · сформирован {ts} · обращений к нейросети: {audit['llm_calls']}",
         "",
         "## 1. Итог",
@@ -105,8 +114,8 @@ def render_shadow_audit_markdown(
         "| :--- | ---: |",
         f"| Проверено актов КС-2 | {audit['acts_checked']}, без замечаний: {audit['acts_clean']} |",
         f"| Предъявлено подрядчиком к оплате, без НДС | {_fmt_rub(claimed)} |",
-        f"| Подтверждённая переплата: объём, цена, арифметика | **{_fmt_rub(confirmed)}** |",
-        f"| Риск подмены материала, нужен акт технадзора | **{_fmt_rub(risk)}** |",
+        f"| Переплата по расчёту: объём, цена, арифметика | **{_fmt_rub(confirmed)}** |",
+        f"| Резерв: марка материала не совпадает, оценка, нужна проверка на объекте | **{_fmt_rub(risk)}** |",
         f"| Остановлено до устранения расхождений | **{_fmt_rub(total_block)}** |",
         f"| Время проверки | {_fmt_ms(audit['elapsed_ms'])} |",
     ]
@@ -117,7 +126,7 @@ def render_shadow_audit_markdown(
             f"{_fmt_rub(audit['total_claimed_vat_rub'])} и {_fmt_rub(audit['total_claimed_gross_rub'])} |"
         )
 
-    lines.extend(["", "## 2. Расхождения", ""])
+    lines.extend(["", f"{ADVICE_NOTE}", "", "## 2. Расхождения", ""])
     if not findings:
         lines.append(
             "Расхождений не найдено: акты совпадают со сметой и с объёмами, уже оплаченными по КС-6а."
@@ -162,9 +171,9 @@ def render_shadow_audit_markdown(
     )
     if protocol_1c is not None:
         hmac_status = (
-            "подписан HMAC-SHA256"
+            "защищён кодом HMAC-SHA256 (это не электронная подпись)"
             if "ПодписьHMACSHA256" in protocol_1c
-            else "без подписи HMAC, только SHA-256"
+            else "без кода HMAC, только SHA-256"
         )
         lines.extend(
             [
@@ -234,9 +243,9 @@ def render_shadow_audit_html(
     proto_block = ""
     if protocol_1c is not None:
         hmac_label = (
-            "подписан HMAC-SHA256"
+            "защищён кодом HMAC-SHA256 (это не электронная подпись)"
             if "ПодписьHMACSHA256" in protocol_1c
-            else "без подписи HMAC, только SHA-256"
+            else "без кода HMAC, только SHA-256"
         )
         proto_block = (
             f"<div><strong>Протокол для 1С:</strong> <span class='mono'>{esc(protocol_1c['СтатусВерификации'])}</span>, "
@@ -294,8 +303,8 @@ def render_shadow_audit_html(
 
     <div class="kpis">
       <div class="kpi"><div class="kpi-v">{esc(_fmt_rub(claimed))}</div><div class="kpi-l">Предъявлено по актам КС-2</div></div>
-      <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(confirmed))}</div><div class="kpi-l">Подтверждённая переплата</div></div>
-      <div class="kpi"><div class="kpi-v amber">{esc(_fmt_rub(risk))}</div><div class="kpi-l">Риск подмены материала</div></div>
+      <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(confirmed))}</div><div class="kpi-l">Переплата по расчёту</div></div>
+      <div class="kpi"><div class="kpi-v amber">{esc(_fmt_rub(risk))}</div><div class="kpi-l">Резерв: марка не совпадает, оценка</div></div>
       <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(total_block))}</div><div class="kpi-l">Остановлено до оплаты</div></div>
     </div>
 
@@ -311,7 +320,8 @@ def render_shadow_audit_html(
     </div>
 
     <div class="foot">
-      Отчёт собран «Проверо.Строй» на компьютере заказчика, без обращений к нейросети. Он сверяет документы со сметой и не заменяет проверку объёмов на площадке.
+      {esc(ADVICE_NOTE)}<br>
+      Отчёт собран «Проверо.Строй» без обращений к нейросети и без отправки файлов в сеть. Он сверяет документы со сметой и не заменяет проверку объёмов на площадке.
     </div>
   </div>
 </body>

@@ -142,6 +142,18 @@ def test_estimate_and_act_xml_answer_damage_with_valueerror() -> None:
         )
 
 
+def test_an_official_estimate_answers_damage_with_valueerror() -> None:
+    """The Minstroy schema nests prices and codes deeper; a damaged file must still be an input error."""
+    rng = random.Random(SEED + 12)
+    lsr = (EXAMPLES / "lsr_bim_1_09.gge").read_bytes()
+    act = (EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")
+    for blob in mutations(lsr, rng, ROUNDS // 2):
+        text = blob.decode("utf-8", errors="replace")
+        answers_with_valueerror(parse_estimate_full, text)
+        answers_with_valueerror(audit_construction_package, text, [act])
+        answers_with_valueerror(ConstructionAnonymizer(price_scale=Decimal("0.9")).anonymize_xml_str, text)
+
+
 def test_csv_and_ks6a_files_answer_damage_with_valueerror(tmp_path: Path) -> None:
     rng = random.Random(SEED + 1)
     target = tmp_path / "act.csv"
@@ -150,6 +162,16 @@ def test_csv_and_ks6a_files_answer_damage_with_valueerror(tmp_path: Path) -> Non
         answers_with_valueerror(tabular_ks2_to_xml, target)
         answers_with_valueerror(load_tabular_ks6a, target)
         answers_with_valueerror(ConstructionAnonymizer(salt="fuzz").anonymize_csv_bytes, blob)
+
+
+def test_a_damaged_unified_form_answers_with_valueerror(tmp_path: Path) -> None:
+    """The unified KS-2 form adds a header block, a split header and a VAT row to break."""
+    rng = random.Random(SEED + 11)
+    target = tmp_path / "act.csv"
+    for blob in mutations((EXAMPLES / "ks2_unified_form.csv").read_bytes(), rng, ROUNDS // 2):
+        target.write_bytes(blob)
+        answers_with_valueerror(tabular_ks2_to_xml, target)
+        answers_with_valueerror(ConstructionAnonymizer(salt="fuzz", shift_days=-60).anonymize_csv_bytes, blob)
 
 
 def test_damaged_xlsx_workbooks_answer_with_valueerror(tmp_path: Path) -> None:

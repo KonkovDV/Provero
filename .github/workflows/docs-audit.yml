@@ -85,9 +85,11 @@ jobs:
             --shift-days 90 \
             --price-scale 1.5 > /tmp/cli_anon.json
           EXIT_ANON=$?
+          # 5 144 117,88 to pay with VAT is above the default 5 million: set the controller's limit higher.
           python -m provero.cli audit \
             --gge examples/grand_smeta_export.xml \
             --ks2 examples/ks2_from_1c.csv \
+            --approval-limit 10000000 \
             --format 1c-json \
             --out /tmp/cli_gs.json
           EXIT_GS=$?

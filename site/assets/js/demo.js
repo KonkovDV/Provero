@@ -90,6 +90,7 @@
         UNIT_MISMATCH: "другая единица измерения",
         PRICE_OVERCHARGE: "цена выше сметной",
         ARITHMETIC_MISMATCH: "ошибка арифметики",
+        ACT_TOTAL_MISMATCH: "итог акта не сходится со строками",
         UNKNOWN_CODE: "позиции нет в смете",
         MALFORMED_XML: "файл не прочитан"
       };
@@ -100,6 +101,59 @@
 
       function ruUnit(u) {
         return String(u).replace(/м3$/, "м³").replace(/м2$/, "м²");
+      }
+
+      // One unit written several ways (provero/unit_normalizer.py knows these and the scaled ones too).
+      function unitKey(u) {
+        const s = normHeader(u).replace(/\.$/, "").replace(/\s/g, "");
+        if (/^(м3|м³|куб\.?м|м\.?куб)$/.test(s)) return "м3";
+        if (/^(м2|м²|кв\.?м|м\.?кв)$/.test(s)) return "м2";
+        if (/^(т|тн|тонна|тонн)$/.test(s)) return "т";
+        if (/^(шт|штук|штука)$/.test(s)) return "шт";
+        if (/^(м|пм|п\.м|пог\.?м|м\.п)$/.test(s)) return "м";
+        return s;
+      }
+
+      // «ГЭСН 06-01-001-01» and «гэсн06-01-001-01» are one rate code (provero/gge_parser.py: code_key).
+      function codeKey(code) {
+        return String(code || "").replace(/\s+/g, "").toUpperCase().replace(/Ё/g, "Е");
+      }
+
+      // «100 м3 бетона»: a multiplier, a unit and the words a rate adds after it.
+      function unitParts(u) {
+        const scaled = /^\s*(\d+(?:[.,]\d+)?)\s+(.+)$/.exec(String(u || ""));
+        const mult = scaled ? Number(scaled[1].replace(",", ".")) : 1;
+        const rest = scaled ? scaled[2] : String(u || "");
+        const known = ["м3", "м2", "т", "шт", "м"];
+        const whole = unitKey(rest);
+        const head = unitKey(rest.trim().split(/\s+/)[0] || "");
+        return { mult: mult > 0 ? mult : 1, base: known.indexOf(whole) >= 0 ? whole : (known.indexOf(head) >= 0 ? head : whole) };
+      }
+
+      // В25 written in Cyrillic and B25 in Latin are one grade (provero/gge_parser.py: grade_key).
+      const GRADE_LOOKALIKES = { "А": "A", "В": "B", "С": "C", "Е": "E", "К": "K", "М": "M", "Н": "H", "О": "O", "Р": "P", "Т": "T", "Х": "X", "У": "Y", "Д": "D" };
+      function gradeKey(g) {
+        return String(g || "").toUpperCase().replace(/\s+/g, "")
+          .replace(/[АВСЕКМНОРТХУД]/g, function (ch) { return GRADE_LOOKALIKES[ch]; }).replace(",", ".");
+      }
+
+      // The grade a line states (provero/gge_parser.py: billed_grade). A grade column, even an empty
+      // one, is a claim; when it gives the approved grade but the work name gives only another one
+      // («Бетон В15» with B25 in the column), the name wins.
+      function billedGrade(grade, stated, name, approved) {
+        const kind = gradeKey(approved).charAt(0);
+        const pattern = /(?:^|[^0-9A-Za-zА-Яа-яЁё])([ABDMFWАВДМ] ?\d{1,4}(?:[,.]\d)?(?: ?[CС])?)(?![0-9A-Za-zА-Яа-яЁё])/g;
+        const named = [];
+        let m;
+        while (kind && name && (m = pattern.exec(name)) !== null) {
+          if (gradeKey(m[1]).charAt(0) === kind) named.push(m[1]);
+        }
+        const same = named.filter(function (g) { return gradeKey(g) === gradeKey(approved); });
+        const fromName = named.length ? (same.length ? same[0] : named[0]) : null;
+        if (grade || stated) {
+          return gradeKey(grade) === gradeKey(approved) && fromName !== null ? fromName : grade;
+        }
+        return fromName;
       }
 
       function escHtml(s) {
@@ -188,37 +242,194 @@
       let latestEvidence = null;
       let latest1CProtocol = null;
 
-      function csvToKs2Xml(csvText, fileName) {
-        const lines = csvText.split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
-        if (lines.length < 2) throw new Error("CSV содержит менее 2 строк");
-        const delim = (lines[0].split(";").length >= lines[0].split(",").length) ? ";" : ",";
-        const splitRow = function (r) { return r.split(delim).map(function (c) { return c.trim().replace(/^"|"$/g, ""); }); };
-        const hdr = splitRow(lines[0]).map(function (h) { return h.toLowerCase(); });
-        const findCol = function (keys) {
-          for (let i = 0; i < hdr.length; i++) {
-            if (keys.some(function (k) { return hdr[i].indexOf(k) !== -1; })) return i;
+      // The rules below mirror provero/tabular_io.py: a KS-2 table as 1C prints it.
+      function decodeUpload(buffer, isXml) {
+        const bytes = new Uint8Array(buffer);
+        if (isXml) {
+          const head = new TextDecoder("utf-8").decode(bytes.slice(0, 256));
+          const declared = /^\s*<\?xml[^>]*encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/.exec(head);
+          if (declared) {
+            try { return new TextDecoder(declared[1].toLowerCase()).decode(bytes); } catch (e) { /* unknown label: read as below */ }
           }
-          return -1;
+        }
+        try {
+          return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        } catch (e) {
+          return new TextDecoder("windows-1251").decode(bytes); // a CSV saved by 1C on Windows
+        }
+      }
+
+      function parseCsv(text) {
+        const sample = text.split(/\r?\n/).slice(0, 10).join("\n");
+        const delim = (sample.split(";").length >= sample.split(",").length) ? ";" : ",";
+        const rows = [];
+        let row = [];
+        let cell = "";
+        let quoted = false;
+        const endRow = function () {
+          row.push(cell.trim());
+          cell = "";
+          if (row.some(function (c) { return c; })) rows.push(row);
+          row = [];
         };
-        const iCode = findCol(["шифр", "код", "code", "обоснован"]);
-        const iUnit = findCol(["ед", "unit"]);
-        const iGrade = findCol(["марк", "класс", "grade"]);
-        const iQty = findCol(["кол", "объем", "объём", "qty"]);
-        const iPrice = findCol(["стоимость ед", "цен", "price"]);
-        const iTotal = findCol(["сумм", "всего", "итого", "total"]);
-        if (iCode < 0 || iQty < 0 || iPrice < 0) throw new Error("В CSV не найдены обязательные колонки Код/Шифр, Кол-во, Цена");
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          if (quoted) {
+            if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+            else if (ch === '"') { quoted = false; }
+            else { cell += ch; }
+          } else if (ch === '"') { quoted = true; }
+          else if (ch === delim) { row.push(cell.trim()); cell = ""; }
+          else if (ch === "\r" || ch === "\n") {
+            if (ch === "\r" && text[i + 1] === "\n") i++;
+            endRow();
+          } else { cell += ch; }
+        }
+        endRow();
+        return rows;
+      }
+
+      function normHeader(s) {
+        return String(s || "").toLowerCase().replace(/ё/g, "е").split(/\s+/).filter(Boolean).join(" ");
+      }
+
+      function claimCol(row, used, exact, contains) {
+        const normed = row.map(normHeader);
+        for (let i = 0; i < normed.length; i++) {
+          if (!used.has(i) && exact.indexOf(normed[i]) !== -1) { used.add(i); return i; }
+        }
+        for (let i = 0; i < normed.length; i++) {
+          if (!used.has(i) && normed[i] && contains.some(function (a) { return normed[i].indexOf(a) !== -1; })) { used.add(i); return i; }
+        }
+        return -1;
+      }
+
+      function matchHeader(row) {
+        const used = new Set();
+        const name = claimCol(row, used, ["наименование", "наименование работ", "наименование работ и затрат", "name"], ["наименование", "описание работ"]);
+        const code = claimCol(row, used, ["код", "шифр", "обоснование", "расценка", "код гэсн", "code", "gesn"], ["шифр", "обоснование", "код расценки", "единичной расценки", "номер расценки"]);
+        const price = claimCol(row, used, ["цена", "цена за ед", "цена за ед.", "стоимость ед", "стоимость ед.", "unitprice", "price"], ["цена за ед", "стоимость ед", "расценка за ед"]);
+        const total = claimCol(row, used, ["сумма", "всего", "итого", "стоимость", "стоимость всего", "total", "sum"], ["сумма", "стоимость всего", "всего руб", "стоимость"]);
+        const qty = claimCol(row, used, ["кол-во", "количество", "объем", "qty", "quantity"], ["кол-во", "количество", "объем"]);
+        if (code < 0 || qty < 0 || price < 0) return null;
+        return {
+          name: name, code: code, price: price, total: total, qty: qty,
+          unit: claimCol(row, used, ["ед. изм.", "ед. изм", "ед.изм.", "ед.изм", "единица", "unit"], ["ед. изм", "ед.изм", "единица измерения"]),
+          grade: claimCol(row, used, ["марка", "марка материала", "класс материала", "класс", "grade"], ["марка", "класс материала"]),
+          section: claimCol(row, used, ["раздел", "глава", "section", "chapter"], ["раздел"])
+        };
+      }
+
+      function locateHeader(rows) {
+        for (let i = 0; i < Math.min(rows.length, 30); i++) {
+          const single = matchHeader(rows[i]);
+          if (single) return { index: i, cols: single };
+          if (i + 1 < rows.length) {
+            const below = rows[i + 1];
+            const width = Math.max(rows[i].length, below.length);
+            const merged = [];
+            for (let k = 0; k < width; k++) {
+              merged.push([rows[i][k] || "", below[k] || ""].map(function (s) { return s.trim(); }).filter(Boolean).join(" "));
+            }
+            const pair = matchHeader(merged);
+            if (pair) return { index: i + 1, cols: pair };
+          }
+        }
+        return null;
+      }
+
+      function isColumnNumberRow(row) {
+        const values = row.map(function (c) { return c.trim(); }).filter(Boolean);
+        if (values.length < 3 || !values.every(function (v) { return /^\d+$/.test(v); })) return false;
+        const first = Number(values[0]);
+        return values.every(function (v, k) { return Number(v) === first + k; });
+      }
+
+      // «Сдал» / «Принял» with a position and a name, and the captions under the lines, are no work
+      // lines (provero/tabular_io.py: is_signature_row).
+      function isSignatureRow(row) {
+        const values = row.map(function (c) { return c.trim(); }).filter(Boolean);
+        if (!values.length) return false;
+        if (/^(?:сдал|принял)(?![а-яё])/i.test(values[0])) return true;
+        return values.every(function (v) { return /^(?:\(.*\)|м\.\s?п\.?)$/i.test(v); });
+      }
+
+      function formDate(raw) {
+        const ru = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(raw.trim());
+        if (ru) {
+          const d = new Date(Date.UTC(Number(ru[3]), Number(ru[2]) - 1, Number(ru[1])));
+          if (d.getUTCDate() !== Number(ru[1]) || d.getUTCMonth() !== Number(ru[2]) - 1) throw new Error("Не читается дата акта «" + raw.trim() + "»");
+          return ru[3] + "-" + ru[2].padStart(2, "0") + "-" + ru[1].padStart(2, "0");
+        }
+        return /^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) ? raw.trim() : "";
+      }
+
+      function csvToKs2Xml(csvText, fileName) {
+        const rows = parseCsv(csvText);
+        if (rows.length < 2) throw new Error("CSV содержит менее 2 строк");
+        const found = locateHeader(rows);
+        if (!found) throw new Error("Не найдена строка заголовков акта КС-2: нужны столбцы «Код» или «Шифр», «Кол-во» и «Цена»");
+        const cols = found.cols;
+        const cell = function (r, key) { return cols[key] >= 0 && cols[key] < r.length ? r[cols[key]].trim() : ""; };
+        // The unified form names the act and its date above the table.
+        let number = "";
+        let day = "";
+        for (let i = 0; i < found.index && !number && !day; i++) {
+          const labels = rows[i].map(normHeader);
+          const cNum = labels.indexOf("номер документа");
+          const cDate = labels.indexOf("дата составления");
+          if (cNum < 0 || cDate < 0) continue;
+          for (let j = i + 1; j < Math.min(i + 4, found.index); j++) {
+            if ((rows[j][cNum] || "").trim() || (rows[j][cDate] || "").trim()) {
+              number = (rows[j][cNum] || "").trim();
+              day = formDate(rows[j][cDate] || "");
+              break;
+            }
+          }
+        }
+        const headerWords = new Set([found.index - 1, found.index].filter(function (k) { return k >= 0; }).map(function (k) { return normHeader(rows[k][cols.code] || ""); }).filter(Boolean));
         const escAttr = function (v) { return String(v || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"); };
         const xmlLines = [];
-        for (let r = 1; r < lines.length; r++) {
-          const cols = splitRow(lines[r]);
-          const code = cols[iCode] || "";
-          if (!code || /^(итого|всего|ндс)/i.test(code)) continue;
-          const q = (cols[iQty] || "0").replace(/\s/g, "").replace(",", ".");
-          const p = (cols[iPrice] || "0").replace(/\s/g, "").replace(",", ".");
-          const t = (iTotal >= 0 && cols[iTotal]) ? cols[iTotal].replace(/\s/g, "").replace(",", ".") : (Number(q) * Number(p)).toFixed(2);
-          xmlLines.push('  <Line lineNo="' + (xmlLines.length + 1) + '" code="' + escAttr(code) + '" unit="' + escAttr(iUnit >= 0 ? cols[iUnit] : "") + '" grade="' + escAttr(iGrade >= 0 ? cols[iGrade] : "") + '" qty="' + escAttr(q) + '" unitPrice="' + escAttr(p) + '" total="' + escAttr(t) + '"/>');
+        let section = "";
+        let vat = "";
+        let actSum = "";
+        let actGross = "";
+        const amount = /^-?\d[\d \u00a0]*(?:[.,]\d+)?$/;
+        for (let r = found.index + 1; r < rows.length; r++) {
+          const row = rows[r];
+          if (isColumnNumberRow(row) || isSignatureRow(row)) continue;
+          const code = cell(row, "code");
+          if (code && headerWords.has(normHeader(code))) continue; // the header repeated on the next page
+          const label = normHeader(cell(row, "name") || row.find(function (c) { return c.trim(); }) || "");
+          if (!code || /^(итого|всего|ндс)/i.test(code)) {
+            const opens = /^(?:раздел\s+)?(\d+(?:\.\d+)*)\.?\s+\S/.exec(label);
+            const vatLabel = normHeader(code) || label;
+            // The act's «Итого» (the last), its VAT row (the first) and «Всего по акту» (the last):
+            // payment follows them (provero/tabular_io.py: act_total_rows).
+            const hasAmount = amount.test(cell(row, "total"));
+            if (hasAmount && /^итого(?:\s+по\s+акту)?(?:\s+без\s+ндс)?\s*:?$/.test(vatLabel)) actSum = cell(row, "total");
+            else if (hasAmount && /^всего(?:\s+по\s+акту)?(?:\s*\(?с\s+(?:учетом\s+)?ндс\)?)?\s*:?$/.test(vatLabel)) actGross = cell(row, "total");
+            else if (cols.section < 0 && opens) section = opens[1];
+            else if (!vat && hasAmount && /^(?:итого\s+|в том числе\s+|в т\. ?ч\.\s+)?(?:сумма\s+)?ндс(?![а-яё])/.test(vatLabel) && !/всего|с ндс|без ндс/.test(vatLabel)) vat = cell(row, "total");
+            continue;
+          }
+          const q = cell(row, "qty").replace(/[\s\u00a0]/g, "").replace(",", ".");
+          const p = cell(row, "price").replace(/[\s\u00a0]/g, "").replace(",", ".");
+          const tRaw = cell(row, "total");
+          const t = tRaw ? tRaw.replace(/[\s\u00a0]/g, "").replace(",", ".") : (Number(q) * Number(p)).toFixed(2);
+          xmlLines.push('  <Line lineNo="' + (xmlLines.length + 1) + '" code="' + escAttr(code) + '"' +
+            ((cell(row, "section") || section) ? ' section="' + escAttr(cell(row, "section") || section) + '"' : "") +
+            (cell(row, "name") ? ' name="' + escAttr(cell(row, "name")) + '"' : "") +
+            ' unit="' + escAttr(cell(row, "unit")) + '"' + (cols.grade >= 0 ? ' grade="' + escAttr(cell(row, "grade")) + '"' : "") + ' qty="' + escAttr(q) +
+            '" unitPrice="' + escAttr(p) + '" total="' + escAttr(t) + '"/>');
         }
-        return '<?xml version="1.0" encoding="UTF-8"?>\n<KS2Act actId="' + escAttr((fileName || "KS2-CSV").replace(/\.[^.]+$/, "")) + '">\n' + xmlLines.join("\n") + "\n</KS2Act>";
+        if (!xmlLines.length) throw new Error("В таблице нет ни одной строки работ");
+        const actId = number || (fileName || "KS2-CSV").replace(/\.[^.]+$/, "");
+        return '<?xml version="1.0" encoding="UTF-8"?>\n<KS2Act actId="' + escAttr(actId) + '"' +
+          (day ? ' date="' + day + '"' : "") + (vat ? ' vatTotal="' + escAttr(vat.replace(/[\s\u00a0]/g, "").replace(",", ".")) + '"' : "") +
+          (actSum ? ' actTotal="' + escAttr(actSum.replace(/[\s\u00a0]/g, "").replace(",", ".")) + '"' : "") +
+          (actGross ? ' actTotalWithVat="' + escAttr(actGross.replace(/[\s\u00a0]/g, "").replace(",", ".")) + '"' : "") +
+          '>\n' + xmlLines.join("\n") + "\n</KS2Act>";
       }
 
       document.getElementById("upload-gge").addEventListener("change", function (ev) {
@@ -226,11 +437,11 @@
         if (!f) return;
         const reader = new FileReader();
         reader.onload = function () {
-          inGge.value = String(reader.result || "");
+          inGge.value = decodeUpload(reader.result, true);
           document.getElementById("upload-status").textContent = "Загружена смета локально (0 байт в сеть): " + f.name;
           btnCase1.click();
         };
-        reader.readAsText(f, "UTF-8");
+        reader.readAsArrayBuffer(f);
       });
 
       document.getElementById("upload-ks2").addEventListener("change", function (ev) {
@@ -238,16 +449,17 @@
         if (!f) return;
         const reader = new FileReader();
         reader.onload = function () {
-          const raw = String(reader.result || "");
+          const isXml = /\.xml$/i.test(f.name);
+          const raw = decodeUpload(reader.result, isXml);
           try {
-            inKs2.value = /\.xml$/i.test(f.name) ? raw : csvToKs2Xml(raw, f.name);
+            inKs2.value = isXml ? raw : csvToKs2Xml(raw, f.name);
             document.getElementById("upload-status").textContent = "Загружен КС-2 локально (0 байт в сеть): " + f.name;
             btnCase1.click();
           } catch (err) {
             document.getElementById("upload-status").textContent = "Ошибка чтения файла: " + err.message;
           }
         };
-        reader.readAsText(f, "UTF-8");
+        reader.readAsArrayBuffer(f);
       });
 
       function runRealConstructionAudit(ggeXml, ks2Xml, ks6aRaw) {
@@ -275,10 +487,48 @@
           }
           const ggeRoot = ggeDoc.documentElement;
           objectId = ggeRoot.getAttribute("objectId") || findChildText(ggeRoot, ["ObjectCode", "ObjectId", "Cipher"]) || "UNKNOWN";
+          // The rules below mirror provero/gge_parser.py: the demo format and the Minstroy schema
+          // (Construction / Section / Item / Cost or a resource), codes compared without spaces.
+          const items = [];
+          const child = function (node, name) {
+            for (let c = node.firstElementChild; c; c = c.nextElementSibling) {
+              if (c.localName.toLowerCase() === name.toLowerCase()) return c;
+            }
+            return null;
+          };
+          const pathText = function (node) {
+            let cur = node;
+            for (let k = 1; k < arguments.length && cur; k++) cur = child(cur, arguments[k]);
+            return cur && cur.textContent.trim() ? cur.textContent.trim() : null;
+          };
+          const sectionOf = function (node) {
+            for (let up = node.parentNode; up && up.nodeType === 1; up = up.parentNode) {
+              if (/^(section|chapter)$/i.test(up.localName)) {
+                return (up.getAttribute("number") || up.getAttribute("Number") || pathText(up, "Code") || pathText(up, "Number") || "").trim();
+              }
+            }
+            return "";
+          };
           const allNodes = ggeRoot.getElementsByTagName("*");
           for (let i = 0; i < allNodes.length; i++) {
             const n = allNodes[i];
             if (n.localName !== "Item") continue;
+            const cost = child(n, "Cost");
+            const resource = ["Material", "Machine", "Equipment", "Transport"].map(function (r) { return child(n, r); }).filter(Boolean)[0] || null;
+            const body = cost || resource;
+            if (body && child(body, "Code")) {
+              const prefix = pathText(body, "Prefix") || "";
+              const raw = pathText(body, "Code") || "";
+              const code = codeKey(raw).indexOf(codeKey(prefix)) === 0 ? raw : prefix + raw;
+              const qty = parseNum(cost ? (pathText(cost, "QuantityTotal") || pathText(cost, "Quantity")) : (pathText(body, "ConsumptionTotal") || pathText(body, "Consumption")));
+              const current = parseNum(pathText(n, "Totals", "Current"));
+              let price = Number.isFinite(current) && qty > 0 ? current / qty : parseNum(cost ? pathText(cost, "PerUnit", "Current", "Total") : pathText(body, "PricePerUnitCur"));
+              if (!Number.isFinite(price) || !Number.isFinite(qty)) throw new Error("Не указана цена или количество для " + code);
+              const name = pathText(body, "Name") || code;
+              const named = /(?:^|[^0-9A-Za-zА-Яа-яЁё])([ABDMFWАВДМ] ?\d{1,4}(?:[,.]\d)?(?: ?[CС])?)(?![0-9A-Za-zА-Яа-яЁё])/.exec(name);
+              items.push({ code: code, name: name, unit: pathText(body, "Unit") || "", grade: named ? named[1] : "", qty: qty, unitPrice: Math.round(price * 100) / 100, section: sectionOf(n), position: pathText(body, "Num") || "" });
+              continue;
+            }
             const code = (n.getAttribute("code") || findChildText(n, ["Code", "Justification", "Cipher"]) || "").trim();
             if (!code) throw new Error("У позиции сметы <Item> отсутствует код");
             const qty = parseNum(n.getAttribute("qty") || findChildText(n, ["Quantity", "Volume", "Qty"]));
@@ -289,19 +539,46 @@
               unitPrice = Math.round((totalCost / qty) * 100) / 100;
             }
             if (!Number.isFinite(qty) || qty < 0 || unitPrice < 0) throw new Error("Некорректное число в позиции " + code);
-            estimate[code] = {
+            items.push({
               code: code,
               name: (n.getAttribute("name") || findChildText(n, ["Name", "Caption"]) || code).trim(),
               unit: (n.getAttribute("unit") || findChildText(n, ["Unit", "Measure"]) || "").trim(),
               grade: (n.getAttribute("grade") || findChildText(n, ["MaterialGrade", "Grade"]) || "").trim(),
               qty: qty,
-              unitPrice: unitPrice
-            };
+              unitPrice: unitPrice,
+              section: sectionOf(n),
+              position: ""
+            });
           }
-          if (!Object.keys(estimate).length) throw new Error("Смета .gge не содержит позиций <Item>");
+          if (!items.length) throw new Error("Смета не содержит позиций <Item>");
+          items.forEach(function (it) { estimate[(it.section ? it.section + "::" : "") + it.code] = it; });
+
+          const sameCode = function (code) { return items.filter(function (it) { return codeKey(it.code) === codeKey(code); }); };
+          const resolve = function (code, section, position) {
+            const same = sameCode(code);
+            if (section) {
+              const inSection = same.filter(function (it) { return it.section === section; });
+              if (inSection.length === 1) return inSection[0];
+            }
+            if (same.length === 1) return same[0];
+            if (position && code.replace(/[\s\-\u2013\u2014]/g, "") === "") {
+              const cited = items.filter(function (it) { return it.position === position && (!section || !it.section || it.section === section); });
+              if (cited.length === 1) return cited[0];
+            }
+            return null;
+          };
+          const ks6aKey = function (k) {
+            const cut = k.lastIndexOf("::");
+            return cut >= 0 ? k.slice(0, cut) + "::" + codeKey(k.slice(cut + 2)) : codeKey(k);
+          };
+          const cumKeyOf = function (ref) {
+            const own = (ref.section ? ref.section + "::" : "") + codeKey(ref.code);
+            if (sameCode(ref.code).length > 1) return own;
+            return (own in cumulative) ? own : ((codeKey(ref.code) in cumulative) ? codeKey(ref.code) : own);
+          };
 
           const parsedKs6a = JSON.parse(ks6aRaw || "{}");
-          Object.keys(parsedKs6a).forEach(function (k) { cumulative[k] = parseNum(parsedKs6a[k]) || 0; });
+          Object.keys(parsedKs6a).forEach(function (k) { cumulative[ks6aKey(k)] = parseNum(parsedKs6a[k]) || 0; });
 
           const ks2Doc = parser.parseFromString(ks2Xml, "application/xml");
           if (ks2Doc.getElementsByTagName("parsererror").length) {
@@ -317,41 +594,72 @@
             const code = (ln.getAttribute("code") || "").trim();
             const unit = (ln.getAttribute("unit") || "").trim();
             const grade = (ln.getAttribute("grade") || "").trim();
+            const workName = (ln.getAttribute("name") || "").trim();
             const billedQty = parseNum(ln.getAttribute("qty"));
             const unitPrice = parseNum(ln.getAttribute("unitPrice"));
             const claimedTotal = parseNum(ln.getAttribute("total"));
+            const ref = resolve(code, (ln.getAttribute("section") || "").trim(), (ln.getAttribute("estimatePosition") || "").trim());
 
-            if (!estimate[code]) {
-              findings.push({ type: "UNKNOWN_CODE", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: Math.max(0, Math.round(claimedTotal * 100)), detail: "Код работы '" + code + "' отсутствует в утверждённой смете .gge", val: "VAL-2" });
+            if (!ref) {
+              const noCode = code.replace(/[\s\-\u2013\u2014]/g, "") === "";
+              findings.push({ type: "UNKNOWN_CODE", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: Math.max(0, Math.round(claimedTotal * 100)), detail: noCode ? "В строке акта нет шифра расценки (стоит «" + code + "»): сопоставить её со сметой нельзя" : "Кода работ «" + code + "» нет в утверждённой смете", val: "VAL-2" });
               continue;
             }
-            const ref = estimate[code];
             const expectedKop = Math.round(billedQty * unitPrice * 100);
             const claimedKop = Math.round(claimedTotal * 100);
             if (Math.abs(claimedKop - expectedKop) > 50) {
               findings.push({ type: "ARITHMETIC_MISMATCH", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: Math.max(0, claimedKop - expectedKop), detail: "Арифметика строки: заявлено " + fmtRub(claimedKop / 100) + " ≠ кол-во × цена (" + fmtRub(expectedKop / 100) + ")", val: "VAL-1" });
             }
-            if (unit !== ref.unit) {
+            const billedUnit = unitParts(unit);
+            const refUnit = unitParts(ref.unit);
+            if (billedUnit.base !== refUnit.base) {
               findings.push({ type: "UNIT_MISMATCH", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: Math.max(0, claimedKop), detail: "Подмена единицы измерения: в КС-2 «" + ruUnit(unit) + "», в смете «" + ruUnit(ref.unit) + "»", val: "VAL-2" });
+              continue;
             }
-            if (ref.grade && grade !== ref.grade) {
-              const subKop = Math.round(billedQty * ref.unitPrice * 0.15 * 100);
-              findings.push({ type: "MATERIAL_SUBSTITUTION", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: subKop, detail: ref.name + ": марка «" + grade + "» вместо утверждённой в смете «" + ref.grade + "» (оценка риска — 15 % стоимости строки)", val: "VAL-2" });
+            // «м3» in the act against «100 м3» in the estimate: 100 m3 of the act are 1 unit of the estimate.
+            const scale = billedUnit.mult / refUnit.mult;
+            const qtyRef = billedQty * scale;
+            const priceRef = unitPrice / scale;
+            const stated = ref.grade ? billedGrade(grade, ln.hasAttribute("grade"), workName, ref.grade) : null;
+            if (stated !== null && gradeKey(stated) !== gradeKey(ref.grade)) {
+              const subKop = Math.round(qtyRef * ref.unitPrice * 0.15 * 100);
+              findings.push({ type: "MATERIAL_SUBSTITUTION", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: subKop, detail: ref.name + ": марка «" + stated + "» вместо утверждённой в смете «" + ref.grade + "» (оценка риска — 15 % стоимости строки)", val: "VAL-2" });
             }
-            if (unitPrice > ref.unitPrice * 1.001) {
-              const overKop = Math.round((unitPrice - ref.unitPrice) * billedQty * 100);
-              findings.push({ type: "PRICE_OVERCHARGE", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: overKop, detail: "Завышение расценки: " + fmtRub(unitPrice) + " > лимита сметы " + fmtRub(ref.unitPrice), val: "VAL-2" });
+            // A kopeck of the estimate's rounding plus a kopeck of the act's, in estimate units
+            // (provero/gge_parser.py: price_rounding_slack); a share of a percent is not allowed.
+            if (priceRef > ref.unitPrice + 0.01 + 0.01 / scale + 1e-9) {
+              const overKop = Math.round((priceRef - ref.unitPrice) * qtyRef * 100);
+              findings.push({ type: "PRICE_OVERCHARGE", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: overKop, detail: "Завышение расценки: " + fmtRub(priceRef) + " > лимита сметы " + fmtRub(ref.unitPrice), val: "VAL-2" });
             }
-            const prevQty = cumulative[code] || 0;
-            const newQty = prevQty + billedQty;
-            if (newQty > ref.qty) {
+            const cumKey = cumKeyOf(ref);
+            const prevQty = cumulative[cumKey] || 0;
+            const newQty = prevQty + qtyRef;
+            if (newQty > ref.qty + 1e-9) {
               const excess = newQty - Math.max(prevQty, ref.qty);
               if (excess > 0) {
                 const dblKop = Math.round(excess * ref.unitPrice * 100);
-                findings.push({ type: "DOUBLE_BILLING", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: dblKop, detail: ref.name + ": накопленный объём " + newQty + " " + ruUnit(ref.unit) + " (КС-6а: " + prevQty + " + КС-2: " + billedQty + ") превышает лимит сметы " + ref.qty + " " + ruUnit(ref.unit) + " на " + excess + " " + ruUnit(ref.unit), val: "VAL-2" });
+                findings.push({ type: "DOUBLE_BILLING", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: dblKop, detail: ref.name + ": накопленный объём " + newQty + " " + ruUnit(ref.unit) + " (КС-6а: " + prevQty + " + КС-2: " + qtyRef + ") превышает лимит сметы " + ref.qty + " " + ruUnit(ref.unit) + " на " + excess + " " + ruUnit(ref.unit), val: "VAL-2" });
               }
             }
-            cumulative[code] = newQty;
+            cumulative[cumKey] = newQty;
+          }
+          // The totals the act prints (provero/gge_parser.py: ACT_TOTAL_MISMATCH). «Всего по акту» is
+          // checked here only against «Итого» plus the act's VAT row; without that row the program
+          // also accepts the VAT at the estimate's rate, which the demo does not read.
+          const root = ks2Doc.documentElement;
+          let linesKop = 0;
+          for (let i = 0; i < lineNodes.length; i++) linesKop += Math.round(parseNum(lineNodes[i].getAttribute("total")) * 100);
+          const sumKop = root.hasAttribute("actTotal") ? Math.round(parseNum(root.getAttribute("actTotal")) * 100) : null;
+          const slackKop = Math.max(2, 0.5 * lineNodes.length);
+          if (sumKop !== null && Math.abs(sumKop - linesKop) > slackKop) {
+            findings.push({ type: "ACT_TOTAL_MISMATCH", act_id: actId, line_no: 0, gge_code: "ACT-TOTAL", overpayment_kop: Math.max(0, sumKop - linesKop), detail: "«Итого» в акте " + fmtRub(sumKop / 100) + ", а сумма его строк " + fmtRub(linesKop / 100), val: "VAL-1" });
+          }
+          if (root.hasAttribute("actTotalWithVat") && root.hasAttribute("vatTotal")) {
+            const grossKop = Math.round(parseNum(root.getAttribute("actTotalWithVat")) * 100);
+            const expectedKop = (sumKop !== null ? sumKop : linesKop) + Math.round(parseNum(root.getAttribute("vatTotal")) * 100);
+            if (Math.abs(grossKop - expectedKop) > 2) {
+              findings.push({ type: "ACT_TOTAL_MISMATCH", act_id: actId, line_no: 0, gge_code: "ACT-GROSS", overpayment_kop: Math.max(0, grossKop - expectedKop), detail: "«Всего по акту» " + fmtRub(grossKop / 100) + ", а итог с НДС должен быть " + fmtRub(expectedKop / 100), val: "VAL-1" });
+            }
           }
         } catch (err) {
           findings.push({ type: "MALFORMED_XML", act_id: actId, line_no: 0, gge_code: "N/A", overpayment_kop: 0, detail: err.message, val: "VAL-0" });

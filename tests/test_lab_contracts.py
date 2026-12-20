@@ -44,3 +44,24 @@ def test_contracts_catch_a_broken_result() -> None:
     )
 
     assert "a second run gave a different answer" in contract_violations(good, lost_risk, 1)
+
+
+def test_contracts_catch_vat_totals_and_false_substitutions() -> None:
+    good = _demo()
+    no_rate = dataclasses.replace(good, vat_rate_pct=None, total_claimed_vat_rub=Decimal("1.00"))
+    assert "VAT totals without a VAT rate" in contract_violations(no_rate, no_rate, 1)
+
+    rated = dataclasses.replace(
+        good,
+        vat_rate_pct=Decimal("22"),
+        total_claimed_vat_rub=Decimal("1.00"),
+        total_claimed_gross_rub=good.total_claimed_rub + Decimal("1.00"),
+    )
+    assert "VAT totals disagree with the VAT rate" in contract_violations(rated, rated, 1)
+
+    swap = next(f for f in good.findings if f.finding_type == "MATERIAL_SUBSTITUTION")
+    same = dataclasses.replace(swap, detail=swap.detail.replace("'A400'", "'А500С'"))  # Cyrillic A500C
+    look_alike = dataclasses.replace(good, findings=[same if f is swap else f for f in good.findings])
+    assert "a grade substitution without a different stated grade" in contract_violations(
+        look_alike, look_alike, 1
+    )

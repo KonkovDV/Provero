@@ -71,12 +71,13 @@ scripts: demo.js
             </label>
             <span id="upload-status" class="mono u-ac9fcce"></span>
           </div>
+          <p class="no-print calc-note">Демо читает смету в формате демо-комплекта или в XML по схеме Минстроя и акт КС-2 в XML или CSV, в том числе по унифицированной форме из 1С в кодировке windows-1251. Сметы «Гранд-Сметы» и журналы КС-6а из Excel читает сама программа: <code>provero audit</code>.</p>
 
           <details class="no-print u-8b36b73">
             <summary class="u-2305685">Изменить входные данные и посмотреть пересчёт</summary>
             <div class="u-86fcdcd">
               <div>
-                <label class="mono u-061c15b">1. Смета Минстроя (XML, РИМ 3.01)</label>
+                <label class="mono u-061c15b">1. Демо-смета (упрощённый XML)</label>
                 <textarea id="in-gge" rows="9" class="mono u-81c3121"></textarea>
               </div>
               <div>
@@ -250,7 +251,7 @@ scripts: demo.js
               <tbody>
                 <tr class="row-highlight">
                   <td><span class="pill pill-green">Работает и проверяется автоматически</span></td>
-                  <td>Версия 0.1: сметы Минстроя (РИМ и БИМ), «Гранд-Смета», акты из Excel и CSV из 1С, пересчёт единиц, сумма НДС в XML-акте, сторно, протокол для 1С с подписью, независимая проверка протокола (<span class="mono">verify-protocol</span>), обезличивание (<span class="mono">anonymize</span>), отчёт для финансового директора, журнал проверок на дереве Меркла, Docker без сети, <strong>{{tests}} {{tests_word}}</strong> и {{lab_cases}} кейсов тест-стенда</td>
+                  <td>Версия 0.1: смета по схеме Минстроя (проверена версия 1.09), «Гранд-Смета», акты из Excel и CSV из 1С, пересчёт единиц, сумма НДС в XML-акте, сторно, протокол для 1С с подписью, независимая проверка протокола (<span class="mono">verify-protocol</span>), обезличивание (<span class="mono">anonymize</span>), отчёт для финансового директора, журнал проверок на дереве Меркла, Docker без сети, <strong>{{tests}} {{tests_word}}</strong> и {{lab_cases}} кейсов тест-стенда</td>
                   <td><span class="mono">make check</span> локально или зелёный CI на GitHub</td>
                 </tr>
                 <tr>

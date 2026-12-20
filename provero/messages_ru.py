@@ -27,6 +27,21 @@ _EXPAT = {
     "duplicate attribute": "повторяющийся атрибут",
 }
 
+_MONTHS = (
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+)
+
 # Messages of the json module that a damaged KS-6a file produces most often.
 _JSON = {
     "Expecting value": "ожидалось значение",
@@ -61,7 +76,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (
             rf"^Material grade substituted: billed (?P<billed>{_Q}) vs approved \.gge (?P<approved>{_Q}) "
             rf"\(estimated (?P<pct>\d+)% risk reserve\)$",
-            "Подмена марки материала: в акте {billed}, в смете {approved} (оценочный резерв риска {pct} %)",
+            "Марка материала не совпадает со сметой: в акте {billed}, в смете {approved} (резерв риска — {pct} % стоимости строки, оценка)",
         ),
         (
             rf"^Scaled unit price (?P<price>{_NUM}) / (?P<unit>.+?) exceeds approved estimate "
@@ -81,14 +96,35 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Кода работ {code} нет в утверждённой смете",
         ),
         (
+            rf"^KS-2 line has no rate code \((?P<code>{_Q})\) to match the approved estimate$",
+            "В строке акта нет шифра расценки (стоит {code}): сопоставить её со сметой нельзя",
+        ),
+        (
             rf"^Work code (?P<code>{_Q}) exists in multiple estimate sections; "
             r"KS-2 line must specify explicit section attribute$",
             "Код работ {code} есть в нескольких разделах сметы: в строке КС-2 нужно указать раздел",
         ),
         (
+            rf"^Act total (?P<printed>{_NUM}) RUB != sum of its lines (?P<lines>{_NUM}) RUB$",
+            "«Итого» в акте {printed} ₽, а сумма его строк {lines} ₽",
+        ),
+        (
+            rf"^Act total with VAT (?P<printed>{_NUM}) RUB != (?P<plain>{_NUM}) or (?P<vat>{_NUM}) RUB$",
+            "«Всего по акту» {printed} ₽, а должно быть {plain} ₽ без НДС или {vat} ₽ с НДС",
+        ),
+        (
+            rf"^Act total with VAT (?P<printed>{_NUM}) RUB != (?P<expected>{_NUM}) RUB$",
+            "«Всего по акту» {printed} ₽, а итог с НДС должен быть {expected} ₽",
+        ),
+        (
             rf"^Cumulative act arithmetic drift (?P<drift>{_NUM}) RUB exceeds 1\.00 RUB "
             rf"\(claimed (?P<claimed>{_NUM}) vs expected (?P<expected>{_NUM})\)$",
             "Арифметика акта расходится на {drift} ₽, допуск 1,00 ₽ (заявлено {claimed} ₽, расчёт {expected} ₽)",
+        ),
+        (
+            rf"^Declared VAT (?P<declared>{_NUM}) RUB != expected (?P<expected>{_NUM}) RUB "
+            rf"at (?P<rate>{_NUM})% for works of (?P<day>\d{{4}}-\d{{2}}-\d{{2}})$",
+            "НДС в акте {declared} ₽ не равен расчётному {expected} ₽ по ставке {rate} % для работ от {day}",
         ),
         (
             rf"^Declared VAT (?P<declared>{_NUM}) RUB != expected (?P<expected>{_NUM}) RUB "
@@ -126,6 +162,8 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         ),
         (r"^Invalid KS-6a ledger value: (?P<error>.+)$", "Некорректное значение в журнале КС-6а: {error}"),
         (r"^Invalid estimate XML: (?P<error>.+)$", "Некорректный XML сметы: {error}"),
+        (r"^Invalid date of KS-2 act (?P<act>.+?): (?P<raw>.+)$", "неверная дата акта КС-2 {act}: {raw}"),
+        (r"^Unreadable date (?P<raw>.+) in (?P<name>.+)$", "в файле {name} не читается дата {raw}"),
         (r"^Invalid KS-2 XML: (?P<error>.+)$", "Некорректный XML акта КС-2: {error}"),
         # Input errors the command line reports before any check runs
         (
@@ -170,6 +208,17 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"^(?P<name>.+): unknown XML encoding (?P<enc>.+)$", "{name}: неизвестная кодировка XML {enc}"),
         (r"^(?P<name>.+): not readable as (?P<enc>.+)$", "{name}: файл не читается в кодировке {enc}"),
         (r"^Tabular file exceeds size limit \((?P<n>\d+) bytes\)$", "таблица больше допустимых {n} байт"),
+        (
+            r"^Uncached Excel formula cell (?P<ref>\S+) has no <v> value; "
+            r"re-save workbook with calculated values before verification$",
+            "в ячейке {ref} формула Excel без сохранённого значения: откройте файл в Excel, сохраните и загрузите снова",
+        ),
+        (
+            r"^KS-2 cells (?P<refs>.+) in (?P<name>.+) hold Excel formulas: "
+            r"save the sheet as values and load it again$",
+            "в акте {name} в ячейках {refs} формулы Excel. Excel пересчитывает их при открытии, "
+            "и человек увидит другие числа, чем проверила программа. Сохраните лист как значения и загрузите снова",
+        ),
         (r"^\[Errno 2\] No such file or directory: (?P<path>.+)$", "файл не найден: {path}"),
         # Reasons a document could not be read (the text after "Invalid ... XML: ")
         (
@@ -222,7 +271,20 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"^Non-finite decimal value for (?P<field>\S+): (?P<raw>.+)$",
             "недопустимое число в поле {field}: {raw}",
         ),
+        (
+            r"^Value out of range for (?P<field>\S+): (?P<raw>.+)$",
+            "число в поле {field} больше десяти триллионов: {raw}",
+        ),
+        (
+            r"^Value out of range for KS-6a quantity of (?P<code>.+): (?P<raw>.+)$",
+            "в журнале КС-6а объём для {code} больше десяти триллионов: {raw}",
+        ),
         (r"^Missing decimal value for (?P<field>\S+)$", "не заполнено числовое поле {field}"),
+        (r"^Invalid decimal for (?P<field>\S+): (?P<raw>.+)$", "некорректное число в {field}: {raw}"),
+        (
+            r"^--approval-limit must be a positive amount of roubles$",
+            "--approval-limit: укажите сумму в рублях больше нуля",
+        ),
         (
             rf"^Duplicate estimate item code (?P<code>{_Q}) in section (?P<section>{_Q})$",
             "код позиции {code} повторяется в разделе {section}",
@@ -310,6 +372,10 @@ def _fields(groups: dict[str, str]) -> dict[str, str]:
         fields["error"] = detail_ru(groups["error"])
     if "what" in fields:
         fields["what"] = _EXPAT.get(groups["what"], groups["what"])
+    if "day" in fields:
+        # 2026-01-31 -> «31 января 2026 года»: a dotted date would read as a decimal number below.
+        year, month, day = groups["day"].split("-")
+        fields["day"] = f"{int(day)} {_MONTHS[int(month) - 1]} {year} года"
     if "jsonwhat" in fields:
         fields["jsonwhat"] = _JSON.get(groups["jsonwhat"], groups["jsonwhat"])
     if "unit" in fields:
@@ -319,9 +385,9 @@ def _fields(groups: dict[str, str]) -> dict[str, str]:
     return fields
 
 
-# A standalone figure: not part of a code (GESN-06-01-001, KS2-07, A400), a date, a file path
-# or a negative value.
-_FIGURE = re.compile(r"(?<![\w.,/\\-])(\d+)(?:\.(\d+))?(?![\w/\\-])")
+# A standalone figure: not part of a code (GESN-06-01-001, KS2-07, A400), a date (31.01.2026),
+# a version (0.1.1), a file path or a negative value.
+_FIGURE = re.compile(r"(?<![\w.,/\\-])(\d+)(?:\.(\d+))?(?![\w/\\-])(?!\.\d)")
 _SQUARE_CUBE = re.compile(r"\bм([23])\b")
 
 
