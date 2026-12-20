@@ -80,7 +80,7 @@ jobs:
       - name: CLI smoke test on Moscow .gge / KS-2 fixtures (native + signed 1C JSON + Notary + Anonymizer)
         env:
           # A test value, not a secret: it only checks that the signed 1C protocol verifies.
-          PROVERO_SIGNING_KEY: ci-demo-secret
+          PROVERO_SIGNING_KEY: ci-demo-secret-for-tests-only-not-a-secret
         run: |
           set +e
           python -m provero.cli audit \
@@ -125,7 +125,7 @@ jobs:
           test "$EXIT_NOTARY" -eq 0
           test "$EXIT_ANON" -eq 0
           test "$EXIT_GS" -eq 0
-          python -c "import json; from provero.onec_bridge import verify_1c_protocol; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; c=json.load(open('/tmp/cli_1c.json')); assert c['ЗапретОплаты'] is True; assert c['ИтогоВыявленоПереплатРуб']=='1850000.06'; ok, msg = verify_1c_protocol(c, signing_key=b'ci-demo-secret', require_hmac=True); assert ok, msg; n=json.load(open('/tmp/cli_notary.json')); assert n['ok'] is True and n['verdict_code']=='NOTARY_VERIFIED'; a=json.load(open('/tmp/cli_anon.json')); assert a['mapping_persisted'] is False and a['files_processed']==2; g=json.load(open('/tmp/cli_gs.json')); assert g['ЗапретОплаты'] is False and verify_1c_protocol(g, signing_key=b'ci-demo-secret', require_hmac=True)[0]; print('CLI native + Minstroy RIM 3.01 + Notary + Anonymizer + Grand-Smeta/1C CSV smoke tests verified!')"
+          python -c "import json; from provero.onec_bridge import verify_1c_protocol; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; c=json.load(open('/tmp/cli_1c.json')); assert c['ЗапретОплаты'] is True; assert c['ИтогоВыявленоПереплатРуб']=='1850000.06'; ok, msg = verify_1c_protocol(c, signing_key=b'ci-demo-secret-for-tests-only-not-a-secret', require_hmac=True); assert ok, msg; n=json.load(open('/tmp/cli_notary.json')); assert n['ok'] is True and n['verdict_code']=='NOTARY_VERIFIED'; a=json.load(open('/tmp/cli_anon.json')); assert a['mapping_persisted'] is False and a['files_processed']==2; g=json.load(open('/tmp/cli_gs.json')); assert g['ЗапретОплаты'] is False and verify_1c_protocol(g, signing_key=b'ci-demo-secret-for-tests-only-not-a-secret', require_hmac=True)[0]; print('CLI native + Minstroy RIM 3.01 + Notary + Anonymizer + Grand-Smeta/1C CSV smoke tests verified!')"
 
   docker:
     name: Docker image, offline and read-only
@@ -146,7 +146,7 @@ jobs:
       - name: Audit the demo act, then anonymize an .xlsx package, audit it and verify the signed protocol
         env:
           # A test value, not a secret: it only checks that the signed 1C protocol verifies.
-          PROVERO_SIGNING_KEY: ci-demo-secret
+          PROVERO_SIGNING_KEY: ci-demo-secret-for-tests-only-not-a-secret
         run: |
           flow="$RUNNER_TEMP/flow"
           mkdir -p "$flow" && chmod 0777 "$flow"

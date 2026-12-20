@@ -46,6 +46,7 @@ from provero.gge_parser import (
     MAX_FIGURE,
     MONEY_FIELDS,
     VAT_22_FROM,
+    check_xml_shape,
     decode_xml_bytes,
 )
 from provero.tabular_io import (
@@ -472,6 +473,8 @@ class ConstructionAnonymizer:
             root = ET.fromstring(xml_text)  # nosec B314
         except ET.ParseError as exc:
             raise ValueError(f"Malformed XML: {exc}") from exc
+        # The same element and nesting limits as the checker: the copy is written back recursively.
+        check_xml_shape(root)
 
         root_low = self._local_name(root.tag)
         is_act = root_low.startswith("ks2") or any(k.lower() in {"actid", "refactid"} for k in root.attrib)

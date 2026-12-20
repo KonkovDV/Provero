@@ -157,6 +157,11 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Марка материала в сторно {billed} не совпадает с утверждённой {approved}",
         ),
         (
+            rf"^Storno reverses (?P<qty>{_NUM}) (?P<unit>.+?) of position (?P<key>{_Q}), act (?P<ref>{_Q}) "
+            rf"billed (?P<billed>{_NUM}) (?P=unit)$",
+            "Сторно снимает {qty} {uq} позиции {key}, а акт {ref} предъявил {billed} {uq}",
+        ),
+        (
             rf"^Storno adjustment (?P<qty>{_NUM}) (?P<unit>.+?) \(ref (?P<ref>.+?)\) exceeds previously "
             rf"billed cumulative (?P<prev>{_NUM}) (?P=unit)$",
             "Сторно {qty} {uq} к акту {ref} больше ранее предъявленного объёма {prev} {uq}",
@@ -231,10 +236,18 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "в XML запрещены объявления DOCTYPE и ENTITY (защита от XXE)",
         ),
         (r"^Empty XML payload$", "пустой XML-документ"),
+        (
+            r"^Signing key is (?P<n>\d+) bytes, at least (?P<min>\d+) are needed; make one with: (?P<cmd>.+)$",
+            "ключ подписи — {n} байт, нужно не меньше {min}; создайте ключ командой {cmd}",
+        ),
         (r"^XML payload exceeds safety limit \((?P<n>\d+) bytes\)$", "XML больше допустимых {n} байт"),
         (
             r"^XML element count exceeds safety limit \((?P<n>\d+)\)$",
             "в XML больше допустимых {n} элементов",
+        ),
+        (
+            r"^XML nesting exceeds safety limit \((?P<n>\d+) levels\)$",
+            "вложенность XML глубже допустимых {n} уровней",
         ),
         (
             rf"^Negative value disallowed for (?P<field>\S+): (?P<value>{_NUM})$",

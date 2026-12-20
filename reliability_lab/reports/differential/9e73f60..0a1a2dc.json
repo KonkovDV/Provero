@@ -1,8 +1,10 @@
 {
-  "schema": "provero.differential.v1",
+  "schema": "provero.differential.v2",
   "base": "9e73f60",
+  "head": "0a1a2dc",
+  "expect": null,
   "packages": 7223,
-  "parser_inputs": 12515,
+  "parser_inputs": 13855,
   "by_kind": {
     "стенд": 2389,
     "пример": 25,
@@ -16,9 +18,11 @@
     "архив объекта за год: 12 актов по 1 000 строк": 1,
     "акт без шифров расценок: 1 000 строк по номерам позиций": 1,
     "случайный пакет": 2500,
-    "разбор сметы": 4105,
-    "разбор акта": 8410
+    "разбор сметы": 4705,
+    "разбор акта": 9150
   },
   "differences": 0,
-  "first_differences": []
+  "explained": 0,
+  "unexplained": 0,
+  "first_unexplained": []
 }

@@ -37,6 +37,10 @@ from provero.unit_normalizer import conversion_factor
 
 MAX_XML_BYTES = 10 * 1024 * 1024  # 10 MiB hard DoS limit
 MAX_XML_ELEMENTS = 50_000
+# Estimates and acts nest a dozen levels at most. The estimate is walked level by level and written
+# back by the anonymizer recursively: a file nested thousands of levels deep, within the two limits
+# above, would stop them with RecursionError instead of an input error.
+MAX_XML_DEPTH = 64
 # A line's total may differ from quantity x price (rounded to the kopeck) by this much.
 LINE_ARITHMETIC_TOLERANCE_RUB = Decimal("0.02")
 # Prices in an act and in an estimate are kept to the kopeck. A price may exceed the estimate's by
@@ -407,12 +411,31 @@ def _safe_parse_xml(xml_text: str) -> ET.Element:
         root = ET.fromstring(xml_text)  # nosec B314
     except ET.ParseError as exc:
         raise ValueError(str(exc)) from exc
+    check_xml_shape(root)
+    return root
+
+
+def xml_depth_exceeds(root: ET.Element, limit: int = MAX_XML_DEPTH) -> bool:
+    """Whether elements nest deeper than `limit` (the root is level 1), found level by level."""
+    level = [root]
+    depth = 1
+    while level:
+        if depth > limit:
+            return True
+        level = [child for node in level for child in node]
+        depth += 1
+    return False
+
+
+def check_xml_shape(root: ET.Element) -> None:
+    """The element count and the nesting of a parsed document, against the safety limits."""
     count = 0
     for _ in root.iter():
         count += 1
         if count > MAX_XML_ELEMENTS:
             raise ValueError(f"XML element count exceeds safety limit ({MAX_XML_ELEMENTS})")
-    return root
+    if xml_depth_exceeds(root):
+        raise ValueError(f"XML nesting exceeds safety limit ({MAX_XML_DEPTH} levels)")
 
 
 def _local_tag(tag: str) -> str:
@@ -1081,6 +1104,10 @@ def audit_construction_package(
     act_dates: dict[str, date] = {}
     # (claimed sum, VAT rate) of every act that reached the line checks, for the package totals
     act_vat_bases: list[tuple[Decimal, Decimal | None]] = []
+    # What each act of this package billed per estimate position, in estimate units, and what the
+    # corrections naming it have reversed so far: a correction undoes lines of the act it names.
+    billed_by_act: dict[str, dict[str, Decimal]] = {}
+    reversed_by_storno: dict[tuple[str, str], Decimal] = {}
 
     for idx, act_xml in enumerate(ks2_acts_xml, start=1):
         act_sha256 = text_sha256(act_xml)
@@ -1309,6 +1336,35 @@ def audit_construction_package(
                     )
                     continue
 
+                # A correction names the act it corrects, and its VAT follows that act's date. It may
+                # reverse only what that act billed: a position the act did not bill, or more of it,
+                # is another act's volume, and reversing it at this act's rate moves money between
+                # VAT rates (a 2025 act at 20 % against works billed in 2026 at 22 %). An act from an
+                # earlier package is checked against the KS-6a journal below, as before.
+                if act.ref_act_id in billed_by_act:
+                    reversed_key = (act.ref_act_id, ref.key)
+                    billed = billed_by_act[act.ref_act_id].get(ref.key, _ZERO)
+                    reversed_qty = reversed_by_storno.get(reversed_key, _ZERO) - qty_in_ref_units
+                    if reversed_qty > billed:
+                        _record_finding(
+                            AuditFinding(
+                                finding_type="STORNO_EXCEEDS_REF_ACT",
+                                act_id=act_id,
+                                line_no=line.line_no,
+                                gge_code=line.code,
+                                overpayment_rub=_ZERO_00,
+                                detail=(
+                                    f"Storno reverses {format(reversed_qty.normalize(), 'f')} {ref.unit} "
+                                    f"of position {ref.key!r}, act {act.ref_act_id!r} billed "
+                                    f"{format(billed.normalize(), 'f')} {ref.unit}"
+                                ),
+                                val_level="VAL-2",
+                            ),
+                            seq_idx=seq_idx,
+                            cap=_ZERO_00,
+                        )
+                        continue
+
                 new_qty = prev_qty + qty_in_ref_units
                 if new_qty < Decimal("0"):
                     _record_finding(
@@ -1330,6 +1386,10 @@ def audit_construction_package(
                 else:
                     cumulative[cum_key] = new_qty
                     storno_count += 1
+                    if act.ref_act_id in billed_by_act:
+                        reversed_by_storno[(act.ref_act_id, ref.key)] = (
+                            reversed_by_storno.get((act.ref_act_id, ref.key), _ZERO) - qty_in_ref_units
+                        )
                 continue
 
             # 3. Material grade substitution check (VAL-2; tracked transparently as risk reserve)
@@ -1425,6 +1485,8 @@ def audit_construction_package(
                         cap=line_cap,
                     )
             cumulative[cum_key] = new_qty
+            act_billed = billed_by_act.setdefault(act_id, {})
+            act_billed[ref.key] = act_billed.get(ref.key, _ZERO) + qty_in_ref_units
 
         # Act-level cumulative arithmetic drift check (anti-salami-slicing)
         act_drift = (act_claimed_sum - act_expected_sum).copy_abs()

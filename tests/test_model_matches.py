@@ -295,7 +295,7 @@ def test_the_committed_ai_demo_works_without_the_model(
         str(root / "ks2_codes_missing.xml"),
         "--no-prior-acts",
     ]
-    monkeypatch.setenv("PROVERO_SIGNING_KEY", "demo-key")
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", "demo-key-for-examples-only-not-a-secret")
     capsys.readouterr()
     assert cli_main(args) == 2
     bare = json.loads(capsys.readouterr().out)
@@ -305,5 +305,5 @@ def test_the_committed_ai_demo_works_without_the_model(
     assert [(f["line_no"], f["finding_type"]) for f in report["audit"]["findings"]] == [(4, "UNKNOWN_CODE")]
     assert [m["line_no"] for m in report["audit"]["model_matches"]] == [1, 2, 3]
     assert report["model_matches"]["signed"] is True
-    monkeypatch.setenv("PROVERO_SIGNING_KEY", "another-key")
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", "another-key-for-tests-only-not-a-secret")
     assert cli_main([*args, "--model-matches", str(root / "ai_demo_matches.json")]) == 1

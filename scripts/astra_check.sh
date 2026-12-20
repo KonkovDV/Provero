@@ -25,7 +25,7 @@ cd /tmp/provero
 
 # The core needs only the standard library: no pip, no packages, the system interpreter as it ships.
 code=0
-PYTHONPATH=/tmp/provero PROVERO_SIGNING_KEY=demo-key python3 -m provero.cli audit \
+PYTHONPATH=/tmp/provero PROVERO_SIGNING_KEY=demo-key-for-examples-only-not-a-secret python3 -m provero.cli audit \
     --gge examples/moscow_minstroy_rim_301.gge.xml \
     --ks2 examples/ks2_07_overpayment.xml \
     --ks6a examples/ks6a_prior.json \

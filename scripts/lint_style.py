@@ -84,7 +84,39 @@ TRACE = [
     ("эмодзи", re.compile("[\U0001f300-\U0001faff\u2600-\u26ff\u2700-\u27bf\u2b50\u2b06\u2705\u274c]")),
 ]
 
+
+class _MixedAlphabetWord:
+    """A word whose letters come from two alphabets where no camel-case hump explains the switch.
+
+    Text passed through a look-alike filter reads as Russian but is not: «пpинимаю» with a Latin «p»,
+    «οт» with a Greek omicron. Search and spell checks miss such words, and a reviewer's tools may flag
+    the whole text. Protocol fields such as ПодписьHMACSHA256 switch alphabets only at a capital letter
+    and pass; a switch before a small letter, or inside a word of capitals, is a look-alike.
+    """
+
+    _WORD = re.compile(r"[^\W\d_]+")
+
+    @staticmethod
+    def _alphabet(ch: str) -> str:
+        code = ord(ch)
+        if 0x0400 <= code <= 0x04FF:
+            return "cyrillic"
+        if 0x0370 <= code <= 0x03FF:
+            return "greek"
+        return "latin" if ch.isascii() else ""
+
+    def search(self, line: str) -> str | None:
+        for word in self._WORD.findall(line):
+            alphabets = [self._alphabet(ch) for ch in word]
+            for i in range(1, len(word)):
+                before, after = alphabets[i - 1], alphabets[i]
+                if before and after and before != after and (word[i].islower() or word.isupper()):
+                    return word
+        return None
+
+
 PROSE = [
+    ("буквы разных алфавитов в одном слове", _MixedAlphabetWord()),
     (
         "фраза из чата",
         re.compile(

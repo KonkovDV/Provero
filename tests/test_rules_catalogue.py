@@ -118,3 +118,84 @@ def test_a_better_grade_is_no_overpayment() -> None:
 )
 def test_a_grade_is_better_only_in_every_respect(billed: str, approved: str, better: bool) -> None:
     assert grade_above(billed, approved) is better
+
+
+def test_a_correction_reverses_only_what_its_act_billed() -> None:
+    # A correction takes its VAT rate from the act it names. Naming a 2025 act (20 %) to reverse
+    # volume billed in 2026 (22 %) would refund less VAT than was paid on that volume: R-20 stops a
+    # correction that reverses a position its act did not bill, or more of it than the act billed.
+    gge = (
+        '<GgeEstimate objectId="OBJ-R" vatRate="20">'
+        '<Item code="GESN-01" name="Бетон" unit="м3" qty="1000" unitPrice="100.00"/>'
+        '<Item code="GESN-02" name="Кладка" unit="м3" qty="1000" unitPrice="100.00"/>'
+        "</GgeEstimate>"
+    )
+
+    def act(act_id: str, code: str, qty: int, head: str = "") -> str:
+        line = f'<Line lineNo="1" code="{code}" unit="м3" qty="{qty}" unitPrice="100.00" total="{qty * 100}.00"/>'
+        return f'<KS2Act actId="{act_id}" {head}>{line}</KS2Act>'
+
+    old = act("KS2-2025", "GESN-01", 10, 'date="2025-12-20"')
+    new = act("KS2-2026", "GESN-02", 50, 'date="2026-01-15"')
+
+    def storno(act_id: str, code: str, qty: int) -> str:
+        return act(act_id, code, -qty, 'actType="STORNO" refActId="KS2-2025"')
+
+    def findings(*acts: str) -> list[tuple[str, str]]:
+        result = audit_construction_package(
+            gge, list(acts), prior_ks6a_cumulative={"GESN-01": Decimal("100")}
+        )
+        return [(f.act_id, f.finding_type) for f in result.findings]
+
+    # Another act's position, and more than the named act billed: both stopped.
+    assert findings(old, new, storno("ST-1", "GESN-02", 40)) == [("ST-1", "STORNO_EXCEEDS_REF_ACT")]
+    assert findings(old, new, storno("ST-1", "GESN-01", 30)) == [("ST-1", "STORNO_EXCEEDS_REF_ACT")]
+    # Exactly what it billed passes; two corrections together may not take more.
+    assert findings(old, new, storno("ST-1", "GESN-01", 10)) == []
+    assert findings(old, storno("ST-1", "GESN-01", 6), storno("ST-2", "GESN-01", 5)) == [
+        ("ST-2", "STORNO_EXCEEDS_REF_ACT")
+    ]
+    # An act from an earlier package: the KS-6a journal bounds the correction, as before.
+    earlier = audit_construction_package(
+        gge,
+        [storno("ST-1", "GESN-01", 30)],
+        prior_ks6a_cumulative={"GESN-01": Decimal("100")},
+        known_prior_act_ids={"KS2-2025"},
+    )
+    assert earlier.verdict == "VERIFIED"
+
+
+def test_the_tolerances_add_up_to_the_stated_bound_and_no_more() -> None:
+    # docs/RULES.md: an act passes if it exceeds the estimate by at most
+    # sum(q * (0.01 + 0.01 / k)) + 1.00 + max(0.02, 0.005 * L). Build an act that takes every tolerance
+    # to the kopeck: it passes at exactly the bound, and one kopeck more anywhere is stopped.
+    lines_count, qty, approved_price = 200, 10, Decimal("100.00")
+    gge = '<GgeEstimate objectId="OBJ-B"><Item code="X" unit="м3" qty="1000000" unitPrice="100.00"/></GgeEstimate>'
+    price = approved_price + Decimal("0.02")  # R-02 at k = 1
+    rows, claimed = [], Decimal("0")
+    for n in range(lines_count):
+        total = qty * price + (Decimal("0.02") if n < 50 else Decimal("0"))  # R-05 per line, R-06 per act
+        claimed += total
+        rows.append(
+            f'<Line lineNo="{n + 1}" code="X" unit="м3" qty="{qty}" unitPrice="{price}" total="{total}"/>'
+        )
+    printed = claimed + Decimal("0.005") * lines_count  # R-07
+    act = f'<KS2Act actId="A" actTotal="{printed}">{"".join(rows)}</KS2Act>'
+    bound = lines_count * qty * Decimal("0.02") + Decimal("1.00") + Decimal("0.005") * lines_count
+
+    def findings(text: str) -> list[str]:
+        return [
+            f.finding_type for f in audit_construction_package(gge, [text], prior_ks6a_cumulative={}).findings
+        ]
+
+    assert findings(act) == []
+    assert printed - lines_count * qty * approved_price == bound == Decimal("42.00")
+    # One kopeck more on the first line's price (its total follows), or on «Итого»: each is the one finding.
+    first = rows[0]
+    dearer_price = price + Decimal("0.01")
+    dearer_line = first.replace(f'unitPrice="{price}"', f'unitPrice="{dearer_price}"').replace(
+        f'total="{qty * price + Decimal("0.02")}"', f'total="{qty * dearer_price + Decimal("0.02")}"'
+    )
+    assert findings(act.replace(first, dearer_line)) == ["PRICE_OVERCHARGE"]
+    higher_total = act.replace(f'actTotal="{printed}"', f'actTotal="{printed + Decimal("0.01")}"')
+    assert findings(higher_total) == ["ACT_TOTAL_MISMATCH"]

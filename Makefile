@@ -44,9 +44,10 @@ speed:
 	$(PYTHON) -m reliability_lab.speed $(if $(SPEED_BASE),--base $(SPEED_BASE))
 
 # Every result and error of this tree against an earlier revision, on one corpus of inputs:
-# reliability_lab/reports/DIFFERENTIAL_REPORT.md. Usage: make differential BASE=<revision>.
+# reliability_lab/reports/differential/<base>..<head>.md. Usage: make differential BASE=<revision>
+# [HEAD=<revision>] [EXPECT=<finding type a new rule adds>].
 differential:
-	$(PYTHON) -m reliability_lab.differential --base $(BASE)
+	$(PYTHON) -m reliability_lab.differential --base $(BASE) $(if $(HEAD),--head $(HEAD)) $(if $(EXPECT),--expect $(EXPECT))
 
 # Rewrites reliability_lab/reports/: the p95 the texts quote changes with it (make evidence shows where).
 lab-report:
@@ -92,7 +93,7 @@ site-check: site
 # The sample CFO report in examples/ from the demo package of the README (the site builds its own).
 examples:
 	mkdir -p var
-	PROVERO_SIGNING_KEY=demo-key $(PYTHON) -m provero.cli audit \
+	PROVERO_SIGNING_KEY=demo-key-for-examples-only-not-a-secret $(PYTHON) -m provero.cli audit \
 		--gge examples/moscow_minstroy_rim_301.gge.xml \
 		--ks2 examples/ks2_07_overpayment.xml \
 		--ks6a examples/ks6a_prior.json \

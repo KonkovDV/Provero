@@ -102,7 +102,7 @@ def test_1c_protocol_matches_its_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, package: tuple[str, ...], signed: bool
 ) -> None:
     if signed:
-        monkeypatch.setenv("PROVERO_SIGNING_KEY", "schema-test-key")
+        monkeypatch.setenv("PROVERO_SIGNING_KEY", "schema-test-key-for-tests-only-not-a-secret")
     else:
         monkeypatch.delenv("PROVERO_SIGNING_KEY", raising=False)
     protocol = _run(tmp_path, "audit", *package, "--format", "1c-json")

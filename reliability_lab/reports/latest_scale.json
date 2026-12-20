@@ -7,50 +7,50 @@
         {
           "lines": 500,
           "positions": 2500,
-          "seconds_min": 0.0238
+          "seconds_min": 0.0365
         },
         {
           "lines": 1000,
           "positions": 5000,
-          "seconds_min": 0.0453
+          "seconds_min": 0.0771
         },
         {
           "lines": 2000,
           "positions": 10000,
-          "seconds_min": 0.1033
+          "seconds_min": 0.172
         },
         {
           "lines": 4000,
           "positions": 20000,
-          "seconds_min": 0.2161
+          "seconds_min": 0.3538
         }
       ],
-      "exponent": 1.07
+      "exponent": 1.1
     },
     "cited": {
       "steps": [
         {
           "lines": 500,
           "positions": 2500,
-          "seconds_min": 0.0237
+          "seconds_min": 0.0379
         },
         {
           "lines": 1000,
           "positions": 5000,
-          "seconds_min": 0.0481
+          "seconds_min": 0.0925
         },
         {
           "lines": 2000,
           "positions": 10000,
-          "seconds_min": 0.1105
+          "seconds_min": 0.1906
         },
         {
           "lines": 4000,
           "positions": 20000,
-          "seconds_min": 0.2172
+          "seconds_min": 0.3823
         }
       ],
-      "exponent": 1.08
+      "exponent": 1.1
     }
   },
   "python": "3.13.18",
@@ -76,8 +76,8 @@
       "lines_per_act": 1000,
       "lines_total": 1000,
       "findings": 1,
-      "seconds_median": 0.026,
-      "seconds_max": 0.032
+      "seconds_median": 0.025,
+      "seconds_max": 0.03
     },
     {
       "label": "архив объекта за год: 12 актов по 1 000 строк",
@@ -87,8 +87,8 @@
       "lines_per_act": 1000,
       "lines_total": 12000,
       "findings": 12,
-      "seconds_median": 0.167,
-      "seconds_max": 0.198
+      "seconds_median": 0.213,
+      "seconds_max": 0.273
     },
     {
       "label": "акт без шифров расценок: 1 000 строк по номерам позиций",
@@ -98,8 +98,8 @@
       "lines_per_act": 1000,
       "lines_total": 1000,
       "findings": 1,
-      "seconds_median": 0.051,
-      "seconds_max": 0.051
+      "seconds_median": 0.086,
+      "seconds_max": 0.089
     }
   ]
 }

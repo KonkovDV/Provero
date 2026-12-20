@@ -67,18 +67,33 @@ def _require_bool(raw: Any, field_name: str) -> bool:
     return raw
 
 
+# RFC 2104, section 3: an HMAC key shorter than the hash output (32 bytes for SHA-256) weakens it, and
+# a word such as «demo-key» is found by trying a dictionary against one signed protocol.
+MIN_SIGNING_KEY_BYTES = 32
+
+
+def _strong(secret: str) -> bytes:
+    key = secret.encode("utf-8")
+    if len(key) < MIN_SIGNING_KEY_BYTES:
+        raise ValueError(
+            f"Signing key is {len(key)} bytes, at least {MIN_SIGNING_KEY_BYTES} are needed; make one with: "
+            'python -c "import secrets; print(secrets.token_hex(32))"'
+        )
+    return key
+
+
 def _resolve_signing_key(key_file: Path | None) -> bytes | None:
     if key_file is not None:
         secret = key_file.read_text(encoding="utf-8").strip()
         if not secret:
             raise ValueError(f"Signing key file {key_file} is empty")
-        return secret.encode("utf-8")
+        return _strong(secret)
     env_secret = os.environ.get("PROVERO_SIGNING_KEY")
     if env_secret is not None:
         cleaned = env_secret.strip()
         if not cleaned:
             raise ValueError("PROVERO_SIGNING_KEY environment variable is set but empty")
-        return cleaned.encode("utf-8")
+        return _strong(cleaned)
     return None
 
 

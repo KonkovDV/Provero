@@ -112,7 +112,7 @@ def test_merkle_compact_inclusion_and_consistency_proofs() -> None:
 
 
 def test_notary_verifies_valid_1c_protocol_and_blocks_tampering(tmp_path: Path) -> None:
-    key = b"notary-secret-key"
+    key = b"notary-secret-key-for-tests-only-not-a-secret"
     kernel = ProveroKernel(ledger_signing_key=key)
     # Seed prior entries so tree_size > 1 exercises real non-empty RFC 9162 inclusion proof
     for i in range(4):

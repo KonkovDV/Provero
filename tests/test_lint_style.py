@@ -161,3 +161,19 @@ def test_confident_scope_and_plain_words_pass(tmp_path: Path) -> None:
         },
     )
     assert lint_style.scan(tmp_path, files) == []
+
+
+def test_a_word_with_look_alike_letters_of_another_alphabet_is_flagged(tmp_path: Path) -> None:
+    # «пpинимаю» with a Latin p, «οт» with a Greek omicron, «Теrritory» with Cyrillic Т and е, and an
+    # all-capitals «ГOСТ» with a Latin O: text that only looks Russian.
+    for text in ("Я пpинимаю вызов.\n", "Переход οт обзора.\n", "Карта и Теrritory.\n", "По ГOСТ 21.110.\n"):
+        files = _write(tmp_path, {"docs/note.md": text})
+        assert [hit.rule for hit in lint_style.scan(tmp_path, files)] == [
+            "буквы разных алфавитов в одном слове"
+        ]
+    # Protocol fields switch alphabets at a capital letter; Latin and Russian words side by side are fine.
+    files = _write(
+        tmp_path,
+        {"docs/note.md": "Поле ПодписьHMACSHA256 и ВызововLLMНаСмете; марка В25 и B25, формат JSON.\n"},
+    )
+    assert lint_style.scan(tmp_path, files) == []

@@ -40,6 +40,9 @@ from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
 from provero.gge_parser import (
     ConstructionAuditResult,
     audit_construction_package,
+    estimate_code_index,
+    estimate_position_index,
+    find_estimate_item,
     grade_key,
     parse_estimate_full,
     parse_ks2_act_full,
@@ -194,6 +197,49 @@ def contract_violations(
     second.pop("elapsed_ms")
     if first != second:
         found.append("a second run gave a different answer")
+    return found
+
+
+def storno_violations(gge: str, acts: list[str], res: ConstructionAuditResult) -> list[str]:
+    """R-20 from the outside: a correction the audit let through reverses, for each estimate position,
+    no more than the act it names billed in the same package (corrections of one act added up).
+
+    Worked out again from the parsed documents and the findings, not from the audit's own counters: a
+    correction line without a finding of its own, in an act without an act-level finding, counts as
+    applied. An act from an earlier package is bounded by the KS-6a journal, which R-13 checks.
+    """
+    from provero.unit_normalizer import conversion_factor
+
+    try:
+        estimate = parse_estimate_full(gge).items
+        parsed = [parse_ks2_act_full(text) for text in acts]
+    except ValueError:
+        return []
+    by_code, by_position = estimate_code_index(estimate), estimate_position_index(estimate)
+    flagged_lines = {(f.act_id, f.line_no) for f in res.findings}
+    flagged_acts = {f.act_id for f in res.findings if f.line_no <= 0}
+    billed: dict[tuple[str, str], Decimal] = {}
+    reversed_: dict[tuple[str, str], Decimal] = {}
+    in_package: set[str] = set()
+    found: list[str] = []
+    for act in parsed:
+        for line in act.lines:
+            ref = find_estimate_item(estimate, by_code, line, by_position)
+            factor = conversion_factor(line.unit, ref.unit) if ref is not None else None
+            if ref is None or factor is None or factor <= 0:
+                continue
+            key = (act.ref_act_id if act.is_storno else act.act_id, ref.key)
+            qty = line.billed_qty * factor
+            if not act.is_storno:
+                billed[key] = billed.get(key, Decimal("0")) + qty
+            elif act.ref_act_id in in_package and act.act_id not in flagged_acts:
+                if (act.act_id, line.line_no) in flagged_lines:
+                    continue
+                reversed_[key] = reversed_.get(key, Decimal("0")) - qty
+                if reversed_[key] > billed.get(key, Decimal("0")):
+                    found.append(f"a correction reverses more of {ref.key} than act {act.ref_act_id} billed")
+        if not act.is_storno:
+            in_package.add(act.act_id)
     return found
 
 
@@ -353,6 +399,10 @@ def run_construction_suite(rng: random.Random) -> dict:
                     '<KS2Act actId="KS2-NEW">'
                     '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="100" unitPrice="3250.00" total="325000.00"/>'
                     "</KS2Act>",
+                    # A correction of an act of this package, within what that act billed (R-20).
+                    '<KS2Act actId="ST-IN" actType="STORNO" refActId="KS2-NEW">'
+                    '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-40" unitPrice="3250.00" total="-130000.00"/>'
+                    "</KS2Act>",
                 ]
                 expected_valid = True
             elif variant == 2:
@@ -465,8 +515,10 @@ def run_construction_suite(rng: random.Random) -> dict:
             prior_ks6a_cumulative=prior_ks6a,
             known_prior_act_ids=known_prior_acts,
         )
-        problems = contract_violations(res, rerun, len(acts)) + model_match_violations(
-            gge, acts, res, prior_ks6a, known_prior_acts
+        problems = (
+            contract_violations(res, rerun, len(acts))
+            + storno_violations(gge, acts, res)
+            + model_match_violations(gge, acts, res, prior_ks6a, known_prior_acts)
         )
         for problem in problems:
             contract_breaks += 1

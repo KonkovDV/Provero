@@ -174,7 +174,7 @@ def measure(base: str | None = None) -> dict:
                 entry: dict = {
                     "key": key,
                     "label": label,
-                    "python_ms": round(statistics.median(r["ms"] for r in rounds), 1),
+                    "python_ms": round(min(r["ms"] for r in rounds), 1),
                 }
                 if old is not None:
                     before: list[dict] = []
@@ -185,8 +185,8 @@ def measure(base: str | None = None) -> dict:
                             (before if tree == old else after).append(run_core(tree, estimate, act_paths))
                     if any(b["findings"] != rounds[0]["findings"] for b in before):
                         raise SystemExit(f"{label}: the earlier version finds something else")
-                    entry["base_ms"] = round(statistics.median(r["ms"] for r in before), 1)
-                    entry["python_ms"] = round(statistics.median(r["ms"] for r in after), 1)
+                    entry["base_ms"] = round(min(r["ms"] for r in before), 1)
+                    entry["python_ms"] = round(min(r["ms"] for r in after), 1)
                 if binary is not None:
                     probe = run_probe(binary, estimate, act_paths)
                     py = rounds[0]
@@ -229,6 +229,13 @@ def _times(value: float, digits: int = 1) -> str:
     return f"{value:.{digits}f}".replace(".", ",")
 
 
+def _versus(before: float, after: float) -> str:
+    """«в 2,1 раза быстрее» or «в 1,1 раза медленнее»: how the second time compares with the first."""
+    if after <= before:
+        return f"в {_times(before / after)} раза быстрее"
+    return f"в {_times(after / before)} раза медленнее"
+
+
 def _of(n: int, word_one: str, word_many: str) -> str:
     """«из 21 запуска», «из 5 запусков»: the genitive after «из»."""
     return f"{n} {word_one if n % 10 == 1 and n % 100 != 11 else word_many}"
@@ -240,7 +247,8 @@ def render_markdown(report: dict) -> str:
         "",
         "Отчёт собирает `python -m reliability_lab.speed`. Каждое число — отдельные процессы Python без "
         "установленных пакетов. Для проверки — лучшее время из "
-        f"{_of(report['core_runs'], 'прогона', 'прогонов')}, медиана по раундам; для команды — медиана из "
+        f"{_of(report['core_runs'], 'прогона', 'прогонов')} в каждом раунде, версии по очереди, и лучший раунд: "
+        "код детерминирован, шум машины только прибавляет время. Для команды — медиана из "
         f"{_of(report['cli_runs'], 'запуска', 'запусков')}. Python {report['python']}, {report['machine']}.",
         "",
     ]
@@ -255,13 +263,10 @@ def render_markdown(report: dict) -> str:
         if with_base:
             cells.append(f"{_ms(r['base_ms'])}")
         cells.append(
-            _ms(r["python_ms"])
-            + (f", в {_times(r['base_ms'] / r['python_ms'])} раза быстрее" if with_base else "")
+            _ms(r["python_ms"]) + (f", {_versus(r['base_ms'], r['python_ms'])}" if with_base else "")
         )
         if with_rust:
-            cells.append(
-                f"{_ms(r['rust_ms'])}, в {_times(r['python_ms'] / r['rust_ms'])} раза быстрее Python"
-            )
+            cells.append(f"{_ms(r['rust_ms'])}, {_versus(r['python_ms'], r['rust_ms'])} Python")
         out.append("| " + " | ".join(cells) + " |")
     if with_base:
         out += ["", f"Прежняя версия — ревизия `{report['base']}`; версии запускались по очереди."]
@@ -279,7 +284,7 @@ def render_markdown(report: dict) -> str:
         "",
         f"Команда `provero audit` целиком на акте из 1 000 строк — {_ms(cli['ms'])}"
         + (
-            f" (прежняя версия — {_ms(cli['base_ms'])}, в {_times(cli['base_ms'] / cli['ms'])} раза дольше)"
+            f" (прежняя версия — {_ms(cli['base_ms'])}; эта {_versus(cli['base_ms'], cli['ms'])})"
             if "base_ms" in cli
             else ""
         )

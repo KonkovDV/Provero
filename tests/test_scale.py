@@ -98,15 +98,24 @@ def test_the_differential_report_names_every_kind_of_input() -> None:
 
     report = {
         "base": "9e73f60",
+        "head": "0a1a2dc",
+        "expect": None,
         "packages": 3,
         "parser_inputs": 2,
         "by_kind": {"стенд": 2, "пример": 1, "разбор акта": 2},
         "differences": 0,
-        "first_differences": [],
+        "explained": 0,
+        "unexplained": 0,
+        "first_unexplained": [],
     }
     text = render_markdown(report)
+    assert "# Сверка версий кода: 9e73f60 и 0a1a2dc" in text
+    assert "--base 9e73f60 --head 0a1a2dc`" in text
     assert "Пакетов: 3, входов разборщиков: 2. Все результаты и все ошибки совпали байт в байт." in text
     assert "| разбор акта | 2 |" in text
-    assert "Расхождений: 1. Первые: стенд." in render_markdown(
-        {**report, "differences": 1, "first_differences": ["стенд"]}
+    rule = {**report, "expect": "STORNO_EXCEEDS_REF_ACT", "differences": 4, "explained": 4}
+    assert "на 4 входах, и в каждом из них новая версия нашла `STORNO_EXCEEDS_REF_ACT`" in render_markdown(
+        rule
     )
+    stray = {**rule, "explained": 3, "unexplained": 1, "first_unexplained": ["стенд"]}
+    assert "без находки `STORNO_EXCEEDS_REF_ACT` — 1: стенд." in render_markdown(stray)

@@ -1029,7 +1029,7 @@ def test_scaled_unit_price_overcharge_caught_accurately() -> None:
 
 def test_cli_grand_smeta_csv_1c_protocol_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out_1c = tmp_path / "gs_1c.json"
-    monkeypatch.setenv("PROVERO_SIGNING_KEY", "gs-key")
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", "gs-key-for-tests-only-not-a-secret-at-all")
     code = cli_main(
         [
             "audit",
@@ -1050,7 +1050,9 @@ def test_cli_grand_smeta_csv_1c_protocol_smoke(tmp_path: Path, monkeypatch: pyte
     proto = json.loads(out_1c.read_text(encoding="utf-8"))
     assert proto["ЗапретОплаты"] is False
     assert proto["СтатусВерификации"] == "ПровереноБезРасхождений"
-    assert verify_1c_protocol(proto, signing_key=b"gs-key", require_hmac=True) == (True, "OK")
+    assert verify_1c_protocol(
+        proto, signing_key=b"gs-key-for-tests-only-not-a-secret-at-all", require_hmac=True
+    ) == (True, "OK")
 
 
 def test_unit_normalization_in_kg_to_tonnes_material_audit() -> None:
@@ -1325,7 +1327,7 @@ def test_n07_cli_signing_key_file_removes_cli_secret_and_strict_bool_mandat(tmp_
 
     # 2. --signing-key-file signs cleanly
     key_file = tmp_path / "hmac.key"
-    key_file.write_text("file-secret-key\n", encoding="utf-8")
+    key_file.write_text("file-secret-key-for-tests-only-not-a-secret\n", encoding="utf-8")
     out_1c = tmp_path / "signed_1c.json"
     rc = cli_main(
         [
@@ -1347,7 +1349,9 @@ def test_n07_cli_signing_key_file_removes_cli_secret_and_strict_bool_mandat(tmp_
     )
     assert rc == 0
     proto = json.loads(out_1c.read_text(encoding="utf-8"))
-    assert verify_1c_protocol(proto, signing_key=b"file-secret-key", require_hmac=True) == (
+    assert verify_1c_protocol(
+        proto, signing_key=b"file-secret-key-for-tests-only-not-a-secret", require_hmac=True
+    ) == (
         True,
         "OK",
     )
@@ -1515,7 +1519,7 @@ def test_shadow_audit_report_generator_md_html_and_xss_escaping(
 ) -> None:
     md_path = tmp_path / "cfo_report.md"
     html_path = tmp_path / "cfo_report.html"
-    monkeypatch.setenv("PROVERO_SIGNING_KEY", "report-test-key")
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", "report-test-key-for-tests-only-not-a-secret")
     rc = cli_main(
         [
             "audit",
