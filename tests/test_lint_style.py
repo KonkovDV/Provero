@@ -118,3 +118,46 @@ def test_pitch_texts_explain_technical_words_while_engineering_docs_may_use_them
     assert ("academy/2-academy-application/application-texts.md", pitch_rule) in by_file
     assert ("site/assets/js/pitch.js", pitch_rule) in by_file
     assert ("SECURITY.md", pitch_rule) not in by_file
+
+
+def test_flags_self_deprecation_slogans_service_notes_and_placeholders(tmp_path: Path) -> None:
+    files = _write(
+        tmp_path,
+        {
+            "README.md": (
+                "Главный риск — в команде пока один человек.\n"
+                "Мы честно пишем, что пилотов пока нет.\n"
+                "Переплату видно до оплаты, а не после претензии.\n"
+                "Итог — подписанный протокол для 1С.\n"
+            ),
+            "site/pitch-1c.html": (
+                "<p>Числа берутся из evidence.json, расчёт сделан кодом этой версии.</p>\n"
+                "<p>Первый прогон — в коммите e4328b1, тест Макнемара p = 0,01.</p>\n"
+            ),
+            "site/index.html": "<p>Контактное лицо: [ФИО основателя], [телефон].</p>\n",
+        },
+    )
+    rules = {hit.rule for hit in lint_style.scan(tmp_path, files)}
+    assert {
+        "самобичевание: напишите границу и следующий шаг",
+        "лозунг вместо факта",
+        "служебная пометка",
+        "жаргон статистики и репозитория",
+        "незаполненная пометка",
+    } <= rules
+
+
+def test_confident_scope_and_plain_words_pass(tmp_path: Path) -> None:
+    files = _write(
+        tmp_path,
+        {
+            "README.md": (
+                "## Главные цифры\n"
+                "Версия 0.1 читает XML, Excel и CSV; сканы — в следующей версии.\n"
+                "Остановленный по ошибке честный акт задерживает деньги подрядчику.\n"
+                "Демо проверяет файл прямо в браузере, см. [реестр](CLAIMS_REGISTRY.md).\n"
+            ),
+            "site/pitch-1c.html": "<p>Протокол с контрольным кодом HMAC-SHA256 на ключе заказчика.</p>\n",
+        },
+    )
+    assert lint_style.scan(tmp_path, files) == []

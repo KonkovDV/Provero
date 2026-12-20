@@ -145,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
         page.emulate_media(media="print")
         slides = page.locator(".slide").count()
         errors += page.evaluate(_CUT_OFF)
+        # No tagged outline: Chromium joins the words of a wrapped heading without a space
+        # («уходитв оплату»), and the bookmarks would show the slide titles broken.
         pdf = page.pdf(width="1280px", height="720px", print_background=True, prefer_css_page_size=True)
         browser.close()
     errors += check(pdf, slides, deck)

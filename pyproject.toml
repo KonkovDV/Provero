@@ -57,3 +57,6 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 module = ["numpy", "numpy.*", "onnxruntime", "onnxruntime.*", "tokenizers", "tokenizers.*"]
 ignore_missing_imports = true
+# Installed or not, the same result: their own stubs are not type-checked against Python 3.11.
+follow_imports = "skip"
+follow_imports_for_stubs = true

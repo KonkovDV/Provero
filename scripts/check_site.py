@@ -489,7 +489,8 @@ class Checker:
         response = page.goto(self.base + "nichego-net/deeper", wait_until="load")
         if response is None or response.status != 404:
             self.fail("404", f"a missing page answers {response.status if response else None}, not 404")
-        if (page.text_content("h1") or "").strip() != "Такой страницы здесь нет":
+        # The build glues short words to the next one with a no-break space; compare the words.
+        if " ".join((page.text_content("h1") or "").split()) != "Страница не найдена":
             self.fail("404", "a missing page does not show the 404 page")
         self.report("404 at a nested address", errors)
         context.close()

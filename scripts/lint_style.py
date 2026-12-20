@@ -11,7 +11,10 @@ Checked in prose only (Markdown and HTML, code spans and code blocks removed):
 - chat fillers such as «стоит отметить» or "Hope this helps";
 - LaTeX in business text;
 - on jury surfaces (README, LIMITS, academy/, docs/, site/, examples/ and the reports): English
-  jargon where a Russian word exists, buzzwords and claims the project cannot prove.
+  jargon where a Russian word exists, buzzwords, claims the project cannot prove, self-deprecation
+  («главный риск», «пока нет», «честно», «не прячем») and slogans in place of facts;
+- in the decks and the forms: service notes (file names, commands, registry ids, commit hashes) and
+  the jargon of statistics and repositories; on the site: placeholders left unfilled.
 
 A line that must stay goes into scripts/style_allowlist.txt as `path:exact line`, right after a
 `# reason:` line of at least 20 characters. An entry whose line is gone fails, so the list stays short.
@@ -132,6 +135,23 @@ JURY = [
             r"(?i)\bвнедр(?:ён\w*|ен(?:о|а|ы)\b|енн\w*)|гарантированн\w* точност\w*|гарантия результата|оптимальн\w*|промышленн\w* эксплуатац\w*"
         ),
     ),
+    (
+        # A limit is stated as scope and plan («версия 0.1 читает XML; сканы — в следующей версии»),
+        # not as an apology or a confession.
+        "самобичевание: напишите границу и следующий шаг",
+        re.compile(
+            r"(?i)\bне пряч\w*|(?:пишем|сказано|называ\w*|назван\w*)(?:\s+\w+)?\s+прямо\b|(?<![а-яё])честно(?![а-яё])|"
+            r"без прикрас|главн\w+ (?:риск|слабост\w*)|в команде (?:пока )?один человек|команда (?:пока )?из одного человека|"
+            r"к сожалению|(?<![а-яё])пока нет(?![а-яё])"
+        ),
+    ),
+    (
+        "лозунг вместо факта",
+        re.compile(
+            r"(?i)до (?:оплаты|платежа)[^.\n]{0,40},\s+а не\b|(?:^|[.!?]\s+|^\s*[-*]\s+)главн(?:ое|ая|ый|ые)(?:\s+[а-яё]+){0,2}\s+—|"
+            r"подписанн\w*\s+протокол"
+        ),
+    ),
 ]
 
 # The texts a selection jury reads first: the application, the talk, the deck and the main site pages.
@@ -151,6 +171,32 @@ PITCH = [
             r"\b(?:HMAC[\w-]*|RFC ?\d+|p95|CI|WORM|NDA|OCR|SAM|TAM|SOM)\b"
             r"|(?i:\b(?:seed|коммит\w*|zip-бомб\w*|docker\w*|меркл\w*|merkle|контур\w*|регулярн\w* выражени\w*))"
         ),
+    ),
+]
+
+# The decks and the application forms: what a jury reads has no file names, commands or hashes.
+DECK_FILES = PITCH_FILES | {
+    "site/pitch-1c.html",
+    "academy/3-other-programs/1c-ai-challenge/form-answers.md",
+}
+DECK = [
+    (
+        "служебная пометка",
+        re.compile(
+            r"evidence\.json|scripts/\w+\.py|python -m\b|кодом этой версии|при сборке сайта|руками (?:их )?не правим|"
+            r"\bзапис\w+ M-\d{2}\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,12}\b"
+        ),
+    ),
+    (
+        "жаргон статистики и репозитория",
+        re.compile(r"(?i)закоммич\w*|макнемар\w*|уилсон\w*|\bBM25\b|проверочн\w+ половин\w*"),
+    ),
+]
+# The published site: a bracketed placeholder means a fact was never filled in.
+SITE = [
+    (
+        "незаполненная пометка",
+        re.compile(r"\[(?:ФИО[^\]]*|телефон|электронн\w* почт\w*|N|вписать[^\]]*)\](?!\()"),
     ),
 ]
 
@@ -229,13 +275,21 @@ def scan(root: Path, files: list[str]) -> list[Hit]:
                 strings = " ".join(
                     m.group(0) for m in JS_STRING.finditer(line) if re.search("[а-яё]", m.group(0), re.I)
                 )
-                for name, pattern in JURY + (PITCH if rel in PITCH_FILES else []):
+                for name, pattern in (
+                    JURY + (PITCH if rel in PITCH_FILES else []) + (DECK if rel in DECK_FILES else [])
+                ):
                     if pattern.search(strings):
                         hits.append(Hit(rel, number, name, line))
             continue
         if path.suffix not in PROSE_SUFFIXES:
             continue
-        prose_rules = PROSE + (JURY if is_jury_surface(rel) else []) + (PITCH if rel in PITCH_FILES else [])
+        prose_rules = (
+            PROSE
+            + (JURY if is_jury_surface(rel) else [])
+            + (PITCH if rel in PITCH_FILES else [])
+            + (DECK if rel in DECK_FILES else [])
+            + (SITE if rel.startswith("site/") else [])
+        )
         for number, line in enumerate(prose_view(text, path.suffix).splitlines(), 1):
             for name, pattern in prose_rules:
                 if pattern.search(line):
