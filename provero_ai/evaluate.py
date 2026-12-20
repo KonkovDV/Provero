@@ -16,8 +16,13 @@ In short:
 - Methods: the model, and two baselines without a model, character trigrams and word BM25. Every
   method gets the same unit filter and number check. Two variants of the model show what the
   number check and the «passage: » prefix change.
-- The decision rule of each method is chosen on the tuning half: the most proposals while the
-  upper 95 % bounds of both risks stay within ALPHA_PRESENT and ALPHA_ABSENT.
+- The decision rule of each method is chosen on the tuning half by Learn then Test (Angelopoulos,
+  Bates et al., 2021): along each of four score floors the margin threshold goes from strict to
+  loose, and the walk stops at the first threshold where an exact one-sided upper bound (Clopper-
+  Pearson, level DELTA / 4) of either risk passes its limit: ALPHA_PRESENT for lines with an answer
+  that get a wrong proposal, ALPHA_ABSENT for lines without an answer that get any proposal. Of the
+  thresholds that passed, the one with the most proposals wins. The guarantee assumes the lines are
+  independent; here a rate appears in two wordings, so it is approximate.
 - The test half reports what really happened, with 95 % intervals.
 
 Every line's shortlist goes to ai_matching_lines.jsonl.gz. `python -m provero_ai evaluate --replay`
@@ -56,11 +61,12 @@ from provero_ai.matcher import (
 SEED = 20261220
 ALPHA_PRESENT = 0.05  # lines with an answer that get a wrong proposal
 ALPHA_ABSENT = 0.15  # lines without an answer that get any proposal
-CONFIDENCE = 0.95  # of the one-sided upper bounds used to choose the rule
+DELTA = 0.05  # the choice of the rule may break a limit with probability at most this
 PRESENT_PER_ESTIMATE = 20
 ABSENT_PER_ESTIMATE = 8
 OTHERS_IN_ESTIMATE = 0.6  # share of the half's other rates an estimate holds
 SCORE_FLOORS = (0.0, 0.10, 0.25, 0.50)  # quantiles of the best score on the tuning half
+CONFIDENCE = 1 - DELTA / len(SCORE_FLOORS)  # each path tested at DELTA / 4 (Bonferroni)
 MARGIN_STEPS = 41
 BOOTSTRAP = 2000
 METHODS = {
