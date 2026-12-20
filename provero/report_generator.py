@@ -37,7 +37,18 @@ def _fmt_when(value: str | None) -> str:
     return moment.strftime("%d.%m.%Y %H:%M UTC")
 
 
-def _verdict_label_ru(verdict: str) -> tuple[str, str]:
+def _hitl_reasons_ru(kernel_report: dict[str, Any]) -> str:
+    """Why a controller must sign: the amount is above the limit, the KS-6a journal is missing, or both."""
+    reasons = []
+    policy = kernel_report.get("policy") or {}
+    if policy.get("requires_hitl"):
+        reasons.append("сумма выше лимита")
+    if not kernel_report["audit"].get("prior_volumes_known", True):
+        reasons.append("журнал КС-6а не передан")
+    return ", ".join(reasons) or "сумма выше лимита"
+
+
+def _verdict_label_ru(verdict: str, kernel_report: dict[str, Any] | None = None) -> tuple[str, str]:
     if verdict == "VERIFIED":
         return "Оплату можно провести", "verified"
     if verdict == "BLOCKED_OVERPAYMENT":
@@ -47,9 +58,16 @@ def _verdict_label_ru(verdict: str) -> tuple[str, str]:
     if verdict.startswith("BLOCKED_SECURITY"):
         return "Оплату остановить: сработала защита", "blocked"
     if verdict == "ESCALATED_HITL":
-        return "Нужна подпись контролёра: сумма выше лимита", "hitl"
+        reasons = _hitl_reasons_ru(kernel_report) if kernel_report is not None else "сумма выше лимита"
+        return f"Нужна подпись контролёра: {reasons}", "hitl"
     return f"Оплату остановить ({verdict})", "blocked"
 
+
+NO_FINDINGS_RU = "Расхождений не найдено: акты совпадают со сметой и с объёмами, уже оплаченными по КС-6а."
+NO_FINDINGS_NO_KS6A_RU = (
+    "Расхождений со сметой не найдено. Журнал КС-6а не передан, поэтому объёмы прошлых актов не учтены: "
+    "повторное предъявление уже оплаченных работ не проверено."
+)
 
 # What the report is, in law: advice to the person who decides (the customer's authorized officer).
 ADVICE_NOTE = (
@@ -59,10 +77,79 @@ ADVICE_NOTE = (
 )
 
 
+def _model_matches_rows(kernel_report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Lines checked by a position a person confirmed, and proposals still waiting for a person."""
+    applied = list(kernel_report["audit"].get("model_matches") or [])
+    pending = list((kernel_report.get("model_matches") or {}).get("pending") or [])
+    return applied, pending
+
+
+def _top_ru(top: list[dict[str, Any]]) -> str:
+    return "; ".join(f"{t.get('name', '')} ({str(t.get('score', '')).replace('.', ',')})" for t in top[:3])
+
+
+MODEL_NOTE = (
+    "Позицию для строки без шифра в смете предложила модель (модуль provero_ai, версия 0.2). "
+    "Деньги по ней считают правила. Пока человек не подтвердил позицию, она не меняет ни вердикт, ни суммы."
+)
+UNSIGNED_NOTE = (
+    "Файл подтверждений не подписан ключом заказчика: программа не может проверить, кто его составил. "
+    "Задайте ключ (PROVERO_SIGNING_KEY), и программа примет только подписанный файл."
+)
+
+
+def _model_note(kernel_report: dict[str, Any]) -> str:
+    matches = kernel_report.get("model_matches") or {}
+    applied = kernel_report["audit"].get("model_matches") or []
+    return MODEL_NOTE + (" " + UNSIGNED_NOTE if applied and not matches.get("signed") else "")
+
+
+def _confirmed_by(kernel_report: dict[str, Any], act_id: Any, line_no: Any) -> str:
+    for c in (kernel_report.get("model_matches") or {}).get("confirmations") or []:
+        if c.get("act_id") == act_id and c.get("line_no") == line_no:
+            who, when = c.get("confirmed_by") or "не указано", c.get("confirmed_at") or "не указано"
+            return f"{who}, {when}"
+    return "не указано"
+
+
+def _model_matches_html(kernel_report: dict[str, Any], esc: Any) -> str:
+    """The model's part of the report: what a person confirmed and what still waits for one."""
+    applied, pending = _model_matches_rows(kernel_report)
+    if not applied and not pending:
+        return ""
+    out = [f"<h2>Позиции, которые предложила модель</h2><p>{esc(_model_note(kernel_report))}</p>"]
+    if applied:
+        rows = "".join(
+            f"<tr><td class='mono'>{esc(m['act_id'])}</td><td>{esc(m['line_no'])}</td>"
+            f"<td class='mono'>{esc(m['code'] or '—')}</td><td>{esc(m['estimate_name'])}</td>"
+            f"<td>{esc(_confirmed_by(kernel_report, m['act_id'], m['line_no']))}</td></tr>"
+            for m in applied
+        )
+        out.append(
+            "<p>Проверено по позиции, которую подтвердил человек:</p><div class='table-wrap'><table><thead><tr>"
+            "<th>Акт</th><th>Строка</th><th>Шифр в акте</th><th>Подтверждённая позиция сметы</th>"
+            f"<th>Кто и когда подтвердил</th></tr></thead><tbody>{rows}</tbody></table></div>"
+        )
+    if pending:
+        rows = "".join(
+            f"<tr><td class='mono'>{esc(m['act_id'])}</td><td>{esc(m['line_no'])}</td><td>{esc(m['name'])}</td>"
+            f"<td>{esc(_top_ru(m.get('top') or []))}</td></tr>"
+            for m in pending
+        )
+        out.append(
+            "<p>Ждут подтверждения. Пока их проверяют как строки, чей шифр не найден в смете:</p>"
+            "<div class='table-wrap'><table><thead><tr><th>Акт</th><th>Строка</th><th>Наименование в акте</th>"
+            f"<th>Три позиции сметы, которые предлагает модель (сходство)</th></tr></thead><tbody>{rows}</tbody>"
+            "</table></div>"
+        )
+    return "".join(out)
+
+
 def _finding_label_ru(ftype: str) -> str:
     labels = {
         "DOUBLE_BILLING": "Объём сверх сметы с учётом прошлых актов",
         "MATERIAL_SUBSTITUTION": "Марка материала не совпадает со сметой",
+        "GRADE_ABOVE_ESTIMATE": "Марка выше сметной, переплаты нет",
         "UNIT_MISMATCH": "Несоответствие единиц измерения",
         "PRICE_OVERCHARGE": "Завышение единичной расценки",
         "ARITHMETIC_MISMATCH": "Арифметическая ошибка строки",
@@ -93,7 +180,7 @@ def render_shadow_audit_markdown(
     audit = kernel_report["audit"]
     evidence = kernel_report["evidence"]
     verdict = kernel_report["final_verdict"]
-    label_ru, _ = _verdict_label_ru(verdict)
+    label_ru, _ = _verdict_label_ru(verdict, kernel_report)
     ts = _fmt_when(generated_at_utc)
 
     confirmed = audit.get("confirmed_overpayment_rub", audit["total_overpayment_rub"])
@@ -128,9 +215,7 @@ def render_shadow_audit_markdown(
 
     lines.extend(["", f"{ADVICE_NOTE}", "", "## 2. Расхождения", ""])
     if not findings:
-        lines.append(
-            "Расхождений не найдено: акты совпадают со сметой и с объёмами, уже оплаченными по КС-6а."
-        )
+        lines.append(NO_FINDINGS_RU if audit.get("prior_volumes_known", True) else NO_FINDINGS_NO_KS6A_RU)
     else:
         lines.extend(
             [
@@ -146,6 +231,44 @@ def render_shadow_audit_markdown(
             )
 
     next_sec = 3
+    applied, pending = _model_matches_rows(kernel_report)
+    if applied or pending:
+        lines.extend(
+            ["", f"## {next_sec}. Позиции, которые предложила модель", "", _model_note(kernel_report)]
+        )
+        if applied:
+            lines.extend(
+                [
+                    "",
+                    "Проверено по позиции, которую подтвердил человек:",
+                    "",
+                    "| Акт | Строка | Шифр в акте | Подтверждённая позиция сметы | Кто и когда подтвердил |",
+                    "| :--- | ---: | :--- | :--- | :--- |",
+                ]
+            )
+            for m in applied:
+                who = _confirmed_by(kernel_report, m["act_id"], m["line_no"]).replace("|", "/")
+                lines.append(
+                    f"| `{m['act_id']}` | {m['line_no']} | `{m['code'] or '—'}` | {m['estimate_name']} "
+                    f"(`{m['estimate_key']}`) | {who} |"
+                )
+        if pending:
+            lines.extend(
+                [
+                    "",
+                    "Ждут подтверждения. Пока их проверяют как строки, чей шифр не найден в смете:",
+                    "",
+                    "| Акт | Строка | Наименование в акте | Три позиции сметы, которые предлагает модель (сходство) |",
+                    "| :--- | ---: | :--- | :--- |",
+                ]
+            )
+            for m in pending:
+                name = str(m["name"]).replace("|", "/")
+                lines.append(
+                    f"| `{m['act_id']}` | {m['line_no']} | {name} | {_top_ru(m.get('top') or []).replace('|', '/')} |"
+                )
+        next_sec += 1
+
     policy = kernel_report.get("policy")
     if policy is not None:
         lines.extend(
@@ -203,7 +326,7 @@ def render_shadow_audit_html(
     audit = kernel_report["audit"]
     evidence = kernel_report["evidence"]
     verdict = kernel_report["final_verdict"]
-    label_ru, badge_cls = _verdict_label_ru(verdict)
+    label_ru, badge_cls = _verdict_label_ru(verdict, kernel_report)
     ts = _fmt_when(generated_at_utc)
     esc = lambda s: html.escape(str(s), quote=True)  # noqa: E731
 
@@ -215,8 +338,9 @@ def render_shadow_audit_html(
 
     if not findings:
         findings_html = (
-            "<p class='ok-note'>Расхождений не найдено: акты совпадают со сметой "
-            "и с объёмами, уже оплаченными по КС-6а.</p>"
+            "<p class='ok-note'>"
+            + esc(NO_FINDINGS_RU if audit.get("prior_volumes_known", True) else NO_FINDINGS_NO_KS6A_RU)
+            + "</p>"
         )
     else:
         rows_html = []
@@ -310,6 +434,7 @@ def render_shadow_audit_html(
 
     <h2>Расхождения</h2>
     {findings_html}
+    {_model_matches_html(kernel_report, esc)}
 
     <h2>Как проверить, что отчёт не меняли</h2>
     <div class="proof">

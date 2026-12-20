@@ -94,7 +94,7 @@ def test_a_line_without_a_rate_code_is_matched_by_the_estimate_position_it_cites
 
 
 def test_the_vat_rate_option_applies_only_where_the_estimate_is_silent(capsys: Any) -> None:
-    args = ["audit", "--gge", str(EXAMPLES / "lsr_bim_1_09.gge"), "--ks2", str(FORM)]
+    args = ["audit", "--gge", str(EXAMPLES / "lsr_bim_1_09.gge"), "--ks2", str(FORM), "--no-prior-acts"]
     assert cli_main([*args, "--vat-rate", "20", "--approval-limit", "6000000"]) == 0
     audit = json.loads(capsys.readouterr().out)["audit"]
     assert audit["vat_rate_pct"] == "22" and audit["total_claimed_vat_rub"] == "943088.28"
@@ -105,6 +105,7 @@ def test_the_vat_rate_option_applies_only_where_the_estimate_is_silent(capsys: A
 def test_the_controller_limit_is_on_the_amount_to_pay_with_vat(capsys: Any) -> None:
     # 4 286 764,90 without VAT is under 5 million; 5 229 853,18 to pay with VAT is over it.
     args = ["audit", "--gge", str(EXAMPLES / "lsr_bim_1_09.gge"), "--ks2", str(FORM), "--vat-rate", "22"]
+    args.append("--no-prior-acts")
     assert cli_main(args) == 2
     assert json.loads(capsys.readouterr().out)["final_verdict"] == "ESCALATED_HITL"
     assert cli_main([*args, "--approval-limit", "6000000"]) == 0
@@ -215,3 +216,21 @@ def test_gesn_units_with_words_after_them(billed: str, approved: str, factor: De
     from provero.unit_normalizer import conversion_factor
 
     assert conversion_factor(billed, approved) == factor
+
+
+def test_without_the_journal_the_program_does_not_say_fine_to_pay(tmp_path: Path, capsys: Any) -> None:
+    # The volumes of earlier acts are unknown, so work already paid could be billed again unseen.
+    report_md = tmp_path / "report.md"
+    args = ["audit", "--gge", str(EXAMPLES / "lsr_bim_1_09.gge"), "--ks2", str(FORM), "--vat-rate", "22"]
+    args += ["--approval-limit", "6000000"]
+    assert cli_main([*args, "--report-md", str(report_md)]) == 2
+    out = json.loads(capsys.readouterr().out)
+    assert out["final_verdict"] == "ESCALATED_HITL" and out["audit"]["prior_volumes_known"] is False
+    text = report_md.read_text(encoding="utf-8")
+    assert "Нужна подпись контролёра: журнал КС-6а не передан" in text
+    assert "повторное предъявление уже оплаченных работ не проверено" in text
+    # Stated by the customer: no earlier acts. Or a journal: either may say «fine to pay».
+    assert cli_main([*args, "--no-prior-acts"]) == 0
+    assert json.loads(capsys.readouterr().out)["final_verdict"] == "VERIFIED"
+    assert cli_main([*args, "--no-prior-acts", "--ks6a", str(EXAMPLES / "ks6a_prior.json")]) == 1
+    assert "--no-prior-acts" in json.loads(capsys.readouterr().out)["error"]

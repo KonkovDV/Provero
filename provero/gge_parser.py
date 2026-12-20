@@ -23,9 +23,11 @@ from __future__ import annotations
 
 import codecs
 import dataclasses
+import hashlib
 import re
 import time
 import xml.etree.ElementTree as ET  # nosec B405
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -137,6 +139,41 @@ def billed_grade(line: KS2Line, approved: str) -> str | None:
             return from_name
         return line.material_grade
     return from_name
+
+
+# Kinds of grade where a larger number is a better material: concrete class B, rebar class A, mark M,
+# frost F and water W resistance. Density D (D500, D600) has no better direction.
+_ORDERED_GRADE_KINDS = frozenset("BAMFW")
+# A letter, its number and suffix letters that start no part of their own: «A400C», «B30» of «B30W8».
+_GRADE_PART = re.compile(r"([A-Z])(\d+(?:\.\d+)?)((?:[A-Z](?![0-9]))*)")
+
+
+def _grade_parts(grade: str) -> list[tuple[str, Decimal, str]] | None:
+    """«B30W8F200» -> [(B, 30, ""), (W, 8, ""), (F, 200, "")]; «A500C» -> [(A, 500, "C")]; None when
+    the grade has any part this reading does not know."""
+    key = grade_key(grade)
+    parts = list(_GRADE_PART.finditer(key))
+    if not parts or "".join(m.group(0) for m in parts) != key:
+        return None
+    return [(m.group(1), Decimal(m.group(2)), m.group(3)) for m in parts]
+
+
+def grade_above(billed: str, approved: str) -> bool:
+    """True when the billed grade is better than the approved one in every respect the estimate names:
+    B30 for B25, A500C for A400, B30W8F200 for B25W6F150. Its first part is the same ordered kind with
+    a larger number; every other part of the approved grade (W, F...) is there and not lower; no letter
+    the approved grade carries is lost (A400C is weldable, A500 is not). Anything else is no upgrade."""
+    b, a = _grade_parts(billed), _grade_parts(approved)
+    if not b or not a or b[0][0] != a[0][0] or a[0][0] not in _ORDERED_GRADE_KINDS or b[0][1] <= a[0][1]:
+        return False
+    billed_by_letter = {letter: (number, suffix) for letter, number, suffix in b}
+    for letter, number, suffix in a:
+        if letter not in billed_by_letter:
+            return False
+        got, got_suffix = billed_by_letter[letter]
+        if got < number or not set(suffix) <= set(got_suffix):
+            return False
+    return True
 
 
 def price_rounding_slack(scale: Decimal) -> Decimal:
@@ -268,6 +305,16 @@ class ConstructionAuditResult:
     total_claimed_gross_rub: Decimal | None = None
     storno_adjustments_applied: int = 0
     estimate_format: str = "gge"
+    # False when no KS-6a journal was given: the volumes of earlier acts are unknown, so a repeated
+    # bill for work already paid could not be checked (an empty journal says «no earlier acts»).
+    prior_volumes_known: bool = True
+    # Lines whose own code found nothing and which were checked against an estimate position a model
+    # proposed and a person confirmed (provero_ai, version 0.2; see provero/model_matches.py).
+    model_matches: list[dict[str, object]] = field(default_factory=list)
+    # The documents the verdict is about, so a protocol cannot be carried over to another act:
+    # SHA-256 of the estimate text, and for every act checked its number, date, sums and SHA-256.
+    estimate_sha256: str = ""
+    checked_acts: list[dict[str, object]] = field(default_factory=list)
     llm_calls: int = 0
     elapsed_ms: float = 0.0
 
@@ -283,6 +330,10 @@ class ConstructionAuditResult:
             "confirmed_overpayment_rub": str(self.confirmed_overpayment_rub),
             "estimated_material_risk_rub": str(self.estimated_material_risk_rub),
             "storno_adjustments_applied": self.storno_adjustments_applied,
+            "prior_volumes_known": self.prior_volumes_known,
+            "model_matches": list(self.model_matches),
+            "estimate_sha256": self.estimate_sha256,
+            "checked_acts": list(self.checked_acts),
             "llm_calls": self.llm_calls,
             "elapsed_ms": round(self.elapsed_ms, 3),
             "findings": [
@@ -752,6 +803,26 @@ def parse_ks2_act(ks2_xml: str) -> tuple[str, list[KS2Line]]:
     return parsed.act_id, parsed.lines
 
 
+def text_sha256(text: str) -> str:
+    """SHA-256 of a document's text as the core reads it: binds a model matches file to its act."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def estimate_code_index(items: dict[str, EstimateItem]) -> dict[str, list[EstimateItem]]:
+    """Estimate positions by normalised rate code, as the audit looks them up."""
+    by_code: dict[str, list[EstimateItem]] = {}
+    for item in items.values():
+        by_code.setdefault(code_key(item.code), []).append(item)
+    return by_code
+
+
+def find_estimate_item(
+    items: dict[str, EstimateItem], by_code: dict[str, list[EstimateItem]], line: KS2Line
+) -> EstimateItem | None:
+    """The estimate position an act line links to by its own code, section or cited position."""
+    return _resolve_estimate_item(items, by_code, line.code, line.section, line.estimate_position)
+
+
 def _resolve_estimate_item(
     estimate_items: dict[str, EstimateItem],
     by_code: dict[str, list[EstimateItem]],
@@ -793,14 +864,23 @@ def audit_construction_package(
     material_substitution_risk_ratio: Decimal = Decimal("0.15"),
     known_prior_act_ids: set[str] | None = None,
     vat_rate_pct: Decimal | None = None,
+    confirmed_matches: Mapping[str, Mapping[int, tuple[int, str]]] | None = None,
 ) -> ConstructionAuditResult:
     """Deterministically verify KS-2 acts against approved estimate (.gge / Grand-Smeta) & KS-6a.
 
     `vat_rate_pct` is the contractor's VAT rate for an estimate that states none: the Minstroy local
     estimate schema carries no VAT, and a contractor on the simplified system may charge 5 or 7 %.
+
+    `confirmed_matches` holds the estimate positions a person confirmed for act lines whose rate code
+    finds nothing: SHA-256 of the act text -> the line's place in the act (from 1) -> (its line
+    number, the estimate key). A line whose own code finds its position ignores them. The file they
+    come from is checked by `provero.model_matches.load_model_matches`.
     """
     t0 = time.perf_counter()
+    estimate_sha256 = text_sha256(gge_xml)
     findings: list[AuditFinding] = []
+    model_matches: list[dict[str, object]] = []
+    checked_acts: list[dict[str, object]] = []
     # Deduplication keyed by unique (act_id, seq_idx) — immune to duplicate lineNo attacks (N-05)
     per_seq_confirmed_raw: dict[tuple[str, int], Decimal] = {}
     per_seq_risk_raw: dict[tuple[str, int], Decimal] = {}
@@ -842,6 +922,7 @@ def audit_construction_package(
     except ValueError as exc:
         elapsed = (time.perf_counter() - t0) * 1000.0
         return ConstructionAuditResult(
+            estimate_sha256=estimate_sha256,
             object_id="MALFORMED-KS6A",
             verdict="BLOCKED_MALFORMED",
             acts_checked=len(ks2_acts_xml),
@@ -865,6 +946,7 @@ def audit_construction_package(
     except (ET.ParseError, ValueError) as exc:
         elapsed = (time.perf_counter() - t0) * 1000.0
         return ConstructionAuditResult(
+            estimate_sha256=estimate_sha256,
             object_id="MALFORMED-ESTIMATE",
             verdict="BLOCKED_MALFORMED",
             acts_checked=len(ks2_acts_xml),
@@ -888,13 +970,12 @@ def audit_construction_package(
             raise ValueError(f"VatRate must be in [0, 100], got {vat_rate_pct}")
         parsed_est = dataclasses.replace(parsed_est, vat_rate_pct=vat_rate_pct)
     estimate = parsed_est.items
-    by_code: dict[str, list[EstimateItem]] = {}
-    for item in estimate.values():
-        by_code.setdefault(code_key(item.code), []).append(item)
+    by_code = estimate_code_index(estimate)
 
     if not ks2_acts_xml:
         elapsed = (time.perf_counter() - t0) * 1000.0
         return ConstructionAuditResult(
+            estimate_sha256=estimate_sha256,
             object_id=parsed_est.object_id,
             estimate_format=parsed_est.source_format,
             verdict="BLOCKED_MALFORMED",
@@ -922,6 +1003,8 @@ def audit_construction_package(
     act_vat_bases: list[tuple[Decimal, Decimal | None]] = []
 
     for idx, act_xml in enumerate(ks2_acts_xml, start=1):
+        act_sha256 = text_sha256(act_xml)
+        act_matches = confirmed_matches.get(act_sha256, {}) if confirmed_matches else {}
         act_findings_before = len(findings)
         try:
             act = parse_ks2_act_full(act_xml)
@@ -993,6 +1076,22 @@ def audit_construction_package(
             line_cap = max(line.claimed_total.copy_abs(), expected_line_total.copy_abs())
 
             ref = _resolve_estimate_item(estimate, by_code, line.code, line.section, line.estimate_position)
+            if ref is None and seq_idx in act_matches:
+                # The act's own code links to nothing, and a person confirmed the position a model
+                # proposed. Money is checked against it as against any other position.
+                line_no_expected, match_key = act_matches[seq_idx]
+                if line_no_expected != line.line_no or match_key not in estimate:
+                    raise ValueError("The model matches file does not fit this act and estimate")
+                ref = estimate[match_key]
+                model_matches.append(
+                    {
+                        "act_id": act_id,
+                        "line_no": line.line_no,
+                        "code": line.code,
+                        "estimate_key": ref.key,
+                        "estimate_name": ref.name,
+                    }
+                )
             if ref is None:
                 if len(by_code.get(code_key(line.code), [])) > 1 and not line.section:
                     detail = (
@@ -1142,7 +1241,30 @@ def audit_construction_package(
 
             # 3. Material grade substitution check (VAL-2; tracked transparently as risk reserve)
             stated = billed_grade(line, ref.material_grade) if ref.material_grade else None
-            if stated is not None and grade_key(stated) != grade_key(ref.material_grade):
+            if (
+                stated is not None
+                and grade_key(stated) != grade_key(ref.material_grade)
+                and grade_above(stated, ref.material_grade)
+            ):
+                # A better grade of the same kind at the estimate's price costs the customer nothing,
+                # but it is not what the design says: the designer agrees to the change before payment.
+                _record_finding(
+                    AuditFinding(
+                        finding_type="GRADE_ABOVE_ESTIMATE",
+                        act_id=act_id,
+                        line_no=line.line_no,
+                        gge_code=line.code,
+                        overpayment_rub=Decimal("0.00"),
+                        detail=(
+                            f"Material grade above the estimate: billed {stated!r} vs approved .gge "
+                            f"{ref.material_grade!r} (no overpayment; the designer approves the change)"
+                        ),
+                        val_level="VAL-2",
+                    ),
+                    seq_idx=seq_idx,
+                    cap=Decimal("0.00"),
+                )
+            elif stated is not None and grade_key(stated) != grade_key(ref.material_grade):
                 sub_impact = (qty_in_ref_units * ref.unit_price * material_substitution_risk_ratio).quantize(
                     Decimal("0.01")
                 )
@@ -1235,6 +1357,24 @@ def audit_construction_package(
 
         # VAT reconciliation if estimate declares vatRate and act provides vatTotal
         act_vat_bases.append((act_claimed_sum, act_rate))
+        act_vat = (
+            (act_claimed_sum * act_rate / Decimal("100")).quantize(Decimal("0.01"))
+            if act_rate is not None
+            else None
+        )
+        checked_acts.append(
+            {
+                "act_id": act_id,
+                "act_date": act.act_date.isoformat() if act.act_date is not None else "",
+                "is_storno": act.is_storno,
+                "claimed_rub": str(act_claimed_sum.quantize(Decimal("0.01"))),
+                "vat_rub": "" if act_vat is None else str(act_vat),
+                "gross_rub": ""
+                if act_vat is None
+                else str((act_claimed_sum + act_vat).quantize(Decimal("0.01"))),
+                "sha256": act_sha256,
+            }
+        )
         if act_rate is not None and act.declared_vat_rub is not None:
             expected_vat = (act_claimed_sum * act_rate / Decimal("100")).quantize(Decimal("0.01"))
             vat_diff = (act.declared_vat_rub - expected_vat).copy_abs()
@@ -1354,6 +1494,10 @@ def audit_construction_package(
         total_claimed_vat_rub=vat_rub,
         total_claimed_gross_rub=gross_rub,
         storno_adjustments_applied=storno_count,
+        prior_volumes_known=prior_ks6a_cumulative is not None,
+        model_matches=model_matches,
+        estimate_sha256=estimate_sha256,
+        checked_acts=checked_acts,
         llm_calls=0,
         elapsed_ms=elapsed,
     )

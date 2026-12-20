@@ -1,0 +1,5 @@
+# Known false positives of the full-history secret scan, one fingerprint per line, each explained.
+# A SHA-256 of the public model file tokenizer.json (Hugging Face, intfloat/multilingual-e5-small,
+# revision 614241f6), written as {"tokenizer.json": "<hex>"} in a demo file: the rule generic-api-key
+# reads the key name «token...» as a credential. The value is published in provero_ai/model.json.
+586533196cf341694967840fe23c9b2aa9ffe103:examples/ai_demo_matches.json:generic-api-key:12

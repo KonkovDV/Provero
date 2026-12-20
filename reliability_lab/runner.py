@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import platform
 import random
 import re
@@ -36,7 +37,14 @@ from pathlib import Path
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
-from provero.gge_parser import ConstructionAuditResult, audit_construction_package, grade_key
+from provero.gge_parser import (
+    ConstructionAuditResult,
+    audit_construction_package,
+    grade_key,
+    parse_estimate_full,
+    parse_ks2_act_full,
+    text_sha256,
+)
 from provero.mandat_engine import AuthorityPackage, evaluate_mandat
 from provero.tabular_io import tabular_ks2_to_xml
 
@@ -96,6 +104,21 @@ def _make_ks2(
 CONSTRUCTION_VERDICTS = {"VERIFIED", "BLOCKED_OVERPAYMENT", "BLOCKED_MALFORMED"}
 
 
+def wilson_upper(failures: int, trials: int, z: float = 1.96) -> float:
+    """Upper end of the 95 % Wilson interval for a share of failures.
+
+    Zero misses in 406 packages is not a zero miss rate: it says the rate is below this bound with
+    95 % confidence. The interval stays honest at the edges, where «k of n» alone overstates.
+    """
+    if trials <= 0:
+        return 1.0
+    share = failures / trials
+    denom = 1 + z * z / trials
+    centre = share + z * z / (2 * trials)
+    spread = z * math.sqrt(share * (1 - share) / trials + z * z / (4 * trials * trials))
+    return min(1.0, (centre + spread) / denom)
+
+
 def contract_violations(
     res: ConstructionAuditResult, rerun: ConstructionAuditResult, acts_submitted: int
 ) -> list[str]:
@@ -140,7 +163,9 @@ def contract_violations(
         found.append("VAT totals disagree with the VAT rate")
     # A substitution needs a grade the act states, and two spellings of one grade (В25, B25) are no swap.
     for f in res.findings:
-        if f.finding_type in {"MATERIAL_SUBSTITUTION", "STORNO_MATERIAL_MISMATCH"}:
+        if f.finding_type == "GRADE_ABOVE_ESTIMATE" and f.overpayment_rub != 0:
+            found.append("a better grade counted as overpayment")
+        if f.finding_type in {"MATERIAL_SUBSTITUTION", "STORNO_MATERIAL_MISMATCH", "GRADE_ABOVE_ESTIMATE"}:
             stated, approved = (re.findall(r"'([^']*)'", f.detail) + ["", ""])[:2]
             if not stated or grade_key(stated) == grade_key(approved):
                 found.append("a grade substitution without a different stated grade")
@@ -150,11 +175,84 @@ def contract_violations(
             prices = re.findall(r"(-?\d+(?:\.\d+)?) / ", f.detail)
             if len(prices) < 2 or Decimal(prices[0]) <= Decimal(prices[1]):
                 found.append("a price overcharge without a price above the estimate")
+    # The protocol names the documents it is about: the estimate and every checked act, whose sums
+    # add up to the claimed total, so a verdict cannot be carried over to another act.
+    if not re.fullmatch(r"[0-9a-f]{64}", res.estimate_sha256):
+        found.append("no SHA-256 of the estimate")
+    if any(not re.fullmatch(r"[0-9a-f]{64}", str(a["sha256"])) for a in res.checked_acts):
+        found.append("a checked act without its SHA-256")
+    if (
+        abs(
+            sum((Decimal(str(a["claimed_rub"])) for a in res.checked_acts), Decimal("0"))
+            - res.total_claimed_rub
+        )
+        > cent
+    ):
+        found.append("the checked acts do not add up to the claimed total")
     first, second = res.to_dict(), rerun.to_dict()
     first.pop("elapsed_ms")
     second.pop("elapsed_ms")
     if first != second:
         found.append("a second run gave a different answer")
+    return found
+
+
+def model_match_violations(
+    gge: str,
+    acts: list[str],
+    res: ConstructionAuditResult,
+    prior_ks6a: dict[str, Decimal] | None,
+    known_prior_acts: set[str] | None,
+) -> list[str]:
+    """What the core promises about positions a model proposed (provero_ai, version 0.2).
+
+    1. No confirmed position, no change: an empty confirmation gives exactly the answer without one.
+    2. A confirmed position is used only for a line the act's own code could not place. To try it,
+       every line of every act gets a confirmed match to one estimate position.
+    3. The amounts still add up when confirmed positions are used.
+    """
+    found: list[str] = []
+    empty = audit_construction_package(
+        gge,
+        acts,
+        prior_ks6a_cumulative=prior_ks6a,
+        known_prior_act_ids=known_prior_acts,
+        confirmed_matches={},
+    )
+    first, second = res.to_dict(), empty.to_dict()
+    first.pop("elapsed_ms")
+    second.pop("elapsed_ms")
+    if first != second:
+        found.append("an empty confirmation changed the answer")
+    try:
+        items = parse_estimate_full(gge).items
+    except ValueError:
+        return found
+    if not items:
+        return found
+    target = sorted(items)[0]
+    mapping: dict[str, dict[int, tuple[int, str]]] = {}
+    for text in acts:
+        try:
+            act = parse_ks2_act_full(text)
+        except ValueError:
+            continue
+        mapping[text_sha256(text)] = {i: (line.line_no, target) for i, line in enumerate(act.lines, start=1)}
+    matched = audit_construction_package(
+        gge,
+        acts,
+        prior_ks6a_cumulative=prior_ks6a,
+        known_prior_act_ids=known_prior_acts,
+        confirmed_matches=mapping,
+    )
+    unplaced = {
+        (f.act_id, f.line_no)
+        for f in res.findings
+        if f.finding_type in {"UNKNOWN_CODE", "AMBIGUOUS_SECTION_CODE"}
+    }
+    if any((m["act_id"], m["line_no"]) not in unplaced for m in matched.model_matches):
+        found.append("a model match replaced a position the act's own code found")
+    found.extend(f"with confirmed matches: {p}" for p in contract_violations(matched, matched, len(acts)))
     return found
 
 
@@ -367,7 +465,10 @@ def run_construction_suite(rng: random.Random) -> dict:
             prior_ks6a_cumulative=prior_ks6a,
             known_prior_act_ids=known_prior_acts,
         )
-        for problem in contract_violations(res, rerun, len(acts)):
+        problems = contract_violations(res, rerun, len(acts)) + model_match_violations(
+            gge, acts, res, prior_ks6a, known_prior_acts
+        )
+        for problem in problems:
             contract_breaks += 1
             if len(contract_examples) < 5:
                 contract_examples.append(f"{kind} #{idx}: {problem}")
@@ -394,6 +495,9 @@ def run_construction_suite(rng: random.Random) -> dict:
         "verification_precision": round(precision, 6),
         "false_acceptance_rate": round(far, 6),
         "false_rejections": fn,
+        # 95 % Wilson upper bounds: what «0 of N» says about the rates on packages of this kind.
+        "miss_rate_upper_95": round(wilson_upper(fp, tn + fp), 4),
+        "false_stop_rate_upper_95": round(wilson_upper(fn, tp + fn), 4),
         "confusion": {"tp_verified": tp, "fp_false_accept": fp, "tn_blocked": tn, "fn_false_reject": fn},
         "contract_violations": contract_breaks,
         "contract_examples": contract_examples,
@@ -698,6 +802,11 @@ def _ms(value: float, digits: int = 2) -> str:
     return f"{value:.{digits}f}".replace(".", ",")
 
 
+def _pct(share: float) -> str:
+    """A share as Russian percent with one decimal: 0.0094 -> «0,9»."""
+    return f"{share * 100:.1f}".replace(".", ",")
+
+
 def render_markdown_report(report: dict) -> str:
     c = report["suites"]["construction_audit"]
     r = report["suites"]["owasp_red_team"]
@@ -735,9 +844,9 @@ def render_markdown_report(report: dict) -> str:
 ## Из чего состоят {c["total_cases"]} пакетов сверки КС-2
 
 - {cats["CLEAN"]} чистых пакетов из нескольких актов;
-- {cats["REAL_FORMAT_ADVERSARIAL"]} пакетов в реальных форматах с подвохами: смета Минстроя РИМ 3.01, «Гранд-Смета» с разделами, CSV из 1С, пересчёт 100 м³ в м³, НДС, сторно со ссылкой на чужой акт;
+- {cats["REAL_FORMAT_ADVERSARIAL"]} пакетов на примерах файлов с подвохами: упрощённая демо-смета, «Гранд-Смета» с разделами, CSV из 1С, пересчёт 100 м³ в м³, НДС, сторно со ссылкой на чужой акт;
 - {cats["DOUBLE_BILLING"]} с объёмом сверх сметы с учётом прошлых актов;
-- {cats["MATERIAL_SUBSTITUTION"]} с подменой марки материала;
+- {cats["MATERIAL_SUBSTITUTION"]} с маркой материала ниже сметной;
 - {cats["UNIT_MISMATCH"]} с подменой единиц измерения, в том числе 0 м³ и «компл.» вместо «шт.»;
 - {cats["PRICE_OR_MATH"]} с завышенной расценкой или ошибкой в арифметике;
 - {cats["MALFORMED_OR_XXE"]} повреждённых файлов: битый XML, XXE, повторные номера строк, нулевой индекс пересчёта, ставка НДС больше 100 %.
@@ -745,13 +854,16 @@ def render_markdown_report(report: dict) -> str:
 Время проверки одного пакета: в среднем {_ms(lat["mean"])} мс, медиана {_ms(lat["p50"])} мс, p95 {_ms(lat["p95"])} мс, p99 {_ms(lat["p99"])} мс.
 
 Кроме ответа, стенд проверяет условия, которые должны выполняться для любого результата: сумма к остановке равна
-доказанной переплате плюс риск, отрицательных сумм нет, «можно платить» бывает только без находок, без учёта лишнего НДС
+переплате по расчёту плюс риск, отрицательных сумм нет, «можно платить» бывает только без находок, без учёта лишнего НДС
 остановлено не больше, чем предъявлено, а повторный прогон даёт тот же ответ. Нарушений: {c.get("contract_violations", 0)} на {c["total_cases"]} пакетах.
 
 ## Что стенд доказывает, а что нет
 
 Стенд показывает, что логика сверки работает так, как задумано: точная арифметика, разбор форматов, сторно, журнал
-Меркла. Данные из файла подрядчика не меняют правила проверки, включая {r["zero_regex_structural_evasions_total"]} атак, которые не поймал бы ни один фильтр по шаблонам слов.
+Меркла. Данные из файла подрядчика не меняют правила проверки, включая {r["zero_regex_structural_evasions_total"]} попыток без слов-маркеров, их не поймал бы фильтр по шаблонам слов.
+
+Ноль пропусков не значит ноль на любых пакетах. По интервалу Уилсона с уверенностью 95 % доля пропусков к оплате на
+пакетах такого вида не выше {_pct(c["miss_rate_upper_95"])} %, доля ложных остановок — не выше {_pct(c["false_stop_rate_upper_95"])} %.
 
 Стенд не доказывает, что программа справится с любым реальным архивом. Региональные особенности смет, нестандартные
 выгрузки и ошибки, которых нет в генераторе, проверим только на пилотах. Распознавания сканов в версии 0.1 нет, поэтому

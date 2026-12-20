@@ -1,10 +1,8 @@
-# Презентации для других программ
+# Презентации и заявки для других программ
 
-Это та же презентация из [site/pitch.html](../../site/pitch.html), что и для Академии. Меняется только последний слайд — запрос к программе (`?target=1c_skolkovo` и `?target=corp`).
-
-| Файл | Программа | Черновик текстов заявки |
+| Папка или файл | Программа | Что внутри |
 |---|---|---|
-| `provero-1c-ai-challenge-pitch.pdf` | «1С: ИИ Вызов», до 24 января 2027 | [archive/startup/11](../../archive/startup/11_1c_ai_challenge_and_skolkovo_application.md) |
-| `provero-mts-startup-hub-pitch.pdf` | МТС StartUp Hub | [archive/startup/12](../../archive/startup/12_mts_startup_hub_and_buildup_application.md) |
+| [1c-ai-challenge/](1c-ai-challenge/README.md) | «1С / AI StartUP Challenge», Фонд «Сколково» и АО «Группа 1С»; приём заявок до 24 января 2027 года, 23:59 | Своя презентация на 11 слайдов по разделам Положения, ответы для каждого поля формы, сводка Положения, риски и порядок подачи. Презентация печатается из [site/pitch-1c.html](../../site/pitch-1c.html) |
+| `provero-mts-startup-hub-pitch.pdf` | МТС StartUp Hub | Презентация Академии из [site/pitch.html](../../site/pitch.html) с последним слайдом под корпоративные программы (`?target=corp`). Тексты заявки собирайте из [application-texts.md](../2-academy-application/application-texts.md) и сверяйте с [LIMITS.md](../../LIMITS.md) |
 
-Черновики писались раньше этого пакета: перед отправкой сверьте их с [README](../../README.md) и [LIMITS.md](../../LIMITS.md). Пересборка всех трёх презентаций: `make deck`.
+Пересборка всех презентаций и проверка файлов: `make deck`.

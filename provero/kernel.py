@@ -22,6 +22,7 @@ from provero.camel_guard import AutonomyLevel, CaMeLGuard, PolicyDecision, Taint
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
 from provero.gge_parser import ConstructionAuditResult, audit_construction_package
 from provero.mandat_engine import AuthorityPackage, MandatResult, evaluate_mandat
+from provero.model_matches import ModelMatches
 from provero.wdl import WDLContract
 
 
@@ -88,6 +89,7 @@ class ProveroKernel:
         actor_role: str = "settlement_worker",
         known_prior_act_ids: set[str] | None = None,
         vat_rate_pct: Decimal | None = None,
+        model_matches: ModelMatches | None = None,
     ) -> dict[str, Any]:
         """Run full Double-Entry construction verification with contract-enforced CaMeL guard."""
         contract.validate()
@@ -100,6 +102,8 @@ class ProveroKernel:
             prior_ks6a_cumulative=prior_ks6a_cumulative,
             known_prior_act_ids=known_prior_act_ids,
             vat_rate_pct=vat_rate_pct,
+            # Only positions a person confirmed reach the rules; a bare proposal changes nothing.
+            confirmed_matches=model_matches.confirmed if model_matches is not None else None,
         )
 
         # 2. CaMeL payment/document authorization gate + mandatory Hard Ruin Boundary check (N-10)
@@ -132,6 +136,10 @@ class ProveroKernel:
                 candidates.append("ESCALATED_HITL")
             else:
                 candidates.append(f"BLOCKED_SECURITY:{policy_decision.reason_code}")
+        # No journal, no «fine to pay»: without the KS-6a journal the volumes of earlier acts are
+        # unknown, so work already paid could be billed again unseen. A person signs off instead.
+        if not audit.prior_volumes_known:
+            candidates.append("ESCALATED_HITL")
 
         final_verdict = _combine_verdicts(*candidates)
 
@@ -148,6 +156,11 @@ class ProveroKernel:
                 "requires_hitl": policy_decision.requires_hitl,
             },
         }
+        if model_matches is not None:
+            # The record names the confirmation file and who confirmed what, so it cannot be swapped later.
+            payload["model_matches_file_sha256"] = model_matches.sha256
+            payload["model_matches_signed"] = model_matches.signed
+            payload["model_matches_confirmations"] = model_matches.confirmations
         entry: EvidenceEntry = self.ledger.append(
             contract_id=contract.contract_id,
             actor_id=contract.executor_id,
@@ -162,6 +175,15 @@ class ProveroKernel:
             "final_verdict": final_verdict,
             "security_guard_invoked": policy_decision is not None,
             "audit": audit.to_dict(),
+            "model_matches": None
+            if model_matches is None
+            else {
+                "model": model_matches.model,
+                "file_sha256": model_matches.sha256,
+                "signed": model_matches.signed,
+                "confirmations": model_matches.confirmations,
+                "pending": model_matches.pending,
+            },
             "policy": payload["policy"],
             "evidence": {
                 "index": entry.index,

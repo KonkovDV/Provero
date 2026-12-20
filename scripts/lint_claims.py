@@ -32,6 +32,16 @@ SKIP_DIRS = {
     ".pytest_cache",
 }
 SKIP_FILES = {"package-lock.json"}
+# An accuracy figure in any wording: «точность 97 %», «accuracy of 99%». Accuracy on customer archives
+# has not been measured (LIMITS.md), so no text may state one; exact phrases alone would miss rewordings.
+# The idea comes from the founder's Kontur (scripts/check_claims.py).
+# An accuracy figure in any order and wording: «точность 98 %», «98 % точность», «достоверность 99 %»,
+# «угадывает в 98 % случаев». Shares come with their n and interval from a report, never as a bare claim.
+_ACCURACY_WORD = r"(?:точност\w*|достоверн\w*|безошибочн\w*|угадыва\w*|accuracy|precision|recall)"
+_PERCENT = r"\d{1,3}(?:[.,]\d+)?\s?%"
+ACCURACY = re.compile(
+    rf"(?i)\b{_ACCURACY_WORD}\b[^.\n%]{{0,40}}?{_PERCENT}|{_PERCENT}[^.\n%\d]{{0,25}}?\b{_ACCURACY_WORD}"
+)
 _PARAGRAPH = re.compile(r"<a:p[ >].*?</a:p>", re.DOTALL)
 _RUN = re.compile(r"<a:t(?:\s[^>]*)?>([^<]*)</a:t>")
 _DECK_PART = re.compile(r"ppt/(?:slides/slide|notesSlides/notesSlide)\d+\.xml")
@@ -87,6 +97,9 @@ def main(argv: list[str] | None = None) -> int:
             for phrase in phrases:
                 if phrase.lower() in lower:
                     hits.append(f"{shown.as_posix()}:{number}: {phrase!r}")
+            # archive/ keeps old drafts as history (CONTRIBUTING.md, rule 12); current texts may not state one.
+            if "archive" not in shown.parts and (claim := ACCURACY.search(line)) is not None:
+                hits.append(f"{shown.as_posix()}:{number}: accuracy figure {claim.group(0)!r}")
     if hits:
         print("Banned claims found (see BANNED_CLAIMS.txt and CLAIMS_REGISTRY.md):", file=sys.stderr)
         print("\n".join(f"  - {hit}" for hit in hits), file=sys.stderr)

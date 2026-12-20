@@ -7,6 +7,8 @@ external data processors, or message queues — without modifying 1C core config
 Security & integrity guarantees:
 - Distinct status mapping preserving overpayment vs malformed vs security vs HITL.
 - Anti-replay metadata: unique `ИдентификаторПротокола` (UUID4 nonce) and `ДатаФормированияUTC`.
+- Bound to its documents (format v2): SHA-256 of the estimate, and for every checked act its number,
+  date, sums and SHA-256, so a protocol issued for one act cannot unlock the payment of another.
 - Rejects empty HMAC keys (`b""`); seals payload with SHA-256 + optional/required HMAC-SHA256.
 - `verify_1c_protocol()` verifies integrity, HMAC signature, and optional freshness window.
 """
@@ -18,8 +20,9 @@ import hmac
 import json
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, TypeGuard
 
+from provero import __version__
 from provero.messages_ru import detail_ru
 
 
@@ -41,6 +44,16 @@ def _whole_floats_as_ints(obj: Any) -> Any:
 def _canonical_bytes(obj: Any) -> bytes:
     canonical = _whole_floats_as_ints(obj)
     return json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+PROTOCOL_FORMAT = "Provero.1C.ПротоколВерификацииКС2.v2"
+
+
+def _is_hex(value: Any, length: int) -> TypeGuard[str]:
+    """A hex digest of the given length, ASCII only."""
+    return (
+        isinstance(value, str) and len(value) == length and all(c in "0123456789abcdefABCDEF" for c in value)
+    )
 
 
 def _map_1c_status(verdict: str) -> str:
@@ -91,8 +104,28 @@ def to_1c_protocol(
             }
         )
 
+    matches = kernel_report.get("model_matches") or {}
+    acts = [
+        {
+            "НомерАкта": a["act_id"],
+            "ДатаАкта": a["act_date"],
+            "Сторно": a["is_storno"],
+            "СуммаБезНДСРуб": a["claimed_rub"],
+            "СуммаНДСРуб": a["vat_rub"],
+            "СуммаСНДСРуб": a["gross_rub"],
+            "КонтрольнаяСуммаАктаSHA256": a["sha256"],
+        }
+        for a in audit.get("checked_acts", [])
+    ]
     body: dict[str, Any] = {
-        "ФорматОбмена": "Provero.1C.ПротоколВерификацииКС2.v1",
+        "ФорматОбмена": PROTOCOL_FORMAT,
+        "ВерсияПрограммы": __version__,
+        # What the verdict is about: a protocol for one act cannot unlock the payment of another.
+        "КонтрольнаяСуммаСметыSHA256": audit.get("estimate_sha256", ""),
+        "ПроверенныеАкты": acts,
+        "ЖурналКС6аПередан": bool(audit.get("prior_volumes_known", True)),
+        "ФайлСопоставленийМоделиSHA256": matches.get("file_sha256") or "",
+        "СтрокПоПозициямМодели": len(audit.get("model_matches") or []),
         "ИдентификаторПротокола": protocol_id or str(uuid.uuid4()),
         "ДатаФормированияUTC": datetime.now(UTC).isoformat(),
         "ИдентификаторКонтрактаWDL": kernel_report["contract_id"],
@@ -160,7 +193,7 @@ def verify_1c_protocol(
             return False, f"Protocol timestamp outside allowed freshness window ({age:.1f}s)"
 
     expected_sha = protocol.get("КонтрольнаяСуммаПротоколаSHA256")
-    if not isinstance(expected_sha, str) or len(expected_sha) != 64:
+    if not _is_hex(expected_sha, 64):
         return False, "Missing or malformed КонтрольнаяСуммаПротоколаSHA256"
 
     unsigned = {
@@ -174,7 +207,8 @@ def verify_1c_protocol(
     if signing_key is not None:
         sig = protocol.get("ПодписьHMACSHA256")
         expected_sig = hmac.new(signing_key, raw_bytes, hashlib.sha256).hexdigest()
-        if not isinstance(sig, str) or not hmac.compare_digest(sig, expected_sig):
+        # compare_digest raises TypeError on non-ASCII text: a forged value must be a refusal, not a crash.
+        if not _is_hex(sig, 64) or not hmac.compare_digest(sig.lower(), expected_sig):
             return False, "Protocol HMAC-SHA256 signature invalid or missing"
 
     return True, "OK"

@@ -22,6 +22,8 @@ Changelog = "https://github.com/KonkovDV/Provero/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.8", "mypy>=1.13", "bandit>=1.7"]
+# The optional AI module provero_ai (version 0.2, experimental). The checking core never imports it.
+ai = ["onnxruntime>=1.20", "tokenizers>=0.20,<1", "numpy>=1.26"]
 
 [project.scripts]
 provero = "provero.cli:main"
@@ -31,6 +33,9 @@ version = { attr = "provero.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["provero*", "reliability_lab*"]
+
+[tool.setuptools.package-data]
+provero_ai = ["model.json", "golden.json", "policy.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -47,3 +52,11 @@ ignore = ["E501"]
 [tool.mypy]
 python_version = "3.11"
 warn_unused_ignores = true
+
+# The AI module's optional packages: imported only inside provero_ai, never by the core.
+[[tool.mypy.overrides]]
+module = ["numpy", "numpy.*", "onnxruntime", "onnxruntime.*", "tokenizers", "tokenizers.*"]
+ignore_missing_imports = true
+# Installed or not, the same result: their own stubs are not type-checked against Python 3.11.
+follow_imports = "skip"
+follow_imports_for_stubs = true

@@ -1,0 +1,3855 @@
+{
+  "decisions": {
+    "absent_proposed_test": {
+      "high_95": 0.1256,
+      "k": 10,
+      "low_95": 0.039,
+      "n": 141,
+      "share": 0.0709
+    },
+    "model_beats_trigram_on_own_words": true,
+    "proposal_on": true,
+    "wrong_of_present_test": {
+      "high_95": 0.0227,
+      "k": 2,
+      "low_95": 0.0017,
+      "n": 317,
+      "share": 0.0063
+    }
+  },
+  "methods": {
+    "bm25": {
+      "rule": {
+        "chosen": true,
+        "policy": {
+          "min_margin": 3.344517,
+          "min_score": 27.691701
+        },
+        "tune": {
+          "absent_proposed": {
+            "high_95": 0.1366,
+            "k": 15,
+            "low_95": 0.0526,
+            "n": 175,
+            "share": 0.0857
+          },
+          "absent_upper_95": 0.1453,
+          "proposed": {
+            "high_95": 0.471,
+            "k": 176,
+            "low_95": 0.3765,
+            "n": 416,
+            "share": 0.4231
+          },
+          "wrong_of_present": {
+            "high_95": 0.0091,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 416,
+            "share": 0.0
+          },
+          "wrong_upper_95": 0.0105
+        }
+      },
+      "test": {
+        "llm": {
+          "absent_proposed": {
+            "high_95": 0.1398,
+            "k": 4,
+            "low_95": 0.0228,
+            "n": 69,
+            "share": 0.058
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.2662,
+            "k": 4,
+            "low_95": 0.0467,
+            "n": 34,
+            "share": 0.1176
+          },
+          "first_right": {
+            "high_95": 0.9821,
+            "k": 149,
+            "low_95": 0.9181,
+            "n": 155,
+            "share": 0.9613
+          },
+          "first_right_by_table_95": [
+            0.9272,
+            0.9929
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 120,
+            "low_95": 0.969,
+            "n": 120,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 155,
+            "low_95": 0.9758,
+            "n": 155,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.2978,
+            "k": 35,
+            "low_95": 0.1671,
+            "n": 155,
+            "share": 0.2258
+          },
+          "proposed_right": {
+            "high_95": 1.0,
+            "k": 35,
+            "low_95": 0.9011,
+            "n": 35,
+            "share": 1.0
+          },
+          "reasons": {
+            "близкий второй": 8,
+            "низкое сходство": 144,
+            "предложена": 39,
+            "числа не совпадают": 33
+          },
+          "wrong_of_present": {
+            "high_95": 0.0242,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 155,
+            "share": 0.0
+          },
+          "wrong_of_present_by_table_95": [
+            0.0,
+            0.0
+          ]
+        },
+        "rules": {
+          "absent_proposed": {
+            "high_95": 0.2371,
+            "k": 10,
+            "low_95": 0.0772,
+            "n": 72,
+            "share": 0.1389
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.4399,
+            "k": 10,
+            "low_95": 0.1585,
+            "n": 36,
+            "share": 0.2778
+          },
+          "first_right": {
+            "high_95": 0.9748,
+            "k": 154,
+            "low_95": 0.9056,
+            "n": 162,
+            "share": 0.9506
+          },
+          "first_right_by_table_95": [
+            0.9108,
+            0.9818
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 89,
+            "low_95": 0.9586,
+            "n": 89,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 162,
+            "low_95": 0.9768,
+            "n": 162,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.5275,
+            "k": 73,
+            "low_95": 0.376,
+            "n": 162,
+            "share": 0.4506
+          },
+          "proposed_right": {
+            "high_95": 1.0,
+            "k": 73,
+            "low_95": 0.95,
+            "n": 73,
+            "share": 1.0
+          },
+          "reasons": {
+            "близкий второй": 24,
+            "низкое сходство": 97,
+            "предложена": 83,
+            "числа не совпадают": 30
+          },
+          "wrong_of_present": {
+            "high_95": 0.0232,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 162,
+            "share": 0.0
+          },
+          "wrong_of_present_by_table_95": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "test_breakdown": {
+        "by_collection": {
+          "ГЭСН 01": {
+            "high_95": 0.9034,
+            "k": 18,
+            "low_95": 0.581,
+            "n": 23,
+            "share": 0.7826
+          },
+          "ГЭСН 05": {
+            "high_95": 1.0,
+            "k": 14,
+            "low_95": 0.7847,
+            "n": 14,
+            "share": 1.0
+          },
+          "ГЭСН 06": {
+            "high_95": 0.9851,
+            "k": 11,
+            "low_95": 0.6461,
+            "n": 12,
+            "share": 0.9167
+          },
+          "ГЭСН 07": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 08": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 09": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 10": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 11": {
+            "high_95": 1.0,
+            "k": 12,
+            "low_95": 0.7575,
+            "n": 12,
+            "share": 1.0
+          },
+          "ГЭСН 12": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 13": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 15": {
+            "high_95": 1.0,
+            "k": 13,
+            "low_95": 0.7719,
+            "n": 13,
+            "share": 1.0
+          },
+          "ГЭСН 16": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 17": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 18": {
+            "high_95": 1.0,
+            "k": 1,
+            "low_95": 0.2065,
+            "n": 1,
+            "share": 1.0
+          },
+          "ГЭСН 20": {
+            "high_95": 0.9743,
+            "k": 6,
+            "low_95": 0.4869,
+            "n": 7,
+            "share": 0.8571
+          },
+          "ГЭСН 22": {
+            "high_95": 1.0,
+            "k": 6,
+            "low_95": 0.6097,
+            "n": 6,
+            "share": 1.0
+          },
+          "ГЭСН 23": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 26": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 27": {
+            "high_95": 1.0,
+            "k": 8,
+            "low_95": 0.6756,
+            "n": 8,
+            "share": 1.0
+          },
+          "ГЭСН 47": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСНм 08": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          }
+        },
+        "by_step": {
+          "brackets": {
+            "high_95": 0.9863,
+            "k": 12,
+            "low_95": 0.6669,
+            "n": 13,
+            "share": 0.9231
+          },
+          "cut": {
+            "high_95": 0.8269,
+            "k": 11,
+            "low_95": 0.413,
+            "n": 17,
+            "share": 0.6471
+          },
+          "lower": {
+            "high_95": 0.9892,
+            "k": 49,
+            "low_95": 0.8678,
+            "n": 51,
+            "share": 0.9608
+          },
+          "place": {
+            "high_95": 0.9794,
+            "k": 47,
+            "low_95": 0.8378,
+            "n": 50,
+            "share": 0.94
+          },
+          "swap": {
+            "high_95": 0.988,
+            "k": 44,
+            "low_95": 0.8547,
+            "n": 46,
+            "share": 0.9565
+          },
+          "typo": {
+            "high_95": 0.9914,
+            "k": 62,
+            "low_95": 0.893,
+            "n": 64,
+            "share": 0.9688
+          },
+          "unit": {
+            "high_95": 0.9728,
+            "k": 35,
+            "low_95": 0.792,
+            "n": 38,
+            "share": 0.9211
+          }
+        }
+      },
+      "test_curve": [
+        {
+          "absent_proposed": 0.0284,
+          "min_margin": 33.6832,
+          "proposed": 0.1009,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0496,
+          "min_margin": 28.7243,
+          "proposed": 0.2019,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0567,
+          "min_margin": 24.1134,
+          "proposed": 0.2303,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0709,
+          "min_margin": 19.3319,
+          "proposed": 0.2397,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0709,
+          "min_margin": 12.1158,
+          "proposed": 0.2555,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0851,
+          "min_margin": 7.711,
+          "proposed": 0.2839,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0851,
+          "min_margin": 5.3266,
+          "proposed": 0.3091,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0993,
+          "min_margin": 3.1908,
+          "proposed": 0.3438,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0993,
+          "min_margin": 0.7257,
+          "proposed": 0.3912,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.1064,
+          "min_margin": 0.0,
+          "proposed": 0.4385,
+          "wrong_of_present": 0.0095
+        }
+      ],
+      "test_mistakes": [
+        {
+          "line": "test-01-21-rules",
+          "margin": 4.3965,
+          "proposed": "ГЭСН 01-01-022-07",
+          "right": null,
+          "same_table": true,
+          "score": 33.680909,
+          "text": "Выемка грунта с погрузкой на автомобили-самосвалы в траншеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-08"
+        },
+        {
+          "line": "test-02-21-rules",
+          "margin": 54.06,
+          "proposed": "ГЭСН 27-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 54.059985,
+          "text": "Выполнение оснований толщиной 15 см из щебня фракции 40-70 мм при укатке каменных материалов с пределом прочности на сжатие свыше 98,1 МПа: верхнего слоя двухслойных в осях 1-5",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 27-04-005-02"
+        },
+        {
+          "line": "test-02-21-llm",
+          "margin": 44.5846,
+          "proposed": "ГЭСН 27-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 44.584556,
+          "text": "Устройство верхнего слоя двухслойного основания толщ. 15 см из щебня фр. 40-70 мм при укатке камня прочностью свыше 98,1 МПа (1000 кгс/см2)",
+          "unit": "м2",
+          "wording": "llm",
+          "written_for": "ГЭСН 27-04-005-02"
+        },
+        {
+          "line": "test-02-24-rules",
+          "margin": 42.5893,
+          "proposed": "ГЭСН 11-01-011-04",
+          "right": null,
+          "same_table": true,
+          "score": 42.589316,
+          "text": "Устр-во стяжек: на кжадые 5 мм изменения толщины стяжки добавлять или исключать к норме 11-01-011-01",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 11-01-011-02"
+        },
+        {
+          "line": "test-02-24-llm",
+          "margin": 29.1781,
+          "proposed": "ГЭСН 11-01-011-04",
+          "right": null,
+          "same_table": true,
+          "score": 29.178138,
+          "text": "Добавка или исключение к расценке на цементную стяжку на каждые 5 мм изменения толщины",
+          "unit": "100 м2",
+          "wording": "llm",
+          "written_for": "ГЭСН 11-01-011-02"
+        },
+        {
+          "line": "test-04-23-rules",
+          "margin": 21.7602,
+          "proposed": "ГЭСН 15-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 31.35186,
+          "text": "окраска поливинилацетатными водоэмульсионными составами улучшенная: по штукатурке потолков",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-005-04"
+        },
+        {
+          "line": "test-05-21-rules",
+          "margin": 4.1491,
+          "proposed": "ГЭСН 01-01-022-08",
+          "right": null,
+          "same_table": true,
+          "score": 33.679992,
+          "text": "Разработка грунта с погрузкой на автомобили-самосвалы в траншеях эсккаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3, группа грунтов: 1 этаж 3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-07"
+        },
+        {
+          "line": "test-05-22-rules",
+          "margin": 30.4864,
+          "proposed": "ГЭСН 10-05-002-01",
+          "right": null,
+          "same_table": true,
+          "score": 44.439373,
+          "text": "выполнение перегородок из гипсокартонных листов (ГКЛ) с одинарным металлическим каркасом и двухслойной обшивкой с обеих сторон: с одним дверным проемом",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 10-05-002-02"
+        },
+        {
+          "line": "test-05-24-rules",
+          "margin": 10.992,
+          "proposed": "ГЭСН 15-04-007-02",
+          "right": null,
+          "same_table": true,
+          "score": 33.506989,
+          "text": "окраска водно-дисперсионными акриловыми составами улучшенная: по штукатурке стен",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-007-01"
+        },
+        {
+          "line": "test-05-24-llm",
+          "margin": 10.992,
+          "proposed": "ГЭСН 15-04-007-02",
+          "right": null,
+          "same_table": true,
+          "score": 33.506989,
+          "text": "Улучшенная окраска стен по штукатурке акриловыми водно-дисперсионными составами",
+          "unit": "м2",
+          "wording": "llm",
+          "written_for": "ГЭСН 15-04-007-01"
+        },
+        {
+          "line": "test-06-22-rules",
+          "margin": 23.8896,
+          "proposed": "ГЭСН 12-01-013-01",
+          "right": null,
+          "same_table": true,
+          "score": 32.351057,
+          "text": "утепление покрытий плитами: из минеральной ваты или перлита на битумной мастике в один слой этаж 3",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 12-01-013-03"
+        },
+        {
+          "line": "test-08-24-rules",
+          "margin": 28.9664,
+          "proposed": "ГЭСН 01-01-033-06",
+          "right": null,
+          "same_table": true,
+          "score": 28.96643,
+          "text": "засыпка траншей и котлованов с перемещением грунта до 5 м бульдозерами мощностью: 79 кВт",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-033-05"
+        },
+        {
+          "line": "test-09-03-rules",
+          "margin": 33.9248,
+          "proposed": "ГЭСН 06-08-001-03",
+          "right": null,
+          "same_table": true,
+          "score": 33.924768,
+          "text": "Выполнение перекрытий безбалочных толщиной: до 200 мм на высоте от опорной площади более 6 м",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 06-08-001-02"
+        },
+        {
+          "line": "test-09-03-llm",
+          "margin": 27.9987,
+          "proposed": "ГЭСН 06-08-001-03",
+          "right": null,
+          "same_table": true,
+          "score": 27.998672,
+          "text": "Безбалочное перекрытие толщ. до 200 мм, высота от опорной площадки св. 6 м",
+          "unit": "100 м3",
+          "wording": "llm",
+          "written_for": "ГЭСН 06-08-001-02"
+        }
+      ]
+    },
+    "hybrid": {
+      "rule": {
+        "chosen": false,
+        "policy": null,
+        "tune": null
+      },
+      "test": {
+        "llm": {
+          "absent_proposed": {
+            "high_95": 0.0527,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 69,
+            "share": 0.0
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.1015,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 34,
+            "share": 0.0
+          },
+          "first_right": {
+            "high_95": 0.9989,
+            "k": 154,
+            "low_95": 0.9644,
+            "n": 155,
+            "share": 0.9935
+          },
+          "first_right_by_table_95": [
+            0.9792,
+            1.0
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 155,
+            "low_95": 0.9758,
+            "n": 155,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 155,
+            "low_95": 0.9758,
+            "n": 155,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.0242,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 155,
+            "share": 0.0
+          },
+          "proposed_right": {
+            "high_95": 1.0,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 0,
+            "share": null
+          },
+          "reasons": {
+            "правило не выбрано": 224
+          },
+          "wrong_of_present": {
+            "high_95": 0.0242,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 155,
+            "share": 0.0
+          },
+          "wrong_of_present_by_table_95": [
+            0.0,
+            0.0
+          ]
+        },
+        "rules": {
+          "absent_proposed": {
+            "high_95": 0.0507,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 72,
+            "share": 0.0
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.0964,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 36,
+            "share": 0.0
+          },
+          "first_right": {
+            "high_95": 0.9748,
+            "k": 154,
+            "low_95": 0.9056,
+            "n": 162,
+            "share": 0.9506
+          },
+          "first_right_by_table_95": [
+            0.9128,
+            0.9821
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 162,
+            "low_95": 0.9768,
+            "n": 162,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 162,
+            "low_95": 0.9768,
+            "n": 162,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.0232,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 162,
+            "share": 0.0
+          },
+          "proposed_right": {
+            "high_95": 1.0,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 0,
+            "share": null
+          },
+          "reasons": {
+            "правило не выбрано": 234
+          },
+          "wrong_of_present": {
+            "high_95": 0.0232,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 162,
+            "share": 0.0
+          },
+          "wrong_of_present_by_table_95": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "test_breakdown": {
+        "by_collection": {
+          "ГЭСН 01": {
+            "high_95": 0.9302,
+            "k": 19,
+            "low_95": 0.6286,
+            "n": 23,
+            "share": 0.8261
+          },
+          "ГЭСН 05": {
+            "high_95": 1.0,
+            "k": 14,
+            "low_95": 0.7847,
+            "n": 14,
+            "share": 1.0
+          },
+          "ГЭСН 06": {
+            "high_95": 0.9851,
+            "k": 11,
+            "low_95": 0.6461,
+            "n": 12,
+            "share": 0.9167
+          },
+          "ГЭСН 07": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          },
+          "ГЭСН 08": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 09": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 10": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 11": {
+            "high_95": 1.0,
+            "k": 12,
+            "low_95": 0.7575,
+            "n": 12,
+            "share": 1.0
+          },
+          "ГЭСН 12": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 13": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 15": {
+            "high_95": 1.0,
+            "k": 13,
+            "low_95": 0.7719,
+            "n": 13,
+            "share": 1.0
+          },
+          "ГЭСН 16": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 17": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 18": {
+            "high_95": 1.0,
+            "k": 1,
+            "low_95": 0.2065,
+            "n": 1,
+            "share": 1.0
+          },
+          "ГЭСН 20": {
+            "high_95": 0.9743,
+            "k": 6,
+            "low_95": 0.4869,
+            "n": 7,
+            "share": 0.8571
+          },
+          "ГЭСН 22": {
+            "high_95": 1.0,
+            "k": 6,
+            "low_95": 0.6097,
+            "n": 6,
+            "share": 1.0
+          },
+          "ГЭСН 23": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 26": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 27": {
+            "high_95": 1.0,
+            "k": 8,
+            "low_95": 0.6756,
+            "n": 8,
+            "share": 1.0
+          },
+          "ГЭСН 47": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСНм 08": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          }
+        },
+        "by_step": {
+          "brackets": {
+            "high_95": 0.9863,
+            "k": 12,
+            "low_95": 0.6669,
+            "n": 13,
+            "share": 0.9231
+          },
+          "cut": {
+            "high_95": 0.7383,
+            "k": 9,
+            "low_95": 0.3096,
+            "n": 17,
+            "share": 0.5294
+          },
+          "lower": {
+            "high_95": 0.9892,
+            "k": 49,
+            "low_95": 0.8678,
+            "n": 51,
+            "share": 0.9608
+          },
+          "place": {
+            "high_95": 0.9794,
+            "k": 47,
+            "low_95": 0.8378,
+            "n": 50,
+            "share": 0.94
+          },
+          "swap": {
+            "high_95": 0.988,
+            "k": 44,
+            "low_95": 0.8547,
+            "n": 46,
+            "share": 0.9565
+          },
+          "typo": {
+            "high_95": 0.9972,
+            "k": 63,
+            "low_95": 0.9167,
+            "n": 64,
+            "share": 0.9844
+          },
+          "unit": {
+            "high_95": 0.9854,
+            "k": 36,
+            "low_95": 0.8271,
+            "n": 38,
+            "share": 0.9474
+          }
+        }
+      },
+      "test_curve": [
+        {
+          "absent_proposed": 0.0,
+          "min_margin": 0.0328,
+          "proposed": 0.0,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0,
+          "min_margin": 0.0328,
+          "proposed": 0.0,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0,
+          "min_margin": 0.0328,
+          "proposed": 0.0,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0,
+          "min_margin": 0.0328,
+          "proposed": 0.0,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.1702,
+          "min_margin": 0.002,
+          "proposed": 0.511,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.2553,
+          "min_margin": 0.001,
+          "proposed": 0.6025,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.461,
+          "min_margin": 0.0005,
+          "proposed": 0.9905,
+          "wrong_of_present": 0.0221
+        },
+        {
+          "absent_proposed": 0.461,
+          "min_margin": 0.0005,
+          "proposed": 0.9905,
+          "wrong_of_present": 0.0221
+        },
+        {
+          "absent_proposed": 0.461,
+          "min_margin": 0.0005,
+          "proposed": 0.9905,
+          "wrong_of_present": 0.0221
+        },
+        {
+          "absent_proposed": 0.539,
+          "min_margin": 0.0,
+          "proposed": 1.0,
+          "wrong_of_present": 0.0284
+        }
+      ],
+      "test_mistakes": []
+    },
+    "model": {
+      "rule": {
+        "chosen": true,
+        "policy": {
+          "min_margin": 7.8e-05,
+          "min_score": 0.979233
+        },
+        "tune": {
+          "absent_proposed": {
+            "high_95": 0.102,
+            "k": 10,
+            "low_95": 0.0313,
+            "n": 175,
+            "share": 0.0571
+          },
+          "absent_upper_95": 0.1096,
+          "proposed": {
+            "high_95": 0.5478,
+            "k": 208,
+            "low_95": 0.4522,
+            "n": 416,
+            "share": 0.5
+          },
+          "wrong_of_present": {
+            "high_95": 0.0245,
+            "k": 4,
+            "low_95": 0.0037,
+            "n": 416,
+            "share": 0.0096
+          },
+          "wrong_upper_95": 0.0269
+        }
+      },
+      "test": {
+        "llm": {
+          "absent_proposed": {
+            "high_95": 0.0527,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 69,
+            "share": 0.0
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.1015,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 34,
+            "share": 0.0
+          },
+          "first_right": {
+            "high_95": 0.9965,
+            "k": 153,
+            "low_95": 0.9542,
+            "n": 155,
+            "share": 0.9871
+          },
+          "first_right_by_table_95": [
+            0.9675,
+            1.0
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 121,
+            "low_95": 0.9692,
+            "n": 121,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 155,
+            "low_95": 0.9758,
+            "n": 155,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.2909,
+            "k": 34,
+            "low_95": 0.1614,
+            "n": 155,
+            "share": 0.2194
+          },
+          "proposed_right": {
+            "high_95": 1.0,
+            "k": 34,
+            "low_95": 0.8985,
+            "n": 34,
+            "share": 1.0
+          },
+          "reasons": {
+            "низкое сходство": 155,
+            "предложена": 34,
+            "числа не совпадают": 35
+          },
+          "wrong_of_present": {
+            "high_95": 0.0242,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 155,
+            "share": 0.0
+          },
+          "wrong_of_present_by_table_95": [
+            0.0,
+            0.0
+          ]
+        },
+        "rules": {
+          "absent_proposed": {
+            "high_95": 0.2371,
+            "k": 10,
+            "low_95": 0.0772,
+            "n": 72,
+            "share": 0.1389
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.4399,
+            "k": 10,
+            "low_95": 0.1585,
+            "n": 36,
+            "share": 0.2778
+          },
+          "first_right": {
+            "high_95": 0.9789,
+            "k": 155,
+            "low_95": 0.9135,
+            "n": 162,
+            "share": 0.9568
+          },
+          "first_right_by_table_95": [
+            0.9205,
+            0.9871
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 39,
+            "low_95": 0.9103,
+            "n": 39,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 162,
+            "low_95": 0.9768,
+            "n": 162,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.8186,
+            "k": 123,
+            "low_95": 0.6879,
+            "n": 162,
+            "share": 0.7593
+          },
+          "proposed_right": {
+            "high_95": 0.9955,
+            "k": 121,
+            "low_95": 0.9426,
+            "n": 123,
+            "share": 0.9837
+          },
+          "reasons": {
+            "близкий второй": 1,
+            "низкое сходство": 70,
+            "предложена": 133,
+            "числа не совпадают": 30
+          },
+          "wrong_of_present": {
+            "high_95": 0.0439,
+            "k": 2,
+            "low_95": 0.0034,
+            "n": 162,
+            "share": 0.0123
+          },
+          "wrong_of_present_by_table_95": [
+            0.0,
+            0.0311
+          ]
+        }
+      },
+      "test_breakdown": {
+        "by_collection": {
+          "ГЭСН 01": {
+            "high_95": 0.9302,
+            "k": 19,
+            "low_95": 0.6286,
+            "n": 23,
+            "share": 0.8261
+          },
+          "ГЭСН 05": {
+            "high_95": 1.0,
+            "k": 14,
+            "low_95": 0.7847,
+            "n": 14,
+            "share": 1.0
+          },
+          "ГЭСН 06": {
+            "high_95": 0.9851,
+            "k": 11,
+            "low_95": 0.6461,
+            "n": 12,
+            "share": 0.9167
+          },
+          "ГЭСН 07": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          },
+          "ГЭСН 08": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 09": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 10": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 11": {
+            "high_95": 1.0,
+            "k": 12,
+            "low_95": 0.7575,
+            "n": 12,
+            "share": 1.0
+          },
+          "ГЭСН 12": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 13": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 15": {
+            "high_95": 1.0,
+            "k": 13,
+            "low_95": 0.7719,
+            "n": 13,
+            "share": 1.0
+          },
+          "ГЭСН 16": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 17": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 18": {
+            "high_95": 1.0,
+            "k": 1,
+            "low_95": 0.2065,
+            "n": 1,
+            "share": 1.0
+          },
+          "ГЭСН 20": {
+            "high_95": 1.0,
+            "k": 7,
+            "low_95": 0.6457,
+            "n": 7,
+            "share": 1.0
+          },
+          "ГЭСН 22": {
+            "high_95": 1.0,
+            "k": 6,
+            "low_95": 0.6097,
+            "n": 6,
+            "share": 1.0
+          },
+          "ГЭСН 23": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 26": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 27": {
+            "high_95": 1.0,
+            "k": 8,
+            "low_95": 0.6756,
+            "n": 8,
+            "share": 1.0
+          },
+          "ГЭСН 47": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСНм 08": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          }
+        },
+        "by_step": {
+          "brackets": {
+            "high_95": 1.0,
+            "k": 13,
+            "low_95": 0.7719,
+            "n": 13,
+            "share": 1.0
+          },
+          "cut": {
+            "high_95": 0.7839,
+            "k": 10,
+            "low_95": 0.3601,
+            "n": 17,
+            "share": 0.5882
+          },
+          "lower": {
+            "high_95": 0.9892,
+            "k": 49,
+            "low_95": 0.8678,
+            "n": 51,
+            "share": 0.9608
+          },
+          "place": {
+            "high_95": 0.9794,
+            "k": 47,
+            "low_95": 0.8378,
+            "n": 50,
+            "share": 0.94
+          },
+          "swap": {
+            "high_95": 0.988,
+            "k": 44,
+            "low_95": 0.8547,
+            "n": 46,
+            "share": 0.9565
+          },
+          "typo": {
+            "high_95": 0.9972,
+            "k": 63,
+            "low_95": 0.9167,
+            "n": 64,
+            "share": 0.9844
+          },
+          "unit": {
+            "high_95": 0.9854,
+            "k": 36,
+            "low_95": 0.8271,
+            "n": 38,
+            "share": 0.9474
+          }
+        }
+      },
+      "test_curve": [
+        {
+          "absent_proposed": 0.0071,
+          "min_margin": 0.9905,
+          "proposed": 0.1009,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0284,
+          "min_margin": 0.9796,
+          "proposed": 0.2019,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0284,
+          "min_margin": 0.9628,
+          "proposed": 0.2082,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0284,
+          "min_margin": 0.9429,
+          "proposed": 0.2082,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0355,
+          "min_margin": 0.0797,
+          "proposed": 0.2397,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0355,
+          "min_margin": 0.0398,
+          "proposed": 0.265,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0355,
+          "min_margin": 0.0265,
+          "proposed": 0.3091,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0567,
+          "min_margin": 0.0135,
+          "proposed": 0.3659,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0638,
+          "min_margin": 0.0035,
+          "proposed": 0.4322,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0709,
+          "min_margin": 0.0,
+          "proposed": 0.4984,
+          "wrong_of_present": 0.0063
+        }
+      ],
+      "test_mistakes": [
+        {
+          "line": "test-01-21-rules",
+          "margin": 0.0131,
+          "proposed": "ГЭСН 01-01-022-07",
+          "right": null,
+          "same_table": true,
+          "score": 0.982098,
+          "text": "Выемка грунта с погрузкой на автомобили-самосвалы в траншеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-08"
+        },
+        {
+          "line": "test-02-13-rules",
+          "margin": 0.0005,
+          "proposed": "ГЭСН 01-01-022-08",
+          "right": "ГЭСН 01-01-022-09",
+          "same_table": true,
+          "score": 0.993216,
+          "text": "Разработка грунта с погрузкой на автомобили-самосвалы в траншеях экскаватором «обратная лопата» с ковшом вмест. 0,65 (0,5-1) м3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-09"
+        },
+        {
+          "line": "test-02-21-rules",
+          "margin": 0.9807,
+          "proposed": "ГЭСН 27-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.980735,
+          "text": "Выполнение оснований толщиной 15 см из щебня фракции 40-70 мм при укатке каменных материалов с пределом прочности на сжатие свыше 98,1 МПа: верхнего слоя двухслойных в осях 1-5",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 27-04-005-02"
+        },
+        {
+          "line": "test-03-21-rules",
+          "margin": 0.98,
+          "proposed": "ГЭСН 01-01-022-09",
+          "right": null,
+          "same_table": false,
+          "score": 0.980029,
+          "text": "разработка грунта в траншеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 м3, группа грунтов: 3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-009-09"
+        },
+        {
+          "line": "test-04-23-rules",
+          "margin": 0.0984,
+          "proposed": "ГЭСН 15-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.984544,
+          "text": "окраска поливинилацетатными водоэмульсионными составами улучшенная: по штукатурке потолков",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-005-04"
+        },
+        {
+          "line": "test-05-11-rules",
+          "margin": 0.0033,
+          "proposed": "ГЭСН 01-01-030-05",
+          "right": "ГЭСН 01-01-030-06",
+          "same_table": true,
+          "score": 0.981809,
+          "text": "Разработка грунта с перемещением до 10 м бульдозерами мощностью: 79 кВт (108 л.с.) корпус 14",
+          "unit": "м³",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-030-06"
+        },
+        {
+          "line": "test-05-21-rules",
+          "margin": 0.0138,
+          "proposed": "ГЭСН 01-01-022-08",
+          "right": null,
+          "same_table": true,
+          "score": 0.992786,
+          "text": "Разработка грунта с погрузкой на автомобили-самосвалы в траншеях эсккаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3, группа грунтов: 1 этаж 3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-07"
+        },
+        {
+          "line": "test-05-24-rules",
+          "margin": 0.0154,
+          "proposed": "ГЭСН 15-04-007-02",
+          "right": null,
+          "same_table": true,
+          "score": 0.979619,
+          "text": "окраска водно-дисперсионными акриловыми составами улучшенная: по штукатурке стен",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-007-01"
+        },
+        {
+          "line": "test-06-23-rules",
+          "margin": 0.0224,
+          "proposed": "ГЭСН 15-04-005-04",
+          "right": null,
+          "same_table": true,
+          "score": 0.983794,
+          "text": "Покраска поливинилацетатными водоэмульсионными составами улучшенная: по штукатурке стен",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-005-03"
+        },
+        {
+          "line": "test-07-22-rules",
+          "margin": 0.0003,
+          "proposed": "ГЭСН 01-01-009-08",
+          "right": null,
+          "same_table": true,
+          "score": 0.983119,
+          "text": "Разработка грунта в трашнеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-009-07"
+        },
+        {
+          "line": "test-08-24-rules",
+          "margin": 0.9845,
+          "proposed": "ГЭСН 01-01-033-06",
+          "right": null,
+          "same_table": true,
+          "score": 0.98452,
+          "text": "засыпка траншей и котлованов с перемещением грунта до 5 м бульдозерами мощностью: 79 кВт",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-033-05"
+        },
+        {
+          "line": "test-09-03-rules",
+          "margin": 0.9926,
+          "proposed": "ГЭСН 06-08-001-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.992615,
+          "text": "Выполнение перекрытий безбалочных толщиной: до 200 мм на высоте от опорной площади более 6 м",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 06-08-001-02"
+        }
+      ]
+    },
+    "model_no_numbers": {
+      "rule": {
+        "chosen": true,
+        "policy": {
+          "min_margin": 0.002494,
+          "min_score": 0.979233
+        },
+        "tune": {
+          "absent_proposed": {
+            "high_95": 0.1366,
+            "k": 15,
+            "low_95": 0.0526,
+            "n": 175,
+            "share": 0.0857
+          },
+          "absent_upper_95": 0.1453,
+          "proposed": {
+            "high_95": 0.4952,
+            "k": 186,
+            "low_95": 0.4,
+            "n": 416,
+            "share": 0.4471
+          },
+          "wrong_of_present": {
+            "high_95": 0.0135,
+            "k": 1,
+            "low_95": 0.0004,
+            "n": 416,
+            "share": 0.0024
+          },
+          "wrong_upper_95": 0.0152
+        }
+      },
+      "test": {
+        "llm": {
+          "absent_proposed": {
+            "high_95": 0.0776,
+            "k": 1,
+            "low_95": 0.0026,
+            "n": 69,
+            "share": 0.0145
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.1492,
+            "k": 1,
+            "low_95": 0.0052,
+            "n": 34,
+            "share": 0.0294
+          },
+          "first_right": {
+            "high_95": 0.9965,
+            "k": 153,
+            "low_95": 0.9542,
+            "n": 155,
+            "share": 0.9871
+          },
+          "first_right_by_table_95": [
+            0.9675,
+            1.0
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 125,
+            "low_95": 0.9702,
+            "n": 125,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 155,
+            "low_95": 0.9758,
+            "n": 155,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.2628,
+            "k": 30,
+            "low_95": 0.1391,
+            "n": 155,
+            "share": 0.1935
+          },
+          "proposed_right": {
+            "high_95": 1.0,
+            "k": 30,
+            "low_95": 0.8865,
+            "n": 30,
+            "share": 1.0
+          },
+          "reasons": {
+            "близкий второй": 4,
+            "низкое сходство": 189,
+            "предложена": 31
+          },
+          "wrong_of_present": {
+            "high_95": 0.0242,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 155,
+            "share": 0.0
+          },
+          "wrong_of_present_by_table_95": [
+            0.0,
+            0.0
+          ]
+        },
+        "rules": {
+          "absent_proposed": {
+            "high_95": 0.2848,
+            "k": 13,
+            "low_95": 0.1087,
+            "n": 72,
+            "share": 0.1806
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.5242,
+            "k": 13,
+            "low_95": 0.2248,
+            "n": 36,
+            "share": 0.3611
+          },
+          "first_right": {
+            "high_95": 0.9789,
+            "k": 155,
+            "low_95": 0.9135,
+            "n": 162,
+            "share": 0.9568
+          },
+          "first_right_by_table_95": [
+            0.9205,
+            0.9871
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 58,
+            "low_95": 0.9379,
+            "n": 58,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 162,
+            "low_95": 0.9768,
+            "n": 162,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.7117,
+            "k": 104,
+            "low_95": 0.5656,
+            "n": 162,
+            "share": 0.642
+          },
+          "proposed_right": {
+            "high_95": 0.9983,
+            "k": 103,
+            "low_95": 0.9475,
+            "n": 104,
+            "share": 0.9904
+          },
+          "reasons": {
+            "близкий второй": 22,
+            "низкое сходство": 95,
+            "предложена": 117
+          },
+          "wrong_of_present": {
+            "high_95": 0.0341,
+            "k": 1,
+            "low_95": 0.0011,
+            "n": 162,
+            "share": 0.0062
+          },
+          "wrong_of_present_by_table_95": [
+            0.0,
+            0.0196
+          ]
+        }
+      },
+      "test_breakdown": {
+        "by_collection": {
+          "ГЭСН 01": {
+            "high_95": 0.9302,
+            "k": 19,
+            "low_95": 0.6286,
+            "n": 23,
+            "share": 0.8261
+          },
+          "ГЭСН 05": {
+            "high_95": 1.0,
+            "k": 14,
+            "low_95": 0.7847,
+            "n": 14,
+            "share": 1.0
+          },
+          "ГЭСН 06": {
+            "high_95": 0.9851,
+            "k": 11,
+            "low_95": 0.6461,
+            "n": 12,
+            "share": 0.9167
+          },
+          "ГЭСН 07": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          },
+          "ГЭСН 08": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 09": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 10": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 11": {
+            "high_95": 1.0,
+            "k": 12,
+            "low_95": 0.7575,
+            "n": 12,
+            "share": 1.0
+          },
+          "ГЭСН 12": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 13": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 15": {
+            "high_95": 1.0,
+            "k": 13,
+            "low_95": 0.7719,
+            "n": 13,
+            "share": 1.0
+          },
+          "ГЭСН 16": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 17": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 18": {
+            "high_95": 1.0,
+            "k": 1,
+            "low_95": 0.2065,
+            "n": 1,
+            "share": 1.0
+          },
+          "ГЭСН 20": {
+            "high_95": 1.0,
+            "k": 7,
+            "low_95": 0.6457,
+            "n": 7,
+            "share": 1.0
+          },
+          "ГЭСН 22": {
+            "high_95": 1.0,
+            "k": 6,
+            "low_95": 0.6097,
+            "n": 6,
+            "share": 1.0
+          },
+          "ГЭСН 23": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 26": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 27": {
+            "high_95": 1.0,
+            "k": 8,
+            "low_95": 0.6756,
+            "n": 8,
+            "share": 1.0
+          },
+          "ГЭСН 47": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСНм 08": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          }
+        },
+        "by_step": {
+          "brackets": {
+            "high_95": 1.0,
+            "k": 13,
+            "low_95": 0.7719,
+            "n": 13,
+            "share": 1.0
+          },
+          "cut": {
+            "high_95": 0.7839,
+            "k": 10,
+            "low_95": 0.3601,
+            "n": 17,
+            "share": 0.5882
+          },
+          "lower": {
+            "high_95": 0.9892,
+            "k": 49,
+            "low_95": 0.8678,
+            "n": 51,
+            "share": 0.9608
+          },
+          "place": {
+            "high_95": 0.9794,
+            "k": 47,
+            "low_95": 0.8378,
+            "n": 50,
+            "share": 0.94
+          },
+          "swap": {
+            "high_95": 0.988,
+            "k": 44,
+            "low_95": 0.8547,
+            "n": 46,
+            "share": 0.9565
+          },
+          "typo": {
+            "high_95": 0.9972,
+            "k": 63,
+            "low_95": 0.9167,
+            "n": 64,
+            "share": 0.9844
+          },
+          "unit": {
+            "high_95": 0.9854,
+            "k": 36,
+            "low_95": 0.8271,
+            "n": 38,
+            "share": 0.9474
+          }
+        }
+      },
+      "test_curve": [
+        {
+          "absent_proposed": 0.0213,
+          "min_margin": 0.0898,
+          "proposed": 0.0473,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0355,
+          "min_margin": 0.0689,
+          "proposed": 0.082,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0567,
+          "min_margin": 0.0432,
+          "proposed": 0.1136,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0567,
+          "min_margin": 0.0298,
+          "proposed": 0.1609,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0638,
+          "min_margin": 0.0196,
+          "proposed": 0.2082,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0709,
+          "min_margin": 0.0135,
+          "proposed": 0.2618,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0851,
+          "min_margin": 0.0073,
+          "proposed": 0.3281,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0922,
+          "min_margin": 0.004,
+          "proposed": 0.3849,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0993,
+          "min_margin": 0.0023,
+          "proposed": 0.4353,
+          "wrong_of_present": 0.0032
+        },
+        {
+          "absent_proposed": 0.1135,
+          "min_margin": 0.0,
+          "proposed": 0.4984,
+          "wrong_of_present": 0.0063
+        }
+      ],
+      "test_mistakes": [
+        {
+          "line": "test-01-21-rules",
+          "margin": 0.0038,
+          "proposed": "ГЭСН 01-01-022-07",
+          "right": null,
+          "same_table": true,
+          "score": 0.982098,
+          "text": "Выемка грунта с погрузкой на автомобили-самосвалы в траншеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-08"
+        },
+        {
+          "line": "test-02-21-rules",
+          "margin": 0.104,
+          "proposed": "ГЭСН 27-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.980735,
+          "text": "Выполнение оснований толщиной 15 см из щебня фракции 40-70 мм при укатке каменных материалов с пределом прочности на сжатие свыше 98,1 МПа: верхнего слоя двухслойных в осях 1-5",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 27-04-005-02"
+        },
+        {
+          "line": "test-02-22-rules",
+          "margin": 0.0088,
+          "proposed": "ГЭСН 05-01-002-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.980397,
+          "text": "Погржуение дизель-молотом копровой установки на базе экскаватора ж/б свай длиной: до 8 м в грунты группы 2",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 05-01-002-04"
+        },
+        {
+          "line": "test-03-21-rules",
+          "margin": 0.0115,
+          "proposed": "ГЭСН 01-01-009-07",
+          "right": null,
+          "same_table": true,
+          "score": 0.991494,
+          "text": "разработка грунта в траншеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 м3, группа грунтов: 3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-009-09"
+        },
+        {
+          "line": "test-03-23-rules",
+          "margin": 0.1191,
+          "proposed": "ГЭСН 12-01-007-10",
+          "right": null,
+          "same_table": true,
+          "score": 0.991615,
+          "text": "Комплекс работ по устройству кровель из наплавляемых рулонных материалов для зданий шириной от 12 до 24 метров: в один слой",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 12-01-007-11"
+        },
+        {
+          "line": "test-04-21-llm",
+          "margin": 0.0898,
+          "proposed": "ГЭСНм 08-02-148-01",
+          "right": null,
+          "same_table": true,
+          "score": 0.981354,
+          "text": "Прокладка кабеля до 35 кВ в проложенных трубах, блоках и коробах, масса 1 м кабеля до 2 кг",
+          "unit": "м",
+          "wording": "llm",
+          "written_for": "ГЭСНм 08-02-148-02"
+        },
+        {
+          "line": "test-04-23-rules",
+          "margin": 0.0984,
+          "proposed": "ГЭСН 15-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.984544,
+          "text": "окраска поливинилацетатными водоэмульсионными составами улучшенная: по штукатурке потолков",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-005-04"
+        },
+        {
+          "line": "test-04-24-rules",
+          "margin": 0.0063,
+          "proposed": "ГЭСН 05-01-003-04",
+          "right": null,
+          "same_table": true,
+          "score": 0.981538,
+          "text": "Погружение дизель-молотом на гусеничном копре ж/б свай длиной: до 8 м в грунты группы 1",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 05-01-003-03"
+        },
+        {
+          "line": "test-05-11-rules",
+          "margin": 0.0033,
+          "proposed": "ГЭСН 01-01-030-05",
+          "right": "ГЭСН 01-01-030-06",
+          "same_table": true,
+          "score": 0.981809,
+          "text": "Разработка грунта с перемещением до 10 м бульдозерами мощностью: 79 кВт (108 л.с.) корпус 14",
+          "unit": "м³",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-030-06"
+        },
+        {
+          "line": "test-05-24-rules",
+          "margin": 0.0154,
+          "proposed": "ГЭСН 15-04-007-02",
+          "right": null,
+          "same_table": true,
+          "score": 0.979619,
+          "text": "окраска водно-дисперсионными акриловыми составами улучшенная: по штукатурке стен",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-007-01"
+        },
+        {
+          "line": "test-06-23-rules",
+          "margin": 0.0224,
+          "proposed": "ГЭСН 15-04-005-04",
+          "right": null,
+          "same_table": true,
+          "score": 0.983794,
+          "text": "Покраска поливинилацетатными водоэмульсионными составами улучшенная: по штукатурке стен",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-005-03"
+        },
+        {
+          "line": "test-07-21-rules",
+          "margin": 0.0596,
+          "proposed": "ГЭСН 05-01-029-01",
+          "right": null,
+          "same_table": true,
+          "score": 0.986885,
+          "text": "Устройство железобетонных буронабивных свай с бурением скважин вращательным (шнековым) способом в грунтах: 2 группы диаметром до 600 мм",
+          "unit": "м³",
+          "wording": "rules",
+          "written_for": "ГЭСН 05-01-029-04"
+        },
+        {
+          "line": "test-07-23-rules",
+          "margin": 0.0808,
+          "proposed": "ГЭСН 07-01-021-02",
+          "right": null,
+          "same_table": true,
+          "score": 0.982618,
+          "text": "Монтаж перемычек при наибольшей массе монтажных элемнетов в здании: до 5 т, масса перемычки до 1,5 т",
+          "unit": "шт.",
+          "wording": "rules",
+          "written_for": "ГЭСН 07-01-021-03"
+        },
+        {
+          "line": "test-08-24-rules",
+          "margin": 0.0465,
+          "proposed": "ГЭСН 01-01-033-06",
+          "right": null,
+          "same_table": true,
+          "score": 0.98452,
+          "text": "засыпка траншей и котлованов с перемещением грунта до 5 м бульдозерами мощностью: 79 кВт",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-033-05"
+        },
+        {
+          "line": "test-09-03-rules",
+          "margin": 0.0621,
+          "proposed": "ГЭСН 06-08-001-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.992615,
+          "text": "Выполнение перекрытий безбалочных толщиной: до 200 мм на высоте от опорной площади более 6 м",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 06-08-001-02"
+        }
+      ]
+    },
+    "model_passage": {
+      "rule": {
+        "chosen": true,
+        "policy": {
+          "min_margin": 7.5e-05,
+          "min_score": 0.951571
+        },
+        "tune": {
+          "absent_proposed": {
+            "high_95": 0.1366,
+            "k": 15,
+            "low_95": 0.0526,
+            "n": 175,
+            "share": 0.0857
+          },
+          "absent_upper_95": 0.1453,
+          "proposed": {
+            "high_95": 0.5454,
+            "k": 207,
+            "low_95": 0.4498,
+            "n": 416,
+            "share": 0.4976
+          },
+          "wrong_of_present": {
+            "high_95": 0.0278,
+            "k": 5,
+            "low_95": 0.0051,
+            "n": 416,
+            "share": 0.012
+          },
+          "wrong_upper_95": 0.0304
+        }
+      },
+      "test": {
+        "llm": {
+          "absent_proposed": {
+            "high_95": 0.0776,
+            "k": 1,
+            "low_95": 0.0026,
+            "n": 69,
+            "share": 0.0145
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.1492,
+            "k": 1,
+            "low_95": 0.0052,
+            "n": 34,
+            "share": 0.0294
+          },
+          "first_right": {
+            "high_95": 0.9934,
+            "k": 152,
+            "low_95": 0.9446,
+            "n": 155,
+            "share": 0.9806
+          },
+          "first_right_by_table_95": [
+            0.9574,
+            1.0
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 122,
+            "low_95": 0.9695,
+            "n": 122,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 155,
+            "low_95": 0.9758,
+            "n": 155,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.2839,
+            "k": 33,
+            "low_95": 0.1558,
+            "n": 155,
+            "share": 0.2129
+          },
+          "proposed_right": {
+            "high_95": 0.9946,
+            "k": 32,
+            "low_95": 0.8468,
+            "n": 33,
+            "share": 0.9697
+          },
+          "reasons": {
+            "низкое сходство": 155,
+            "предложена": 34,
+            "числа не совпадают": 35
+          },
+          "wrong_of_present": {
+            "high_95": 0.0356,
+            "k": 1,
+            "low_95": 0.0011,
+            "n": 155,
+            "share": 0.0065
+          },
+          "wrong_of_present_by_table_95": [
+            0.0,
+            0.0208
+          ]
+        },
+        "rules": {
+          "absent_proposed": {
+            "high_95": 0.2848,
+            "k": 13,
+            "low_95": 0.1087,
+            "n": 72,
+            "share": 0.1806
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.5242,
+            "k": 13,
+            "low_95": 0.2248,
+            "n": 36,
+            "share": 0.3611
+          },
+          "first_right": {
+            "high_95": 0.9748,
+            "k": 154,
+            "low_95": 0.9056,
+            "n": 162,
+            "share": 0.9506
+          },
+          "first_right_by_table_95": [
+            0.913,
+            0.982
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 26,
+            "low_95": 0.8713,
+            "n": 26,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 162,
+            "low_95": 0.9768,
+            "n": 162,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.8881,
+            "k": 136,
+            "low_95": 0.7752,
+            "n": 162,
+            "share": 0.8395
+          },
+          "proposed_right": {
+            "high_95": 0.9885,
+            "k": 132,
+            "low_95": 0.9268,
+            "n": 136,
+            "share": 0.9706
+          },
+          "reasons": {
+            "близкий второй": 1,
+            "низкое сходство": 54,
+            "предложена": 149,
+            "числа не совпадают": 30
+          },
+          "wrong_of_present": {
+            "high_95": 0.0618,
+            "k": 4,
+            "low_95": 0.0096,
+            "n": 162,
+            "share": 0.0247
+          },
+          "wrong_of_present_by_table_95": [
+            0.0058,
+            0.0503
+          ]
+        }
+      },
+      "test_breakdown": {
+        "by_collection": {
+          "ГЭСН 01": {
+            "high_95": 0.9302,
+            "k": 19,
+            "low_95": 0.6286,
+            "n": 23,
+            "share": 0.8261
+          },
+          "ГЭСН 05": {
+            "high_95": 1.0,
+            "k": 14,
+            "low_95": 0.7847,
+            "n": 14,
+            "share": 1.0
+          },
+          "ГЭСН 06": {
+            "high_95": 0.9851,
+            "k": 11,
+            "low_95": 0.6461,
+            "n": 12,
+            "share": 0.9167
+          },
+          "ГЭСН 07": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          },
+          "ГЭСН 08": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 09": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          },
+          "ГЭСН 10": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 11": {
+            "high_95": 1.0,
+            "k": 12,
+            "low_95": 0.7575,
+            "n": 12,
+            "share": 1.0
+          },
+          "ГЭСН 12": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 13": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 15": {
+            "high_95": 1.0,
+            "k": 13,
+            "low_95": 0.7719,
+            "n": 13,
+            "share": 1.0
+          },
+          "ГЭСН 16": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 17": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 18": {
+            "high_95": 1.0,
+            "k": 1,
+            "low_95": 0.2065,
+            "n": 1,
+            "share": 1.0
+          },
+          "ГЭСН 20": {
+            "high_95": 1.0,
+            "k": 7,
+            "low_95": 0.6457,
+            "n": 7,
+            "share": 1.0
+          },
+          "ГЭСН 22": {
+            "high_95": 1.0,
+            "k": 6,
+            "low_95": 0.6097,
+            "n": 6,
+            "share": 1.0
+          },
+          "ГЭСН 23": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 26": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 27": {
+            "high_95": 1.0,
+            "k": 8,
+            "low_95": 0.6756,
+            "n": 8,
+            "share": 1.0
+          },
+          "ГЭСН 47": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСНм 08": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          }
+        },
+        "by_step": {
+          "brackets": {
+            "high_95": 1.0,
+            "k": 13,
+            "low_95": 0.7719,
+            "n": 13,
+            "share": 1.0
+          },
+          "cut": {
+            "high_95": 0.7839,
+            "k": 10,
+            "low_95": 0.3601,
+            "n": 17,
+            "share": 0.5882
+          },
+          "lower": {
+            "high_95": 0.9798,
+            "k": 48,
+            "low_95": 0.8408,
+            "n": 51,
+            "share": 0.9412
+          },
+          "place": {
+            "high_95": 0.9794,
+            "k": 47,
+            "low_95": 0.8378,
+            "n": 50,
+            "share": 0.94
+          },
+          "swap": {
+            "high_95": 0.988,
+            "k": 44,
+            "low_95": 0.8547,
+            "n": 46,
+            "share": 0.9565
+          },
+          "typo": {
+            "high_95": 0.9972,
+            "k": 63,
+            "low_95": 0.9167,
+            "n": 64,
+            "share": 0.9844
+          },
+          "unit": {
+            "high_95": 0.9854,
+            "k": 36,
+            "low_95": 0.8271,
+            "n": 38,
+            "share": 0.9474
+          }
+        }
+      },
+      "test_curve": [
+        {
+          "absent_proposed": 0.0071,
+          "min_margin": 0.9681,
+          "proposed": 0.1009,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0426,
+          "min_margin": 0.956,
+          "proposed": 0.1987,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0426,
+          "min_margin": 0.9406,
+          "proposed": 0.2366,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0426,
+          "min_margin": 0.9176,
+          "proposed": 0.2366,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0567,
+          "min_margin": 0.0632,
+          "proposed": 0.2713,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0567,
+          "min_margin": 0.0335,
+          "proposed": 0.2965,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0638,
+          "min_margin": 0.0227,
+          "proposed": 0.347,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0851,
+          "min_margin": 0.0125,
+          "proposed": 0.3975,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0851,
+          "min_margin": 0.0032,
+          "proposed": 0.4669,
+          "wrong_of_present": 0.0032
+        },
+        {
+          "absent_proposed": 0.0993,
+          "min_margin": 0.0,
+          "proposed": 0.5363,
+          "wrong_of_present": 0.0189
+        }
+      ],
+      "test_mistakes": [
+        {
+          "line": "test-01-10-rules",
+          "margin": 0.0006,
+          "proposed": "ГЭСН 09-03-014-03",
+          "right": "ГЭСН 09-03-014-01",
+          "same_table": true,
+          "score": 0.973027,
+          "text": "монтаж связей и распорок из одиночных и парных уголков, гнутосварных профилей для пролетов: до 24 м при высоте здания до 25 м",
+          "unit": "т",
+          "wording": "rules",
+          "written_for": "ГЭСН 09-03-014-01"
+        },
+        {
+          "line": "test-01-10-llm",
+          "margin": 0.001,
+          "proposed": "ГЭСН 09-03-014-03",
+          "right": "ГЭСН 09-03-014-01",
+          "same_table": true,
+          "score": 0.952295,
+          "text": "Установка связей и распорок из одиночных и парных уголков и гнутосварных профилей, пролет до 24 м, высота здания до 25 м",
+          "unit": "т",
+          "wording": "llm",
+          "written_for": "ГЭСН 09-03-014-01"
+        },
+        {
+          "line": "test-01-21-rules",
+          "margin": 0.0133,
+          "proposed": "ГЭСН 01-01-022-07",
+          "right": null,
+          "same_table": true,
+          "score": 0.960395,
+          "text": "Выемка грунта с погрузкой на автомобили-самосвалы в траншеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-08"
+        },
+        {
+          "line": "test-02-15-rules",
+          "margin": 0.0034,
+          "proposed": "ГЭСН 07-01-021-02",
+          "right": "ГЭСН 07-01-021-01",
+          "same_table": true,
+          "score": 0.960014,
+          "text": "укладка перемычек при наибольшей массе монтажных элементов в здании: до 5 т",
+          "unit": "шт",
+          "wording": "rules",
+          "written_for": "ГЭСН 07-01-021-01"
+        },
+        {
+          "line": "test-02-21-rules",
+          "margin": 0.9598,
+          "proposed": "ГЭСН 27-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.959759,
+          "text": "Выполнение оснований толщиной 15 см из щебня фракции 40-70 мм при укатке каменных материалов с пределом прочности на сжатие свыше 98,1 МПа: верхнего слоя двухслойных в осях 1-5",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 27-04-005-02"
+        },
+        {
+          "line": "test-02-21-llm",
+          "margin": 0.9569,
+          "proposed": "ГЭСН 27-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.956925,
+          "text": "Устройство верхнего слоя двухслойного основания толщ. 15 см из щебня фр. 40-70 мм при укатке камня прочностью свыше 98,1 МПа (1000 кгс/см2)",
+          "unit": "м2",
+          "wording": "llm",
+          "written_for": "ГЭСН 27-04-005-02"
+        },
+        {
+          "line": "test-02-24-rules",
+          "margin": 0.9594,
+          "proposed": "ГЭСН 11-01-011-04",
+          "right": null,
+          "same_table": true,
+          "score": 0.959363,
+          "text": "Устр-во стяжек: на кжадые 5 мм изменения толщины стяжки добавлять или исключать к норме 11-01-011-01",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 11-01-011-02"
+        },
+        {
+          "line": "test-03-21-rules",
+          "margin": 0.9617,
+          "proposed": "ГЭСН 01-01-022-09",
+          "right": null,
+          "same_table": false,
+          "score": 0.961651,
+          "text": "разработка грунта в траншеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 м3, группа грунтов: 3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-009-09"
+        },
+        {
+          "line": "test-04-17-rules",
+          "margin": 0.0024,
+          "proposed": "ГЭСН 06-05-001-04",
+          "right": "ГЭСН 06-05-001-06",
+          "same_table": true,
+          "score": 0.960111,
+          "text": "устройство железобетонных колонн в деревянной опалубке высотой: до 4 м",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 06-05-001-06"
+        },
+        {
+          "line": "test-04-23-rules",
+          "margin": 0.0868,
+          "proposed": "ГЭСН 15-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.972429,
+          "text": "окраска поливинилацетатными водоэмульсионными составами улучшенная: по штукатурке потолков",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-005-04"
+        },
+        {
+          "line": "test-05-11-rules",
+          "margin": 0.0022,
+          "proposed": "ГЭСН 01-01-030-05",
+          "right": "ГЭСН 01-01-030-06",
+          "same_table": true,
+          "score": 0.961148,
+          "text": "Разработка грунта с перемещением до 10 м бульдозерами мощностью: 79 кВт (108 л.с.) корпус 14",
+          "unit": "м³",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-030-06"
+        },
+        {
+          "line": "test-05-21-rules",
+          "margin": 0.015,
+          "proposed": "ГЭСН 01-01-022-08",
+          "right": null,
+          "same_table": true,
+          "score": 0.9743,
+          "text": "Разработка грунта с погрузкой на автомобили-самосвалы в траншеях эсккаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3, группа грунтов: 1 этаж 3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-07"
+        },
+        {
+          "line": "test-05-22-rules",
+          "margin": 0.0936,
+          "proposed": "ГЭСН 10-05-002-01",
+          "right": null,
+          "same_table": true,
+          "score": 0.955427,
+          "text": "выполнение перегородок из гипсокартонных листов (ГКЛ) с одинарным металлическим каркасом и двухслойной обшивкой с обеих сторон: с одним дверным проемом",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 10-05-002-02"
+        },
+        {
+          "line": "test-05-24-rules",
+          "margin": 0.013,
+          "proposed": "ГЭСН 15-04-007-02",
+          "right": null,
+          "same_table": true,
+          "score": 0.960449,
+          "text": "окраска водно-дисперсионными акриловыми составами улучшенная: по штукатурке стен",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-007-01"
+        },
+        {
+          "line": "test-06-23-rules",
+          "margin": 0.0243,
+          "proposed": "ГЭСН 15-04-005-04",
+          "right": null,
+          "same_table": true,
+          "score": 0.965561,
+          "text": "Покраска поливинилацетатными водоэмульсионными составами улучшенная: по штукатурке стен",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-005-03"
+        },
+        {
+          "line": "test-07-22-rules",
+          "margin": 0.0004,
+          "proposed": "ГЭСН 01-01-009-09",
+          "right": null,
+          "same_table": true,
+          "score": 0.959413,
+          "text": "Разработка грунта в трашнеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-009-07"
+        },
+        {
+          "line": "test-08-22-rules",
+          "margin": 0.0016,
+          "proposed": "ГЭСН 15-02-019-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.953979,
+          "text": "Сплошное выравнивание внутренних поверхностей (однослойное оштукатуривание) из сухих растворных смесей толщиной до 10 мм: оконных и дверных откосов плоских по факту",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-02-019-05"
+        },
+        {
+          "line": "test-08-24-rules",
+          "margin": 0.9706,
+          "proposed": "ГЭСН 01-01-033-06",
+          "right": null,
+          "same_table": true,
+          "score": 0.970598,
+          "text": "засыпка траншей и котлованов с перемещением грунта до 5 м бульдозерами мощностью: 79 кВт",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-033-05"
+        },
+        {
+          "line": "test-09-03-rules",
+          "margin": 0.9576,
+          "proposed": "ГЭСН 06-08-001-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.957572,
+          "text": "Выполнение перекрытий безбалочных толщиной: до 200 мм на высоте от опорной площади более 6 м",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 06-08-001-02"
+        }
+      ]
+    },
+    "trigram": {
+      "rule": {
+        "chosen": true,
+        "policy": {
+          "min_margin": 0.0,
+          "min_score": 0.765217
+        },
+        "tune": {
+          "absent_proposed": {
+            "high_95": 0.0728,
+            "k": 6,
+            "low_95": 0.0158,
+            "n": 175,
+            "share": 0.0343
+          },
+          "absent_upper_95": 0.0793,
+          "proposed": {
+            "high_95": 0.5454,
+            "k": 207,
+            "low_95": 0.4498,
+            "n": 416,
+            "share": 0.4976
+          },
+          "wrong_of_present": {
+            "high_95": 0.0174,
+            "k": 2,
+            "low_95": 0.0013,
+            "n": 416,
+            "share": 0.0048
+          },
+          "wrong_upper_95": 0.0194
+        }
+      },
+      "test": {
+        "llm": {
+          "absent_proposed": {
+            "high_95": 0.0527,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 69,
+            "share": 0.0
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.1015,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 34,
+            "share": 0.0
+          },
+          "first_right": {
+            "high_95": 0.9989,
+            "k": 154,
+            "low_95": 0.9644,
+            "n": 155,
+            "share": 0.9935
+          },
+          "first_right_by_table_95": [
+            0.9792,
+            1.0
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 134,
+            "low_95": 0.9721,
+            "n": 134,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 155,
+            "low_95": 0.9758,
+            "n": 155,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.1982,
+            "k": 21,
+            "low_95": 0.0904,
+            "n": 155,
+            "share": 0.1355
+          },
+          "proposed_right": {
+            "high_95": 1.0,
+            "k": 21,
+            "low_95": 0.8454,
+            "n": 21,
+            "share": 1.0
+          },
+          "reasons": {
+            "низкое сходство": 168,
+            "предложена": 21,
+            "числа не совпадают": 35
+          },
+          "wrong_of_present": {
+            "high_95": 0.0242,
+            "k": 0,
+            "low_95": 0.0,
+            "n": 155,
+            "share": 0.0
+          },
+          "wrong_of_present_by_table_95": [
+            0.0,
+            0.0
+          ]
+        },
+        "rules": {
+          "absent_proposed": {
+            "high_95": 0.2042,
+            "k": 8,
+            "low_95": 0.0574,
+            "n": 72,
+            "share": 0.1111
+          },
+          "absent_sibling_proposed": {
+            "high_95": 0.3808,
+            "k": 8,
+            "low_95": 0.1172,
+            "n": 36,
+            "share": 0.2222
+          },
+          "first_right": {
+            "high_95": 0.9748,
+            "k": 154,
+            "low_95": 0.9056,
+            "n": 162,
+            "share": 0.9506
+          },
+          "first_right_by_table_95": [
+            0.9128,
+            0.9821
+          ],
+          "held_answer_in_three": {
+            "high_95": 1.0,
+            "k": 23,
+            "low_95": 0.8569,
+            "n": 23,
+            "share": 1.0
+          },
+          "in_three": {
+            "high_95": 1.0,
+            "k": 162,
+            "low_95": 0.9768,
+            "n": 162,
+            "share": 1.0
+          },
+          "no_unit_fits": 0,
+          "proposed": {
+            "high_95": 0.9035,
+            "k": 139,
+            "low_95": 0.796,
+            "n": 162,
+            "share": 0.858
+          },
+          "proposed_right": {
+            "high_95": 0.9801,
+            "k": 133,
+            "low_95": 0.909,
+            "n": 139,
+            "share": 0.9568
+          },
+          "reasons": {
+            "низкое сходство": 54,
+            "предложена": 147,
+            "числа не совпадают": 33
+          },
+          "wrong_of_present": {
+            "high_95": 0.0784,
+            "k": 6,
+            "low_95": 0.0171,
+            "n": 162,
+            "share": 0.037
+          },
+          "wrong_of_present_by_table_95": [
+            0.0122,
+            0.0655
+          ]
+        }
+      },
+      "test_breakdown": {
+        "by_collection": {
+          "ГЭСН 01": {
+            "high_95": 0.9302,
+            "k": 19,
+            "low_95": 0.6286,
+            "n": 23,
+            "share": 0.8261
+          },
+          "ГЭСН 05": {
+            "high_95": 1.0,
+            "k": 14,
+            "low_95": 0.7847,
+            "n": 14,
+            "share": 1.0
+          },
+          "ГЭСН 06": {
+            "high_95": 0.9851,
+            "k": 11,
+            "low_95": 0.6461,
+            "n": 12,
+            "share": 0.9167
+          },
+          "ГЭСН 07": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          },
+          "ГЭСН 08": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 09": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 10": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 11": {
+            "high_95": 1.0,
+            "k": 12,
+            "low_95": 0.7575,
+            "n": 12,
+            "share": 1.0
+          },
+          "ГЭСН 12": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 13": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 15": {
+            "high_95": 1.0,
+            "k": 13,
+            "low_95": 0.7719,
+            "n": 13,
+            "share": 1.0
+          },
+          "ГЭСН 16": {
+            "high_95": 1.0,
+            "k": 9,
+            "low_95": 0.7009,
+            "n": 9,
+            "share": 1.0
+          },
+          "ГЭСН 17": {
+            "high_95": 1.0,
+            "k": 4,
+            "low_95": 0.5101,
+            "n": 4,
+            "share": 1.0
+          },
+          "ГЭСН 18": {
+            "high_95": 1.0,
+            "k": 1,
+            "low_95": 0.2065,
+            "n": 1,
+            "share": 1.0
+          },
+          "ГЭСН 20": {
+            "high_95": 0.9743,
+            "k": 6,
+            "low_95": 0.4869,
+            "n": 7,
+            "share": 0.8571
+          },
+          "ГЭСН 22": {
+            "high_95": 1.0,
+            "k": 6,
+            "low_95": 0.6097,
+            "n": 6,
+            "share": 1.0
+          },
+          "ГЭСН 23": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСН 26": {
+            "high_95": 1.0,
+            "k": 3,
+            "low_95": 0.4385,
+            "n": 3,
+            "share": 1.0
+          },
+          "ГЭСН 27": {
+            "high_95": 1.0,
+            "k": 8,
+            "low_95": 0.6756,
+            "n": 8,
+            "share": 1.0
+          },
+          "ГЭСН 47": {
+            "high_95": 1.0,
+            "k": 5,
+            "low_95": 0.5655,
+            "n": 5,
+            "share": 1.0
+          },
+          "ГЭСНм 08": {
+            "high_95": 0.9638,
+            "k": 4,
+            "low_95": 0.3755,
+            "n": 5,
+            "share": 0.8
+          }
+        },
+        "by_step": {
+          "brackets": {
+            "high_95": 0.9863,
+            "k": 12,
+            "low_95": 0.6669,
+            "n": 13,
+            "share": 0.9231
+          },
+          "cut": {
+            "high_95": 0.7383,
+            "k": 9,
+            "low_95": 0.3096,
+            "n": 17,
+            "share": 0.5294
+          },
+          "lower": {
+            "high_95": 0.9892,
+            "k": 49,
+            "low_95": 0.8678,
+            "n": 51,
+            "share": 0.9608
+          },
+          "place": {
+            "high_95": 0.9794,
+            "k": 47,
+            "low_95": 0.8378,
+            "n": 50,
+            "share": 0.94
+          },
+          "swap": {
+            "high_95": 0.988,
+            "k": 44,
+            "low_95": 0.8547,
+            "n": 46,
+            "share": 0.9565
+          },
+          "typo": {
+            "high_95": 0.9972,
+            "k": 63,
+            "low_95": 0.9167,
+            "n": 64,
+            "share": 0.9844
+          },
+          "unit": {
+            "high_95": 0.9854,
+            "k": 36,
+            "low_95": 0.8271,
+            "n": 38,
+            "share": 0.9474
+          }
+        }
+      },
+      "test_curve": [
+        {
+          "absent_proposed": 0.0,
+          "min_margin": 0.9059,
+          "proposed": 0.1009,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0,
+          "min_margin": 0.8116,
+          "proposed": 0.1987,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0213,
+          "min_margin": 0.6028,
+          "proposed": 0.2524,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0213,
+          "min_margin": 0.4545,
+          "proposed": 0.2681,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0213,
+          "min_margin": 0.375,
+          "proposed": 0.2871,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0355,
+          "min_margin": 0.2913,
+          "proposed": 0.3281,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0496,
+          "min_margin": 0.2055,
+          "proposed": 0.3691,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0496,
+          "min_margin": 0.1153,
+          "proposed": 0.4164,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0496,
+          "min_margin": 0.0506,
+          "proposed": 0.4637,
+          "wrong_of_present": 0.0
+        },
+        {
+          "absent_proposed": 0.0567,
+          "min_margin": 0.0,
+          "proposed": 0.5047,
+          "wrong_of_present": 0.0189
+        }
+      ],
+      "test_mistakes": [
+        {
+          "line": "test-01-21-rules",
+          "margin": 0.232,
+          "proposed": "ГЭСН 01-01-022-07",
+          "right": null,
+          "same_table": true,
+          "score": 0.798658,
+          "text": "Выемка грунта с погрузкой на автомобили-самосвалы в траншеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-08"
+        },
+        {
+          "line": "test-02-13-rules",
+          "margin": 0.0,
+          "proposed": "ГЭСН 01-01-022-07",
+          "right": "ГЭСН 01-01-022-09",
+          "same_table": true,
+          "score": 0.828767,
+          "text": "Разработка грунта с погрузкой на автомобили-самосвалы в траншеях экскаватором «обратная лопата» с ковшом вмест. 0,65 (0,5-1) м3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-09"
+        },
+        {
+          "line": "test-02-15-rules",
+          "margin": 0.0097,
+          "proposed": "ГЭСН 07-01-021-02",
+          "right": "ГЭСН 07-01-021-01",
+          "same_table": true,
+          "score": 0.863636,
+          "text": "укладка перемычек при наибольшей массе монтажных элементов в здании: до 5 т",
+          "unit": "шт",
+          "wording": "rules",
+          "written_for": "ГЭСН 07-01-021-01"
+        },
+        {
+          "line": "test-02-24-rules",
+          "margin": 0.8077,
+          "proposed": "ГЭСН 11-01-011-04",
+          "right": null,
+          "same_table": true,
+          "score": 0.807692,
+          "text": "Устр-во стяжек: на кжадые 5 мм изменения толщины стяжки добавлять или исключать к норме 11-01-011-01",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 11-01-011-02"
+        },
+        {
+          "line": "test-04-17-rules",
+          "margin": 0.0,
+          "proposed": "ГЭСН 06-05-001-04",
+          "right": "ГЭСН 06-05-001-06",
+          "same_table": true,
+          "score": 0.813953,
+          "text": "устройство железобетонных колонн в деревянной опалубке высотой: до 4 м",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 06-05-001-06"
+        },
+        {
+          "line": "test-04-23-rules",
+          "margin": 0.7008,
+          "proposed": "ГЭСН 15-04-005-03",
+          "right": null,
+          "same_table": true,
+          "score": 0.855556,
+          "text": "окраска поливинилацетатными водоэмульсионными составами улучшенная: по штукатурке потолков",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-005-04"
+        },
+        {
+          "line": "test-05-11-rules",
+          "margin": 0.0,
+          "proposed": "ГЭСН 01-01-030-05",
+          "right": "ГЭСН 01-01-030-06",
+          "same_table": true,
+          "score": 0.780952,
+          "text": "Разработка грунта с перемещением до 10 м бульдозерами мощностью: 79 кВт (108 л.с.) корпус 14",
+          "unit": "м³",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-030-06"
+        },
+        {
+          "line": "test-05-21-rules",
+          "margin": 0.2129,
+          "proposed": "ГЭСН 01-01-022-08",
+          "right": null,
+          "same_table": true,
+          "score": 0.877419,
+          "text": "Разработка грунта с погрузкой на автомобили-самосвалы в траншеях эсккаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3, группа грунтов: 1 этаж 3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-022-07"
+        },
+        {
+          "line": "test-05-24-rules",
+          "margin": 0.2954,
+          "proposed": "ГЭСН 15-04-007-02",
+          "right": null,
+          "same_table": true,
+          "score": 0.848837,
+          "text": "окраска водно-дисперсионными акриловыми составами улучшенная: по штукатурке стен",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-007-01"
+        },
+        {
+          "line": "test-06-23-rules",
+          "margin": 0.2914,
+          "proposed": "ГЭСН 15-04-005-04",
+          "right": null,
+          "same_table": true,
+          "score": 0.815217,
+          "text": "Покраска поливинилацетатными водоэмульсионными составами улучшенная: по штукатурке стен",
+          "unit": "м2",
+          "wording": "rules",
+          "written_for": "ГЭСН 15-04-005-03"
+        },
+        {
+          "line": "test-07-01-rules",
+          "margin": 0.0071,
+          "proposed": "ГЭСНм 08-03-526-01",
+          "right": "ГЭСНм 08-03-526-02",
+          "same_table": true,
+          "score": 0.777778,
+          "text": "Автомат одно-, двух-, трехполюсный, устанавливаемый на конструкции: на стене или колонне корпус 14",
+          "unit": "шт",
+          "wording": "rules",
+          "written_for": "ГЭСНм 08-03-526-02"
+        },
+        {
+          "line": "test-07-22-rules",
+          "margin": 0.0,
+          "proposed": "ГЭСН 01-01-009-08",
+          "right": null,
+          "same_table": true,
+          "score": 0.807018,
+          "text": "Разработка грунта в трашнеях экскаватором «обратная лопата» с ковшом вместимостью 0,65 (0,5-1) м3",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-009-07"
+        },
+        {
+          "line": "test-08-14-rules",
+          "margin": 0.0,
+          "proposed": "ГЭСН 01-02-057-01",
+          "right": "ГЭСН 01-02-057-03",
+          "same_table": true,
+          "score": 0.765957,
+          "text": "Рарзаботка грунта вручную в траншеях глубиной до 2 м без креплений с откосами",
+          "unit": "м³",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-02-057-03"
+        },
+        {
+          "line": "test-08-24-rules",
+          "margin": 0.8018,
+          "proposed": "ГЭСН 01-01-033-06",
+          "right": null,
+          "same_table": true,
+          "score": 0.801802,
+          "text": "засыпка траншей и котлованов с перемещением грунта до 5 м бульдозерами мощностью: 79 кВт",
+          "unit": "м3",
+          "wording": "rules",
+          "written_for": "ГЭСН 01-01-033-05"
+        }
+      ]
+    }
+  },
+  "paired": {
+    "llm": {
+      "bm25": {
+        "first_right": {
+          "difference": 0.0258,
+          "difference_by_table_95": [
+            -0.0064,
+            0.061
+          ],
+          "mcnemar_p": 0.21875,
+          "only_model": 5,
+          "only_other": 1
+        },
+        "right_proposal": {
+          "difference": -0.0065,
+          "difference_by_table_95": [
+            -0.0822,
+            0.0719
+          ],
+          "mcnemar_p": 1.0,
+          "only_model": 12,
+          "only_other": 13
+        }
+      },
+      "hybrid": {
+        "first_right": {
+          "difference": -0.0065,
+          "difference_by_table_95": [
+            -0.0199,
+            0.0
+          ],
+          "mcnemar_p": 1.0,
+          "only_model": 0,
+          "only_other": 1
+        },
+        "right_proposal": {
+          "difference": 0.2194,
+          "difference_by_table_95": [
+            0.12,
+            0.3265
+          ],
+          "mcnemar_p": 0.0,
+          "only_model": 34,
+          "only_other": 0
+        }
+      },
+      "model_no_numbers": {
+        "first_right": {
+          "difference": 0.0,
+          "difference_by_table_95": [
+            0.0,
+            0.0
+          ],
+          "mcnemar_p": 1.0,
+          "only_model": 0,
+          "only_other": 0
+        },
+        "right_proposal": {
+          "difference": 0.0258,
+          "difference_by_table_95": [
+            0.0,
+            0.0604
+          ],
+          "mcnemar_p": 0.125,
+          "only_model": 4,
+          "only_other": 0
+        }
+      },
+      "model_passage": {
+        "first_right": {
+          "difference": 0.0065,
+          "difference_by_table_95": [
+            0.0,
+            0.0207
+          ],
+          "mcnemar_p": 1.0,
+          "only_model": 1,
+          "only_other": 0
+        },
+        "right_proposal": {
+          "difference": 0.0129,
+          "difference_by_table_95": [
+            -0.0585,
+            0.0748
+          ],
+          "mcnemar_p": 0.814529,
+          "only_model": 10,
+          "only_other": 8
+        }
+      },
+      "trigram": {
+        "first_right": {
+          "difference": -0.0065,
+          "difference_by_table_95": [
+            -0.0199,
+            0.0
+          ],
+          "mcnemar_p": 1.0,
+          "only_model": 0,
+          "only_other": 1
+        },
+        "right_proposal": {
+          "difference": 0.0839,
+          "difference_by_table_95": [
+            0.0134,
+            0.1633
+          ],
+          "mcnemar_p": 0.00235,
+          "only_model": 15,
+          "only_other": 2
+        }
+      }
+    },
+    "rules": {
+      "bm25": {
+        "first_right": {
+          "difference": 0.0062,
+          "difference_by_table_95": [
+            -0.0127,
+            0.0281
+          ],
+          "mcnemar_p": 1.0,
+          "only_model": 3,
+          "only_other": 2
+        },
+        "right_proposal": {
+          "difference": 0.2963,
+          "difference_by_table_95": [
+            0.2102,
+            0.3882
+          ],
+          "mcnemar_p": 0.0,
+          "only_model": 56,
+          "only_other": 8
+        }
+      },
+      "hybrid": {
+        "first_right": {
+          "difference": 0.0062,
+          "difference_by_table_95": [
+            0.0,
+            0.0199
+          ],
+          "mcnemar_p": 1.0,
+          "only_model": 1,
+          "only_other": 0
+        },
+        "right_proposal": {
+          "difference": 0.7469,
+          "difference_by_table_95": [
+            0.6709,
+            0.8167
+          ],
+          "mcnemar_p": 0.0,
+          "only_model": 121,
+          "only_other": 0
+        }
+      },
+      "model_no_numbers": {
+        "first_right": {
+          "difference": 0.0,
+          "difference_by_table_95": [
+            0.0,
+            0.0
+          ],
+          "mcnemar_p": 1.0,
+          "only_model": 0,
+          "only_other": 0
+        },
+        "right_proposal": {
+          "difference": 0.1111,
+          "difference_by_table_95": [
+            0.0548,
+            0.1768
+          ],
+          "mcnemar_p": 8e-06,
+          "only_model": 18,
+          "only_other": 0
+        }
+      },
+      "model_passage": {
+        "first_right": {
+          "difference": 0.0062,
+          "difference_by_table_95": [
+            0.0,
+            0.0204
+          ],
+          "mcnemar_p": 1.0,
+          "only_model": 1,
+          "only_other": 0
+        },
+        "right_proposal": {
+          "difference": -0.0679,
+          "difference_by_table_95": [
+            -0.1187,
+            -0.0139
+          ],
+          "mcnemar_p": 0.03469,
+          "only_model": 6,
+          "only_other": 17
+        }
+      },
+      "trigram": {
+        "first_right": {
+          "difference": 0.0062,
+          "difference_by_table_95": [
+            0.0,
+            0.0199
+          ],
+          "mcnemar_p": 1.0,
+          "only_model": 1,
+          "only_other": 0
+        },
+        "right_proposal": {
+          "difference": -0.0741,
+          "difference_by_table_95": [
+            -0.1382,
+            -0.0118
+          ],
+          "mcnemar_p": 0.035698,
+          "only_model": 8,
+          "only_other": 20
+        }
+      }
+    }
+  },
+  "runtime": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "model": {
+      "licence": "MIT",
+      "name": "multilingual-e5-small",
+      "repository": "https://huggingface.co/intfloat/multilingual-e5-small",
+      "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+    },
+    "model_files": [
+      {
+        "path": "onnx/model.onnx",
+        "sha256": "ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665",
+        "size": 470268510
+      },
+      {
+        "path": "tokenizer.json",
+        "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+        "size": 17082730
+      }
+    ],
+    "speed": {
+      "acts_timed": 8,
+      "lines_per_act": 54.9,
+      "peak_memory_mb": 1899,
+      "positions_per_estimate": 105,
+      "repeat_identical": true,
+      "seconds_max": 4.538,
+      "seconds_median": 4.33
+    },
+    "versions": {
+      "numpy": "2.5.5",
+      "onnxruntime": "1.32.0"
+    }
+  },
+  "set": {
+    "alpha_absent": 0.15,
+    "alpha_present": 0.05,
+    "collections": 21,
+    "confidence": 0.9875,
+    "data_sha256": "832146148e1a57fcf93b4b893a2f2b5df6d4b6067229a9d625b7b48aa873811a",
+    "estimates": {
+      "test": 9,
+      "tune": 11
+    },
+    "lines": {
+      "test_llm": {
+        "with_answer": 155,
+        "without_answer": 69
+      },
+      "test_rules": {
+        "with_answer": 162,
+        "without_answer": 72
+      },
+      "tune_llm": {
+        "with_answer": 207,
+        "without_answer": 87
+      },
+      "tune_rules": {
+        "with_answer": 209,
+        "without_answer": 88
+      }
+    },
+    "positions_per_estimate_median": 131.0,
+    "rates": 371,
+    "rates_by_half": {
+      "test": 162,
+      "tune": 209
+    },
+    "seed": 20261220,
+    "tables": 152
+  }
+}

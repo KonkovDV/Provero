@@ -13,6 +13,7 @@
     "kernel.py",
     "mandat_engine.py",
     "messages_ru.py",
+    "model_matches.py",
     "notary.py",
     "onec_bridge.py",
     "report_generator.py",
@@ -21,8 +22,8 @@
     "unit_normalizer.py",
     "wdl.py"
   ],
-  "package_module_count": 16,
-  "pytest_tests": 231,
+  "package_module_count": 17,
+  "pytest_tests": 296,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,
@@ -32,7 +33,9 @@
     "construction_false_rejections": 0,
     "construction_defective_blocked": 406,
     "construction_clean_verified": 194,
-    "construction_latency_p95_ms": 0.247,
+    "construction_miss_rate_upper_95": 0.0094,
+    "construction_false_stop_rate_upper_95": 0.0194,
+    "construction_latency_p95_ms": 0.252,
     "red_team_total": 200,
     "red_team_blocked": 200,
     "zero_regex_structural_evasions_blocked": 50,
@@ -41,6 +44,134 @@
     "mandat_false_acceptance_rate": 0.0,
     "merkle_tamper_detected": 50,
     "merkle_tamper_trials": 50
+  },
+  "ai_matching": {
+    "module_version": "0.2.0.dev0",
+    "model": "multilingual-e5-small",
+    "rates": 371,
+    "tables": 152,
+    "collections": 21,
+    "proposal_on": true,
+    "wrong_of_present": {
+      "k": 2,
+      "n": 317,
+      "share": 0.0063,
+      "low_95": 0.0017,
+      "high_95": 0.0227
+    },
+    "absent_proposed": {
+      "k": 10,
+      "n": 141,
+      "share": 0.0709,
+      "low_95": 0.039,
+      "high_95": 0.1256
+    },
+    "limits": {
+      "wrong_of_present": 0.05,
+      "absent_proposed": 0.15
+    },
+    "own_words": {
+      "first_right": {
+        "k": 153,
+        "n": 155,
+        "share": 0.9871,
+        "low_95": 0.9542,
+        "high_95": 0.9965
+      },
+      "in_three": {
+        "k": 155,
+        "n": 155,
+        "share": 1.0,
+        "low_95": 0.9758,
+        "high_95": 1.0
+      },
+      "proposed": {
+        "k": 34,
+        "n": 155,
+        "share": 0.2194,
+        "low_95": 0.1614,
+        "high_95": 0.2909
+      },
+      "proposed_right": {
+        "k": 34,
+        "n": 34,
+        "share": 1.0,
+        "low_95": 0.8985,
+        "high_95": 1.0
+      },
+      "wrong_of_present": {
+        "k": 0,
+        "n": 155,
+        "share": 0.0,
+        "low_95": 0.0,
+        "high_95": 0.0242
+      },
+      "absent_proposed": {
+        "k": 0,
+        "n": 69,
+        "share": 0.0,
+        "low_95": 0.0,
+        "high_95": 0.0527
+      }
+    },
+    "distortions": {
+      "first_right": {
+        "k": 155,
+        "n": 162,
+        "share": 0.9568,
+        "low_95": 0.9135,
+        "high_95": 0.9789
+      },
+      "in_three": {
+        "k": 162,
+        "n": 162,
+        "share": 1.0,
+        "low_95": 0.9768,
+        "high_95": 1.0
+      },
+      "proposed": {
+        "k": 123,
+        "n": 162,
+        "share": 0.7593,
+        "low_95": 0.6879,
+        "high_95": 0.8186
+      },
+      "proposed_right": {
+        "k": 121,
+        "n": 123,
+        "share": 0.9837,
+        "low_95": 0.9426,
+        "high_95": 0.9955
+      },
+      "wrong_of_present": {
+        "k": 2,
+        "n": 162,
+        "share": 0.0123,
+        "low_95": 0.0034,
+        "high_95": 0.0439
+      },
+      "absent_proposed": {
+        "k": 10,
+        "n": 72,
+        "share": 0.1389,
+        "low_95": 0.0772,
+        "high_95": 0.2371
+      }
+    },
+    "own_words_right_proposals_vs_trigram": {
+      "only_model": 15,
+      "only_other": 2,
+      "mcnemar_p": 0.00235
+    },
+    "own_words_right_proposals_vs_bm25": {
+      "only_model": 12,
+      "only_other": 13,
+      "mcnemar_p": 1.0
+    },
+    "seconds_per_act_median": 4.33,
+    "lines_per_act": 54.9,
+    "positions_per_estimate": 105,
+    "scope": "Синтетический набор: 371 расценка ГЭСН-2020, строки генератора искажений и двух языковых моделей. Настоящие акты заказчиков модуль ещё не видел; повторный прогон после исправлений по аудиту не является независимой проверкой (docs/ai_evaluation_plan.md)."
   },
   "example_fixtures_sha256": {
     "examples/moscow_zhk_estimate.gge.xml": "a9039f9aabc7ff114f12dbea30d3eebc1e2932bdb036bc40293df686283f9515",

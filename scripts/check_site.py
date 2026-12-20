@@ -335,7 +335,11 @@ def check_files(site: Path, info: dict[str, Any]) -> list[str]:
             rel = url.removeprefix(SITE_URL).removeprefix(BASE_PATH)
             if not (site / rel).is_file() or _digest(site / rel) != version:
                 problems.append(f"{name}: {url}?v={version} is not the hash of the file")
-        if name not in {"404.html", "pitch.html"} and text.count('aria-current="page"') != 1:
+        # A deck (pitch.html, pitch-1c.html) has no site menu; every other page marks itself in the menu.
+        if (
+            name not in {"404.html", *info.get("decks", ["pitch.html"])}
+            and text.count('aria-current="page"') != 1
+        ):
             problems.append(f"{name}: the menu must mark exactly one current page")
     sitemap = re.findall(r"<loc>([^<]+)</loc>", (site / "sitemap.xml").read_text(encoding="utf-8"))
     canonical = [SITE_URL + ("" if n == "index.html" else n) for n in info["pages"]]
@@ -485,7 +489,8 @@ class Checker:
         response = page.goto(self.base + "nichego-net/deeper", wait_until="load")
         if response is None or response.status != 404:
             self.fail("404", f"a missing page answers {response.status if response else None}, not 404")
-        if (page.text_content("h1") or "").strip() != "Такой страницы здесь нет":
+        # The build glues short words to the next one with a no-break space; compare the words.
+        if " ".join((page.text_content("h1") or "").split()) != "Страница не найдена":
             self.fail("404", "a missing page does not show the 404 page")
         self.report("404 at a nested address", errors)
         context.close()

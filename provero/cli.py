@@ -29,11 +29,12 @@ from provero.gge_parser import decode_xml_bytes
 from provero.kernel import ProveroKernel
 from provero.mandat_engine import AuthorityPackage
 from provero.messages_ru import detail_ru
+from provero.model_matches import ModelMatches, load_model_matches
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
 from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
-from provero.strict_json import loads_strict
-from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
+from provero.strict_json import MAX_JSON_BYTES, loads_strict
+from provero.tabular_io import load_tabular_ks6a, read_ks2_text
 from provero.wdl import VerificationLevel, WDLContract
 
 
@@ -42,6 +43,13 @@ def _emit_error(message: str, code: str = "CLI_INPUT_ERROR") -> int:
     answer = {"error": detail_ru(message), "error_en": message, "code": code}
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 1
+
+
+def _load_matches(path: Path, gge_xml: str, ks2_list: list[str], key: bytes | None) -> ModelMatches:
+    """The model matches file, refused before reading when it is larger than any JSON the core takes."""
+    if path.stat().st_size > MAX_JSON_BYTES:
+        raise ValueError("Model matches file: larger than the 8 MiB the program reads")
+    return load_model_matches(path.read_text(encoding="utf-8"), gge_xml, ks2_list, signing_key=key)
 
 
 def _parse_optional_decimal(raw: Any, field_name: str) -> Decimal | None:
@@ -133,6 +141,20 @@ def main(argv: list[str] | None = None) -> int:
         "--vat-rate",
         default=None,
         help="Ставка НДС подрядчика, если смета её не указывает (в XML Минстроя её нет): 22, 20, 10, 7, 5 или 0",
+    )
+    p_audit.add_argument(
+        "--no-prior-acts",
+        action="store_true",
+        help="Прошлых актов по объекту нет, журнал КС-6а не нужен. Без журнала и без этого ключа "
+        "программа не скажет «можно платить»: повторное предъявление оплаченных работ не проверить",
+    )
+    p_audit.add_argument(
+        "--model-matches",
+        type=Path,
+        default=None,
+        help="Файл сопоставлений модуля provero_ai (версия 0.2): позиции сметы для строк, чей шифр не "
+        "нашёлся в смете. Программа берёт только позиции, которые подтвердил человек; "
+        "неподтверждённое предложение не меняет ни вердикт, ни суммы",
     )
     p_audit.add_argument(
         "--approval-limit",
@@ -284,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         "--protocol",
         required=True,
         type=Path,
-        help="Файл протокола Provero.1C.ПротоколВерификацииКС2.v1 (JSON)",
+        help="Файл протокола Provero.1C.ПротоколВерификацииКС2.v2 (JSON)",
     )
     p_verify.add_argument(
         "--signing-key-file",
@@ -324,14 +346,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "audit":
             gge_xml = decode_xml_bytes(args.gge.read_bytes(), args.gge.name)
-            ks2_list: list[str] = []
-            for p in args.ks2:
-                if p.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
-                    ks2_list.append(tabular_ks2_to_xml(p))
-                else:
-                    ks2_list.append(decode_xml_bytes(p.read_bytes(), p.name))
+            ks2_list = [read_ks2_text(p) for p in args.ks2]
 
             prior_ks6a: dict[str, Decimal] | None = None
+            if args.no_prior_acts and args.ks6a:
+                raise ValueError("--no-prior-acts and --ks6a exclude each other")
+            if args.no_prior_acts:
+                prior_ks6a = {}  # stated by the customer: no earlier acts, nothing billed before
             if args.ks6a:
                 if args.ks6a.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
                     prior_ks6a = load_tabular_ks6a(args.ks6a)
@@ -385,6 +406,9 @@ def main(argv: list[str] | None = None) -> int:
                 payment_amount_rub=None,
                 known_prior_act_ids=set(args.known_acts) if args.known_acts else None,
                 vat_rate_pct=_parse_optional_decimal(args.vat_rate, "--vat-rate"),
+                model_matches=_load_matches(args.model_matches, gge_xml, ks2_list, sign_key)
+                if args.model_matches
+                else None,
             )
 
             proto_1c = to_1c_protocol(report, signing_key=sign_key)

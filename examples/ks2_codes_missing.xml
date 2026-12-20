@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Учебный акт к смете examples/lsr_bim_1_09.gge: подрядчик не поставил шифры или поставил шифр,
+     который в смете стоит в двух разделах. Позиции для таких строк предлагает модуль provero_ai. -->
+<KS2Act actId="KS2-09-BEZ-SHIFROV" actDate="2026-12-15">
+  <Line lineNo="1" code="--" name="Бетонирование плит перекрытия, бетон В25" unit="м3" grade="В25" qty="100" unitPrice="3250.00" total="325000.00"/>
+  <Line lineNo="2" code="ГЭСН06-01-001-01" name="Фундаментная плита, бетонирование В25" unit="м3" grade="В25" qty="200" unitPrice="3250.00" total="650000.00"/>
+  <Line lineNo="3" code="--" name="Кладка стен из газобетона D500" unit="м3" grade="D500" qty="50" unitPrice="4100.00" total="205000.00"/>
+  <Line lineNo="4" code="--" name="Монтаж металлических конструкций каркаса" unit="т" qty="2" unitPrice="120000.00" total="240000.00"/>
+  <Line lineNo="5" code="ГЭСН06-01-019-01" name="Армирование фундаментных плит А500С" unit="т" grade="А500С" qty="10" unitPrice="38039.22" total="380392.20"/>
+</KS2Act>

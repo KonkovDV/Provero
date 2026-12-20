@@ -1,0 +1,279 @@
+/* The deck for «1С / AI StartUP Challenge» (site/pitch-1c.html): layouts on top of pitch.css.
+   Every rule is scoped to .deck-1c, so the Academy deck (site/pitch.html) does not change. */
+
+.deck-1c .slide { padding: 32px 44px 22px; }
+.deck-1c .slide-top { margin-bottom: 8px; }
+.deck-1c h2.slide-title { font-size: 26px; line-height: 1.2; margin: 0 0 12px; max-width: 1190px; }
+.deck-1c .slide-body { justify-content: center; gap: 14px; }
+.deck-1c .slide-foot { font-size: 12px; padding-top: 8px; }
+.deck-1c .slide-foot a { color: inherit; }
+.deck-1c .box { padding: 13px 15px; border-radius: 12px; }
+.deck-1c .box h3 { font-size: 17px; margin: 0 0 6px; }
+.deck-1c .box p, .deck-1c .box li { font-size: 14.5px; line-height: 1.42; }
+.deck-1c .box p + p { margin-top: 6px; }
+.deck-1c ul.clean { gap: 4px; margin-top: 4px; }
+.deck-1c a { color: var(--emerald-dark); }
+.deck-1c .slide-dark a, .deck-1c .box-navy a { color: #6ee7b7; }
+
+/* Grids: every column may shrink below its longest word, so nothing pushes past the slide. */
+.dk-g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.dk-g3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.dk-g5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.dk-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; }
+.dk-split-wide { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 18px; }
+.dk-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+.dk-label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.slide-dark .dk-label, .box-navy .dk-label { color: #94a3b8; }
+
+.deck-1c .box .dk-small, .dk-small { font-size: 13px; line-height: 1.4; color: var(--muted); }
+.deck-1c .box-navy .dk-small { color: #94a3b8; }
+
+/* Status chips: what exists, what is sought, what is planned. */
+.dk-chip {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.dk-chip-ok { background: var(--emerald-soft); color: var(--emerald-dark); border-color: var(--emerald-border); }
+.dk-chip-wait { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+.dk-chip-plan { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+.dk-chip-no { background: #f1f5f9; color: #334155; border-color: #cbd5e1; }
+
+/* Slide 1: title, applicant and the five-sentence summary. */
+.dk-title-grid { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 30px; align-items: start; }
+.deck-1c h1.title-hero { font-size: 52px; margin: 10px 0 6px; }
+.dk-sub { font-size: 22px; color: #e2e8f0; margin: 0 0 18px; line-height: 1.3; }
+.dk-facts { margin: 0; display: grid; gap: 8px; }
+.dk-facts div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.dk-facts dt { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; }
+.dk-facts dd { margin: 0; font-size: 16px; color: #f8fafc; line-height: 1.35; }
+.dk-summary {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  padding: 16px 18px;
+}
+.dk-summary ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.dk-summary li { font-size: 15px; line-height: 1.4; color: #e2e8f0; }
+.dk-summary li::marker { color: #34d399; font-weight: 800; }
+
+/* A chain of steps with arrows between them. */
+.dk-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 24px;
+}
+.dk-steps li {
+  position: relative;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 14.5px;
+  line-height: 1.38;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e2e8f0;
+}
+.dk-steps li strong { color: #ffffff; }
+.dk-steps li + li::before {
+  content: "→";
+  position: absolute;
+  left: -19px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-weight: 800;
+  color: #34d399;
+}
+.dk-steps li.dk-step-key { background: rgba(16, 185, 129, 0.16); border-color: rgba(52, 211, 153, 0.45); }
+
+/* Slide 2: problem tiles and the demo act. */
+.dk-stat { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 14px; }
+.dk-num { font-size: 27px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; color: var(--navy); }
+.dk-num.red { color: #b91c1c; }
+.dk-num.amber { color: #92400e; }
+.dk-num.green { color: var(--emerald-dark); }
+.dk-num.light { color: #34d399; }
+.dk-bar { display: block; width: 100%; height: auto; margin: 8px 0 6px; }
+.dk-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.dk-legend li { display: flex; gap: 8px; align-items: baseline; font-size: 14.5px; line-height: 1.35; color: var(--ink-2); }
+.dk-swatch { flex: 0 0 12px; height: 12px; border-radius: 3px; display: inline-block; transform: translateY(1px); }
+.dk-swatch.red { background: #dc2626; }
+.dk-swatch.amber { background: #d97706; }
+.dk-swatch.grey { background: #cbd5e1; }
+.dk-quote {
+  margin: 0;
+  padding: 7px 10px;
+  border-left: 3px solid var(--emerald);
+  background: #ffffff;
+  border-radius: 0 8px 8px 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+/* Slide 3: two lanes, rules and the model. */
+.dk-lanes { display: flex; flex-direction: column; gap: 10px; }
+.dk-lane { border-radius: 12px; padding: 10px 12px 12px; border: 1px solid var(--border); }
+.dk-lane-rules { background: var(--emerald-soft); border-color: var(--emerald-border); }
+.dk-lane-ai { background: #f1f5f9; border-color: #cbd5e1; }
+.dk-lane-label { font-size: 12.5px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 8px; }
+.dk-lane-rules .dk-lane-label { color: var(--emerald-dark); }
+.dk-lane-ai .dk-lane-label { color: #334155; }
+.dk-chain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+}
+.dk-chain li {
+  position: relative;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 11px;
+  font-size: 14.5px;
+  line-height: 1.38;
+  color: var(--ink);
+}
+.dk-chain li + li::before {
+  content: "→";
+  position: absolute;
+  left: -19px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-weight: 800;
+  color: var(--emerald-dark);
+}
+.dk-chain li.dk-human { border: 2px solid var(--emerald); font-weight: 600; }
+.dk-chain li.dk-stop { border: 2px dashed #b91c1c; background: #fff7f7; }
+.dk-chain li.dk-stop::before { color: #b91c1c; }
+.dk-up-note { font-size: 12.5px; color: var(--emerald-dark); font-weight: 700; margin: 6px 0 0; }
+
+/* Tables: a scroll box on a phone, the full table on a slide and in the PDF. */
+.dk-scroll { overflow-x: auto; border-radius: 10px; }
+.dk-scroll:focus-visible { outline: 3px solid var(--emerald); outline-offset: 2px; }
+table.dk-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  line-height: 1.38;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.dk-table th {
+  background: var(--navy);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  padding: 8px 10px;
+  vertical-align: bottom;
+}
+.dk-table th:first-child { border-top-left-radius: 9px; }
+.dk-table th:last-child { border-top-right-radius: 9px; }
+.dk-table td { padding: 8px 11px; border-top: 1px solid var(--border); vertical-align: top; color: var(--ink-2); }
+.dk-table td strong { color: var(--ink); }
+.dk-table td.dk-win { color: var(--emerald-dark); font-weight: 600; }
+.dk-table.dk-team td { padding: 9px 11px; font-size: 14.5px; }
+
+/* Slide 6: the market from the bottom up. */
+.dk-formula { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: stretch; }
+.dk-op { align-self: center; font-size: 30px; font-weight: 800; color: var(--muted); }
+.dk-formula .box { display: flex; flex-direction: column; gap: 4px; }
+.dk-chart { display: block; width: 100%; height: auto; }
+
+/* Slide 7: experience in the founder's public repositories. */
+.dk-repos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dk-repos li { font-size: 14px; line-height: 1.4; color: var(--ink-2); padding: 6px 10px; border-radius: 8px; background: #ffffff; border: 1px solid var(--border); }
+.dk-repos a { font-weight: 700; }
+
+/* Slides 8 and 10: a line of dated steps. */
+.dk-timeline { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.dk-timeline li { border-top: 4px solid #cbd5e1; padding: 8px 4px 0; font-size: 14px; line-height: 1.35; color: var(--ink-2); }
+.dk-timeline li.dk-done { border-top-color: var(--emerald); }
+.dk-timeline li.dk-next { border-top: 4px dashed #6366f1; }
+.dk-when { display: block; font-size: 13px; font-weight: 800; color: var(--ink); margin-bottom: 2px; }
+
+/* Slide 10 holds the most: its boxes keep the smaller type. */
+.deck-1c .dk-dense .box p, .deck-1c .dk-dense .box li { font-size: 13.5px; line-height: 1.38; }
+.deck-1c .dk-dense .box .dk-small { font-size: 12.5px; }
+.deck-1c .dk-dense .box h3 { font-size: 16px; }
+.deck-1c .dk-dense .dk-timeline li { font-size: 13px; }
+
+/* Slide 4: where each segment stands in the chain of payment. */
+.dk-money { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1.2fr) 230px minmax(0, 0.8fr); align-items: center; gap: 8px; }
+.dk-node { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 9px 12px; font-size: 14.5px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+.dk-node .dk-chip { margin-left: 4px; }
+.dk-node-key { background: var(--emerald-soft); border-color: var(--emerald-border); }
+.dk-flowarrow { text-align: center; font-size: 13px; line-height: 1.3; color: var(--ink-2); border-bottom: 2px solid #94a3b8; padding-bottom: 4px; position: relative; }
+.dk-flowarrow::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  bottom: -6px;
+  border-left: 10px solid #94a3b8;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+}
+.dk-flowarrow.dk-key { color: var(--emerald-dark); font-weight: 700; border-bottom-color: var(--emerald); }
+.dk-flowarrow.dk-key::after { border-left-color: var(--emerald); }
+
+/* Slide 11: contacts and the QR code. */
+.dk-contacts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 36px; align-items: center; }
+.dk-card dl { margin: 0; display: grid; gap: 10px; }
+.dk-card div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.dk-card dt { font-size: 12.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; }
+.dk-card dd { margin: 0; font-size: 20px; color: #f8fafc; line-height: 1.35; }
+.dk-qr { text-align: center; }
+.dk-qr img { display: block; width: 230px; height: 230px; background: #ffffff; border-radius: 12px; padding: 6px; }
+.dk-qr p { margin: 8px 0 0; font-size: 13px; color: #cbd5e1; }
+
+/* A narrow screen: one column, arrows point down. The PDF is printed at 1280 px and keeps the grids. */
+@media screen and (max-width: 900px) {
+  .dk-g2, .dk-g3, .dk-g5, .dk-split, .dk-split-wide, .dk-title-grid, .dk-contacts,
+  .dk-steps, .dk-chain, .dk-timeline, .dk-formula, .dk-money { grid-template-columns: minmax(0, 1fr); }
+  .dk-flowarrow::after {
+    right: auto;
+    left: 50%;
+    bottom: -9px;
+    transform: translateX(-50%);
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 9px solid #94a3b8;
+  }
+  .dk-flowarrow.dk-key::after { border-left-color: transparent; border-top-color: var(--emerald); }
+  .dk-steps li + li::before, .dk-chain li + li::before {
+    content: "↓";
+    left: 50%;
+    top: -21px;
+    transform: translateX(-50%);
+  }
+  .dk-op { justify-self: center; }
+  .dk-stat, .dk-facts div, .dk-card div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .deck-1c h1.title-hero { font-size: 34px; }
+  .dk-chip { white-space: normal; }
+  .dk-qr img { width: 180px; height: 180px; }
+}
+
+/* The same chain of steps on a white slide (slide 9). */
+.dk-steps-light li { background: var(--surface); border-color: var(--border); color: var(--ink-2); }
+.dk-steps-light li strong { color: var(--ink); }
+.dk-steps-light li + li::before { color: var(--emerald-dark); }
+.dk-steps-light li.dk-step-key { background: var(--emerald-soft); border-color: var(--emerald-border); }

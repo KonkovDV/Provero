@@ -42,3 +42,6 @@ __pycache__/
 provero-audit-report.md
 # The built GitHub Pages site (python scripts/build_site.py)
 _site/
+
+# Documents under NDA (interview notes, letters of intent): kept next to the project, never published.
+nda/

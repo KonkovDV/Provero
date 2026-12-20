@@ -91,6 +91,7 @@
         PRICE_OVERCHARGE: "цена выше сметной",
         ARITHMETIC_MISMATCH: "ошибка арифметики",
         ACT_TOTAL_MISMATCH: "итог акта не сходится со строками",
+        GRADE_ABOVE_ESTIMATE: "марка выше сметной, переплаты нет",
         UNKNOWN_CODE: "позиции нет в смете",
         MALFORMED_XML: "файл не прочитан"
       };
@@ -135,6 +136,37 @@
       function gradeKey(g) {
         return String(g || "").toUpperCase().replace(/\s+/g, "")
           .replace(/[АВСЕКМНОРТХУД]/g, function (ch) { return GRADE_LOOKALIKES[ch]; }).replace(",", ".");
+      }
+
+      // «B30W8F200» -> [[B, 30, ""], [W, 8, ""], [F, 200, ""]]; «A500C» -> [[A, 500, "C"]]; null when
+      // the grade has a part this reading does not know (provero/gge_parser.py: _grade_parts).
+      function gradeParts(grade) {
+        const key = gradeKey(grade);
+        const pattern = /([A-Z])(\d+(?:\.\d+)?)((?:[A-Z](?![0-9]))*)/g;
+        const parts = [];
+        let joined = "";
+        let m;
+        while ((m = pattern.exec(key)) !== null) {
+          parts.push([m[1], Number(m[2]), m[3]]);
+          joined += m[0];
+        }
+        return parts.length && joined === key ? parts : null;
+      }
+
+      // A better grade is no overpayment (provero/gge_parser.py: grade_above): the same ordered kind
+      // with a larger number, every other part of the approved grade there and not lower, no letter
+      // of the approved grade lost (A400C is weldable, A500 is not).
+      function gradeAbove(billed, approved) {
+        const b = gradeParts(billed);
+        const a = gradeParts(approved);
+        if (!b || !a || b[0][0] !== a[0][0] || "BAMFW".indexOf(a[0][0]) < 0 || b[0][1] <= a[0][1]) return false;
+        const byLetter = {};
+        b.forEach(function (part) { byLetter[part[0]] = part; });
+        return a.every(function (part) {
+          const got = byLetter[part[0]];
+          if (!got || got[1] < part[1]) return false;
+          return part[2].split("").every(function (ch) { return got[2].indexOf(ch) >= 0; });
+        });
       }
 
       // The grade a line states (provero/gge_parser.py: billed_grade). A grade column, even an empty
@@ -621,7 +653,9 @@
             const qtyRef = billedQty * scale;
             const priceRef = unitPrice / scale;
             const stated = ref.grade ? billedGrade(grade, ln.hasAttribute("grade"), workName, ref.grade) : null;
-            if (stated !== null && gradeKey(stated) !== gradeKey(ref.grade)) {
+            if (stated !== null && gradeKey(stated) !== gradeKey(ref.grade) && gradeAbove(stated, ref.grade)) {
+              findings.push({ type: "GRADE_ABOVE_ESTIMATE", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: 0, detail: ref.name + ": марка «" + stated + "» выше сметной «" + ref.grade + "». Переплаты нет, замену согласует проектировщик", val: "VAL-2" });
+            } else if (stated !== null && gradeKey(stated) !== gradeKey(ref.grade)) {
               const subKop = Math.round(qtyRef * ref.unitPrice * 0.15 * 100);
               findings.push({ type: "MATERIAL_SUBSTITUTION", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: subKop, detail: ref.name + ": марка «" + stated + "» вместо утверждённой в смете «" + ref.grade + "» (оценка риска — 15 % стоимости строки)", val: "VAL-2" });
             }
@@ -741,7 +775,7 @@
           ? "ПровереноБезРасхождений"
           : (latestEvidence.verdict === "BLOCKED_MALFORMED" ? "БлокировкаОплатыОшибкаФормата" : "БлокировкаОплатыРасхождения");
         latest1CProtocol = {
-          "ФорматОбмена": "Provero.1C.ПротоколВерификацииКС2.v1",
+          "ФорматОбмена": "Provero.1C.ПротоколВерификацииКС2.v2",
           "ДатаФормированияUTC": latestEvidence.timestamp,
           "ИдентификаторОбъекта": latestEvidence.object_id,
           "ВнутреннийВердикт": latestEvidence.verdict,

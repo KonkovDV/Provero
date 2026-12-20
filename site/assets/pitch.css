@@ -39,6 +39,7 @@
       --crimson: #dc2626;
       --crimson-soft: #fef2f2;
       --crimson-border: #fecaca;
+      --crimson-text: #b91c1c; /* red text on the soft red background: 5.9:1, WCAG AA */
       --amber: #d97706;
       --amber-soft: #fffbeb;
       --amber-border: #fde68a;
@@ -306,7 +307,7 @@
       color: var(--emerald-dark);
       border: 1px solid var(--emerald-border);
     }
-    .tag-red { background: var(--crimson-soft); color: var(--crimson); border-color: var(--crimson-border); }
+    .tag-red { background: var(--crimson-soft); color: var(--crimson-text); border-color: var(--crimson-border); }
     .tag-navy { background: var(--navy); color: #fff; border-color: var(--navy); }
 
     table.deck-table {
@@ -405,7 +406,7 @@
 .u-25b1438:not(#_):not(#_) { margin-top:10px; font-size:22px; }
 .u-2f112b8:not(#_):not(#_) { font-size:13px; color:var(--muted); }
 .u-379446d:not(#_):not(#_) { background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); border-radius:14px; padding:20px; }
-.u-3b747b7:not(#_):not(#_) { color:var(--crimson); font-size:18px; }
+.u-3b747b7:not(#_):not(#_) { color:var(--crimson-text); font-size:18px; }
 .u-3f4fa7f:not(#_):not(#_) { background:rgba(16,185,129,0.16); color:#34d399; border-color:rgba(52,211,153,0.4); }
 .u-441fbb2:not(#_):not(#_) { font-size:15px; font-weight:700; color:var(--navy); margin-top:6px; }
 .u-4b93c7d:not(#_):not(#_) { text-align:center; font-size:13.5px; color:#34d399; font-weight:700; margin-top:4px; }
@@ -481,3 +482,22 @@
 body {
   overflow-wrap: break-word;
 }
+
+/* Команда: портреты основателей на слайде 10 */
+.team-duo { display: grid; gap: 12px; margin-top: 12px; }
+.team-person { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 14px; align-items: center; }
+.team-person img { width: 84px; height: 84px; border-radius: 50%; display: block; }
+.team-person h3 { margin: 0; font-size: 20px; color: #ffffff; }
+.team-person .team-role { margin: 2px 0 4px; font-size: 12.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #34d399; }
+.team-person p { margin: 0; font-size: 14.5px; line-height: 1.4; }
+.team-next { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid rgba(148, 163, 184, 0.25); font-size: 14.5px; line-height: 1.45; }
+
+/* Слайд 4: отчёт по демо-акту */
+.deck-figure { margin: 0; }
+.deck-figure figcaption { margin-top: 8px; font-size: 14px; line-height: 1.4; color: #475569; }
+.deck-shot { display: block; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+.deck-shot img { display: block; width: 100%; height: auto; }
+
+/* Слайд 1: знак, отрасль, технологии, права */
+.title-mark { width: 64px; height: 64px; vertical-align: -10px; margin-right: 16px; }
+.title-facts { margin-top: 14px; font-size: 14.5px; line-height: 1.45; color: #94a3b8; }

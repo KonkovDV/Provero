@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: install install-site check lint types security test bench lab-report evidence evidence-update claims \
+.PHONY: install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
 	site site-check examples deck submission docker-smoke hooks clean
 
 # Tools only from hash-pinned locks, the package itself on top without dependencies (requirements/README.md).
@@ -18,14 +18,14 @@ install-site:
 check: lint types security test bench evidence claims
 
 lint:
-	$(PYTHON) -m ruff check provero reliability_lab tests scripts
-	$(PYTHON) -m ruff format --check provero reliability_lab tests scripts
+	$(PYTHON) -m ruff check provero provero_ai reliability_lab tests scripts
+	$(PYTHON) -m ruff format --check provero provero_ai reliability_lab tests scripts
 
 types:
-	$(PYTHON) -m mypy provero
+	$(PYTHON) -m mypy provero provero_ai
 
 security:
-	$(PYTHON) -m bandit -r provero -ll -q
+	$(PYTHON) -m bandit -r provero provero_ai -ll -q
 
 test:
 	$(PYTHON) -m pytest
@@ -42,6 +42,18 @@ lab-report:
 evidence:
 	$(PYTHON) scripts/build_evidence.py --verify
 
+# The module's proposals for the training act, made again with the model (needs pip install -e .[ai]
+# and python -m provero_ai fetch). The committed examples/ai_demo_matches.json also holds an estimator's
+# confirmations; this target writes fresh, unconfirmed proposals to var/.
+ai-demo:
+	mkdir -p var
+	$(PYTHON) -m provero_ai match --gge examples/lsr_bim_1_09.gge --ks2 examples/ks2_codes_missing.xml \
+		--out var/ai_demo_matches.json --review var/ai_demo_review.md
+
+# The AI module's report recomputed from the stored shortlists, without the model (about a minute).
+ai-replay:
+	$(PYTHON) -m provero_ai evaluate --replay --check
+
 evidence-update:
 	$(PYTHON) scripts/build_evidence.py
 
@@ -52,6 +64,7 @@ claims:
 	$(PYTHON) scripts/check_links.py
 	$(PYTHON) scripts/check_repo.py
 	$(PYTHON) scripts/check_application.py
+	$(PYTHON) scripts/check_nda.py
 
 # The site from the templates in site/: numbers from evidence.json, the demo from the kernel of this commit.
 site:
@@ -73,12 +86,13 @@ examples:
 		--report-md examples/sample_shadow_audit_report.md \
 		--report-html var/sample_report.html || test $$? -eq 2
 
-# The 11-slide Academy deck and the decks for the other programs: PDF printed from site/pitch.html
-# (one source for the web deck and the files), checked for page count, 16:9, embedded fonts, size.
+# The 11-slide Academy deck and its МТС StartUp Hub variant (site/pitch.html), and the 11-slide deck for
+# «1С / AI StartUP Challenge» (site/pitch-1c.html): one source for the web deck and the files, each PDF checked
+# for page count, 16:9, embedded fonts, size and, in print layout, nothing cut off.
 deck: site
 	$(PYTHON) scripts/export_pitch_pdf.py
-	$(PYTHON) scripts/export_pitch_pdf.py --target 1c_skolkovo --out academy/3-other-programs/provero-1c-ai-challenge-pitch.pdf
 	$(PYTHON) scripts/export_pitch_pdf.py --target corp --out academy/3-other-programs/provero-mts-startup-hub-pitch.pdf
+	$(PYTHON) scripts/export_pitch_pdf.py --deck 1c
 
 submission: examples deck evidence claims
 

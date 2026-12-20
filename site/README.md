@@ -29,6 +29,11 @@ The build adds the same head to every page (the one CSP of the site, canonical, 
 icons, font preload, the theme script), the header menu with the current page marked, and the
 footer with the commit the site was built from.
 
+A page outside the menu, such as `pitch-1c.html` (the deck for «1С / AI StartUP Challenge»), goes
+into `UNLISTED` in `scripts/build_site.py`: it is built, put in the sitemap and checked in the
+browser like the pages of the menu. A deck page shares `pitch.css` and `pitch.js`; its own layouts
+live in a stylesheet of its own (`pitch-1c.css`), and `scripts/export_pitch_pdf.py --deck` prints it.
+
 ## Numbers are placeholders
 
 Never type a number that the code can produce. Write `{{tests}} {{tests_word}}`,

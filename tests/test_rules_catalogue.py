@@ -13,7 +13,9 @@ import re
 from decimal import Decimal
 from pathlib import Path
 
-from provero.gge_parser import audit_construction_package
+import pytest
+
+from provero.gge_parser import audit_construction_package, grade_above
 from provero.report_generator import _finding_label_ru
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,3 +85,36 @@ def test_an_empty_package_is_a_finding() -> None:
     res = audit_construction_package(GGE, [])
     assert [f.finding_type for f in res.findings] == ["EMPTY_PACKAGE"]
     assert res.verdict != "VERIFIED"
+
+
+def test_a_better_grade_is_no_overpayment() -> None:
+    # B30 instead of B25 at the estimate's price: no money at risk, but not the grade of the design.
+    act = (
+        '<KS2Act actId="R-19"><Line lineNo="1" code="GESN-01" unit="м3" grade="B30" '
+        'qty="10" unitPrice="3250.00" total="32500.00"/></KS2Act>'
+    )
+    res = audit_construction_package(GGE, [act])
+    assert [(f.finding_type, f.overpayment_rub) for f in res.findings] == [
+        ("GRADE_ABOVE_ESTIMATE", Decimal("0.00"))
+    ]
+    assert res.total_overpayment_rub == 0 and res.verdict == "BLOCKED_OVERPAYMENT"
+    # A lower one is still a risk to pay for: B15 instead of B25.
+    lower = audit_construction_package(GGE, [act.replace('grade="B30"', 'grade="B15"')])
+    assert [f.finding_type for f in lower.findings] == ["MATERIAL_SUBSTITUTION"]
+
+
+@pytest.mark.parametrize(
+    "billed, approved, better",
+    [
+        ("B30", "B25", True),
+        ("B30 W8 F200", "B25 W8 F200", True),
+        ("B30 W4 F100", "B25 W8 F200", False),  # stronger, but less water and frost resistant
+        ("B30", "B25 W6", False),  # the estimate names water resistance, the act does not
+        ("A500C", "A400", True),
+        ("A500", "A400C", False),  # weldable rebar replaced by rebar that is not
+        ("М400", "М300", True),
+        ("D500", "D400", False),  # density is not an ordered kind
+    ],
+)
+def test_a_grade_is_better_only_in_every_respect(billed: str, approved: str, better: bool) -> None:
+    assert grade_above(billed, approved) is better

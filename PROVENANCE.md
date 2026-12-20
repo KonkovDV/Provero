@@ -14,7 +14,17 @@
 | [provero/evidence_ledger.py](provero/evidence_ledger.py) | Точное дерево **RFC 6962 / RFC 9162** (включая компактные доказательства включения без указания направления и доказательства согласованности за O(log n) шагов) по паттерну `KonkovDV/Mandat` (`audit/merkle.py`). |
 | [provero/gge_parser.py](provero/gge_parser.py), [unit_normalizer.py](provero/unit_normalizer.py), [tabular_io.py](provero/tabular_io.py) | Написано с нуля: разбор смет по схемам Минстроя (ресурсно-индексный и базисно-индексный методы), «Гранд-Сметы», Excel и CSV из 1С в cp1251 на точной десятичной арифметике, включая НДС 22 % по 425-ФЗ и сторно. |
 | [provero/camel_guard.py](provero/camel_guard.py), [mandat_engine.py](provero/mandat_engine.py), [wdl.py](provero/wdl.py), [kernel.py](provero/kernel.py) | Написано с нуля. Ориентиры — правила, проверенные в проектах основателя `KonkovDV/Mandat` и `KonkovDV/Vesta`; коммиты, на которые мы опирались, перечислены в [NOTICE.md](NOTICE.md). |
-| [provero/onec_bridge.py](provero/onec_bridge.py), [report_generator.py](provero/report_generator.py), [messages_ru.py](provero/messages_ru.py) | Написано с нуля: протокол обмена `Provero.1C.ПротоколВерификацииКС2.v1`, отчёт для финансового директора в Markdown и HTML и русские пояснения к находкам. Те же формулировки показывает демо в браузере. |
+| [provero/onec_bridge.py](provero/onec_bridge.py), [report_generator.py](provero/report_generator.py), [messages_ru.py](provero/messages_ru.py) | Написано с нуля: протокол обмена `Provero.1C.ПротоколВерификацииКС2.v2`, отчёт для финансового директора в Markdown и HTML и русские пояснения к находкам. Те же формулировки показывает демо в браузере. |
+| [provero/model_matches.py](provero/model_matches.py) | Написано с нуля. Идеи: правило «пока человек не подтвердил, вердикт с моделью равен вердикту без неё» из `KonkovDV/Mandat` (ADR о том, кто выносит вердикт); подтверждение, привязанное хешем к тому, что подтверждают, и отдельный канал, в который не пишет другая сторона, — из `KonkovDV/Poruchenie`. |
+
+### Модуль `provero_ai`, версия 0.2 (необязательный)
+
+| Что | Откуда пришли решения |
+| :--- | :--- |
+| [provero_ai/model.py](provero_ai/model.py), [matcher.py](provero_ai/matcher.py) | Написано с нуля. Модель multilingual-e5-small в ONNX на процессоре как необязательная зависимость — идея из `KonkovDV/Svod`; вывод Свода, что сходство само по себе не говорит, есть ли ответ, привёл к правилу отказа и к строкам без верной позиции в замере. Сверка чисел — по разбору ошибок открытого проекта поиска по ГЭСН, где числа в наименовании сбивали поиск. |
+| [provero_ai/evaluate.py](provero_ai/evaluate.py) | Написано с нуля. Выбор порога — процедура Learn then Test (Angelopoulos, Bates и соавторы, 2021) и отбор с гарантированным риском (Geifman, El-Yaniv, 2017); план замера до прогона — по `KonkovDV/fsp-talent`; пересчёт отчёта из записанных результатов без модели — по `KonkovDV/Svod` и `KonkovDV/Poruchenie`. |
+| [data/ai/](data/ai/README.md) | Наименования ГЭСН-2020 — официальный документ Минстроя России; строки актов написали две языковые модели других семейств, сырые ответы сохранены. |
+| [integrations/1c/provero_client.bsl](integrations/1c/provero_client.bsl), [tests/test_onec_bsl.py](tests/test_onec_bsl.py) | Модуль написан с нуля; проверка в OneScript без платформы 1С и обе найденные в нём ошибки — из разбора интеграций с 1С в проектах основателя. |
 
 ## 2. Контракты, доказуемость и безопасность CI
 
@@ -25,11 +35,17 @@
 | [sbom.cdx.json](sbom.cdx.json) | Формат CycloneDX 1.5 из `KonkovDV/SynAPS-ProgramPlan`. |
 | [.gitleaks.toml](.gitleaks.toml), [.github/workflows/secret-scan.yml](.github/workflows/secret-scan.yml) | SHA-256-закреплённое сканирование секретов по всей истории git из `KonkovDV/Mandat`. |
 | [requirements/](requirements/) (`*.lock` с хешами), [.github/workflows/security.yml](.github/workflows/security.yml) | Установка инструментов CI только по хешам (`pip install --require-hashes`) и `pip-audit` по каждому lock-файлу — из `KonkovDV/Mandat` и `KonkovDV/SynAPS-ProgramPlan`. |
+| [scripts/check_nda.py](scripts/check_nda.py) | Идея из `KonkovDV/AeroBIM` (`scripts/scan_nda_gate_patterns.py`): список имён под NDA лежит вне git, проверка печатает только место. Код новый. |
+| [docs/interview_protocol.md](docs/interview_protocol.md), [docs/field_pilot_runbook.md](docs/field_pilot_runbook.md) | Протоколы интервью и замера «до и после» из `KonkovDV/AeroBIM` и порядок работы с данными из `KonkovDV/Kontur` (идеи, текст новый). |
+| [provero/kernel.py](provero/kernel.py) (подпись контролёра без журнала КС-6а), [provero/gge_parser.py](provero/gge_parser.py) (`grade_above`) | Правило «нет данных — нет вывода «в порядке»» из `KonkovDV/AeroBIM` и `KonkovDV/Kontur`; направление замены марки — из правила KR-055 `KonkovDV/Kontur`. Код новый. |
+| [reliability_lab/runner.py](reliability_lab/runner.py) (`wilson_upper`), [scripts/lint_claims.py](scripts/lint_claims.py) (`ACCURACY`) | Интервал Уилсона из `KonkovDV/AeroBIM` (`study_design.py`), общий запрет заявлений о точности из `KonkovDV/Kontur` (`check_claims.py`). Код новый. |
 | `scripts/check_links.py`, `scripts/check_repo.py`, `scripts/check_application.py`, `scripts/check_site.py` | Проверки ссылок, обязательных файлов, числа знаков в текстах заявки и сайта на 8 ширинах экрана — из `KonkovDV/SynAPS-ProgramPlan` и `KonkovDV/Synergy`. |
 
 ## 3. Данные и фикстуры
 
 Все файлы в [examples/](examples/) и тест-корпусе [reliability_lab/](reliability_lab/) синтетические и записаны в настоящих форматах; персональных данных, коммерческих тайн и смет заказчиков в них нет. Кроссплатформенные `SHA-256` эталонных фикстур закреплены в [evidence.json](evidence.json).
+
+QR-код со ссылкой на сайт (`site/assets/qr-provero.svg`, последний слайд презентации для «1С / AI StartUP Challenge») построен один раз библиотекой `segno` (лицензия BSD) в отдельном окружении. В проект и в поставку библиотека не входит.
 
 ## 4. Сторонние зависимости и базовый образ
 

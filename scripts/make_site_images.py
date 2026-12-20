@@ -3,7 +3,8 @@
     python scripts/make_site_images.py
 
 Writes site/assets/apple-touch-icon.png (180), icon-192.png, icon-512.png and og.jpg (1200x630,
-the picture messengers show for a link), and docs/assets/demo-report.png, the report for the finance
+the picture messengers show for a link), demo-report-slide.jpg (the top of the demo report for the
+Academy deck) and docs/assets/demo-report.png, the report for the finance
 director on the demo act that the README shows. Needs Playwright with Chromium (make install-site).
 Run it again after changing the logo or the title; the pictures are committed, so the site build
 itself needs no browser.
@@ -94,8 +95,17 @@ def main() -> int:
         page = browser.new_page(viewport={"width": 980, "height": 600}, device_scale_factor=2)
         page.set_content(html)
         page.screenshot(path=str(ROOT / "docs" / "assets" / "demo-report.png"), full_page=True)
+        # The deck picture: the top of the same report, the verdict, the sums and the findings.
+        page.screenshot(
+            path=str(ASSETS / "demo-report-slide.jpg"),
+            clip={"x": 30, "y": 30, "width": 920, "height": 238},
+            type="jpeg",
+            quality=86,
+        )
         browser.close()
-    print("Wrote the icons and og.jpg to site/assets/ and demo-report.png to docs/assets/.")
+    print(
+        "Wrote the icons, og.jpg and demo-report-slide.jpg to site/assets/ and demo-report.png to docs/assets/."
+    )
     return 0
 
 

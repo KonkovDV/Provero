@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import shutil
@@ -28,7 +29,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -48,6 +49,15 @@ SITE_URL = "https://konkovdv.github.io/Provero/"
 DEMO_KEY = b"provero-public-demo-key"
 DEMO_PROTOCOL_ID = "00000000-0000-4000-8000-000000000001"
 DEMO_TIME = "2026-12-19T00:00:00Z"
+# The team's public contacts, the same on every page and in both decks.
+CONTACT_NAME = "Дмитрий Коньков"
+CONTACT_EMAIL = "konkov-dmitrij@yandex.ru"
+CONTACT_PHONE = "+7 915 452-88-64"
+CONTACT_MAILTO = f"mailto:{CONTACT_EMAIL}?subject={quote('Проверо.Строй')}"
+TEAM = (
+    ("Дмитрий Коньков", "Руководитель проекта, архитектор"),
+    ("Елена Конькова", "Системный инженер"),
+)
 # One policy for every page: scripts, styles, fonts and pictures only from the site itself, nothing inline.
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
@@ -99,6 +109,110 @@ def ru_plural(count: int, one: str, few: str, many: str) -> str:
     return many
 
 
+def ru_of(count: int, one: str, many: str) -> str:
+    """«из 21 строки», «из 155 строк»: the genitive after «из» has one form for 1, 21… and one for the rest."""
+    return f"{count}{NBSP}{one if count % 10 == 1 and count % 100 != 11 else many}"
+
+
+def ru_share(share: float, digits: int = 1) -> str:
+    """0.0063 -> «0,6 %», 0.05 -> «5 %»: a share as the texts write it."""
+    value = (Decimal(str(share)) * 100).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+    text = f"{value.normalize():f}" if value == value.to_integral() else f"{value:f}"
+    return text.replace(".", ",") + f"{NBSP}%"
+
+
+def ru_p(p: float) -> str:
+    """A McNemar p-value: a bound under 0,05, the value itself above it."""
+    for bound in ("0.001", "0.01", "0.05"):
+        if p < float(bound):
+            return f"p < {bound.replace('.', ',')}"
+    return f"p = {p:.2f}".replace(".", ",")
+
+
+def k_of_n(x: dict[str, Any]) -> str:
+    """{"k": 2, "n": 317} -> «2 из 317»."""
+    return f"{x['k']} из {x['n']}"
+
+
+def acts_total(protocol: dict[str, Any]) -> Decimal:
+    """What the checked acts claim without VAT, storno acts left out."""
+    return sum(
+        (Decimal(a["СуммаБезНДСРуб"]) for a in protocol["ПроверенныеАкты"] if not a["Сторно"]), Decimal(0)
+    )
+
+
+def svg_demo_bar(protocol: dict[str, Any]) -> str:
+    """The demo act as one bar: overpayment by calculation, the material risk, the rest of the act."""
+    total = acts_total(protocol)
+    confirmed = Decimal(protocol["ПодтвержденнаяПереплатаРуб"])
+    risk = Decimal(protocol["ОценочныйРискПодменыМатериаловРуб"])
+    width = Decimal(600)
+    w_confirmed = width * confirmed / total
+    w_risk = width * risk / total
+    w_rest = width - w_confirmed - w_risk
+    label = (
+        f"Акт на {ru_rub(total)}: {ru_rub(confirmed)} переплаты по расчёту, {ru_rub(risk)} риска подмены "
+        "материала, остальные строки без расхождений"
+    )
+    return (
+        f'<svg class="dk-bar" viewBox="0 0 600 28" role="img" aria-label="{html.escape(label)}">'
+        f'<rect x="0" y="0" width="{w_confirmed:.1f}" height="28" fill="#dc2626"/>'
+        f'<rect x="{w_confirmed:.1f}" y="0" width="{w_risk:.1f}" height="28" fill="#d97706"/>'
+        f'<rect x="{w_confirmed + w_risk:.1f}" y="0" width="{w_rest:.1f}" height="28" fill="#cbd5e1"/>'
+        "</svg>"
+    )
+
+
+def svg_ai_risks(ai: dict[str, Any]) -> str:
+    """The two risks of the provero_ai plan on the test half: the share with its 95 % interval and the limit."""
+    rows = [
+        ("Позиция есть, предложение неверное", ai["wrong_of_present"], ai["limits"]["wrong_of_present"]),
+        ("Позиция вне сметы, предложение есть", ai["absent_proposed"], ai["limits"]["absent_proposed"]),
+    ]
+    # The axis ends at the next 5 % above the highest interval or limit, with room for the limit's label.
+    step = 0.05
+    top = step * math.ceil(max(max(x["high_95"], limit) for _, x, limit in rows) * 1.15 / step)
+    width = 330.0
+
+    def x_of(share: float) -> float:
+        return width * share / top
+
+    parts = []
+    for i, (label, x, limit) in enumerate(rows):
+        y = 4 + i * 62
+        lo, hi, lim = x_of(x["low_95"]), x_of(x["high_95"]), x_of(limit)
+        parts += [
+            f'<text x="0" y="{y + 12}" font-size="12.5" fill="#334155">{label}: '
+            f'<tspan font-weight="700" fill="#0f172a">{k_of_n(x)}</tspan></text>',
+            f'<rect x="0" y="{y + 20}" width="{width:.0f}" height="14" rx="3" fill="#e2e8f0"/>',
+            f'<rect x="0" y="{y + 20}" width="{max(x_of(x["share"]), 2):.1f}" height="14" rx="3" fill="#059669"/>',
+            f'<line x1="{lo:.1f}" y1="{y + 27}" x2="{hi:.1f}" y2="{y + 27}" stroke="#0f172a" stroke-width="2"/>',
+            f'<line x1="{lo:.1f}" y1="{y + 23}" x2="{lo:.1f}" y2="{y + 31}" stroke="#0f172a" stroke-width="2"/>',
+            f'<line x1="{hi:.1f}" y1="{y + 23}" x2="{hi:.1f}" y2="{y + 31}" stroke="#0f172a" stroke-width="2"/>',
+            f'<line x1="{lim:.1f}" y1="{y + 16}" x2="{lim:.1f}" y2="{y + 38}" stroke="#b91c1c" stroke-width="2.5"/>',
+            f'<text x="{lim:.1f}" y="{y + 51}" font-size="11.5" font-weight="700" fill="#b91c1c" '
+            f'text-anchor="middle">допуск {ru_share(limit)}</text>',
+        ]
+    ticks = round(top / step)
+    for t in range(ticks + 1):
+        share = t * step
+        anchor = "start" if t == 0 else "end" if t == ticks else "middle"
+        parts.append(
+            f'<text x="{x_of(share):.1f}" y="140" font-size="11" fill="#64748b" '
+            f'text-anchor="{anchor}">{ru_share(share)}</text>'
+        )
+    label = "; ".join(
+        f"{name.lower()}: {k_of_n(x)}, {ru_share(x['share'])}, 95-процентный интервал "
+        f"{ru_share(x['low_95'])}–{ru_share(x['high_95'])}, предел плана {ru_share(limit)}"
+        for name, x, limit in rows
+    )
+    return (
+        f'<svg class="dk-chart" viewBox="0 0 {width + 4:.0f} 146" role="img" aria-label="{html.escape(label)}">'
+        + "".join(parts)
+        + "</svg>"
+    )
+
+
 def demo_run() -> tuple[dict[str, Any], dict[str, Any]]:
     """The demo package of the README through the kernel of this commit: report and signed 1C protocol."""
     contract = WDLContract(
@@ -133,6 +247,11 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
     return {
         "repo": REPO,
         "version": __version__,
+        "contact_name": CONTACT_NAME,
+        "contact_email": CONTACT_EMAIL,
+        "contact_phone": CONTACT_PHONE.replace(" ", NBSP),
+        "contact_tel": "tel:" + "".join(ch for ch in CONTACT_PHONE if ch.isdigit() or ch == "+"),
+        "contact_mailto": CONTACT_MAILTO,
         "tests": str(tests),
         "tests_word": ru_plural(tests, "автотест", "автотеста", "автотестов"),
         "modules": str(evidence["package_module_count"]),
@@ -154,6 +273,53 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
         "demo_confirmed_rub": ru_rub(protocol["ПодтвержденнаяПереплатаРуб"]),
         "demo_risk_rub": ru_rub(protocol["ОценочныйРискПодменыМатериаловРуб"]),
         "demo_total_rub": ru_rub(protocol["ИтогоВыявленоПереплатРуб"]),
+        **demo_values(protocol),
+        "lab_miss_upper": ru_share(lab["construction_miss_rate_upper_95"], 2),
+        "lab_false_stop_upper": ru_share(lab["construction_false_stop_rate_upper_95"], 2),
+        **ai_values(evidence["ai_matching"]),
+    }
+
+
+def demo_values(protocol: dict[str, Any]) -> dict[str, str]:
+    """The demo act on the 1C deck: its sum, the bar and the reasons the protocol gives, word for word."""
+    reasons = {line["ТипНарушения"]: line["Обоснование"] for line in protocol["СтрокиРасхождений"]}
+    return {
+        "demo_act_rub": ru_rub(acts_total(protocol)),
+        "demo_bar": svg_demo_bar(protocol),
+        "demo_reason_volume": html.escape(reasons["DOUBLE_BILLING"], quote=False),
+        "demo_reason_grade": html.escape(reasons["MATERIAL_SUBSTITUTION"], quote=False),
+    }
+
+
+def ai_values(ai: dict[str, Any]) -> dict[str, str]:
+    """The provero_ai measurement (evidence.json, block ai_matching) as the 1C deck quotes it."""
+    own, dist = ai["own_words"], ai["distortions"]
+    trigram, bm25 = ai["own_words_right_proposals_vs_trigram"], ai["own_words_right_proposals_vs_bm25"]
+
+    def lines(count: int) -> str:
+        return f"{count}{NBSP}{ru_plural(count, 'строка', 'строки', 'строк')}"
+
+    def k_of_lines(x: dict[str, Any]) -> str:
+        return f"{x['k']} из {ru_of(x['n'], 'строки', 'строк')}"
+
+    return {
+        "ai_version": ".".join(ai["module_version"].split(".")[:2]),
+        "ai_rates": f"{ai['rates']}{NBSP}{ru_plural(ai['rates'], 'расценка', 'расценки', 'расценок')}",
+        "ai_tables": ru_of(ai["tables"], "таблицы", "таблиц"),
+        "ai_decision": "включено" if ai["proposal_on"] else "выключено",
+        "ai_first_own": k_of_lines(own["first_right"]),
+        "ai_in_three_own": k_of_lines(own["in_three"]),
+        "ai_in_three_dist": k_of_lines(dist["in_three"]),
+        "ai_tri_model": lines(trigram["only_model"]),
+        "ai_tri_other": str(trigram["only_other"]),
+        "ai_tri_p": html.escape(ru_p(trigram["mcnemar_p"])),
+        "ai_bm25_model": lines(bm25["only_model"]),
+        "ai_bm25_other": str(bm25["only_other"]),
+        "ai_bm25_p": html.escape(ru_p(bm25["mcnemar_p"])),
+        "ai_seconds": f"{ai['seconds_per_act_median']:.1f}".replace(".", ","),
+        "ai_lines": ru_of(round(ai["lines_per_act"]), "строки", "строк"),
+        "ai_positions": ru_of(ai["positions_per_estimate"], "позиции", "позиций"),
+        "ai_risk_chart": svg_ai_risks(ai),
     }
 
 
@@ -241,6 +407,11 @@ PAGES = [
     ("evidence.html", "Доказательства"),
     ("pitch.html", "Слайды"),
 ]
+# Built, put in the sitemap and checked in the browser like the pages above, but kept out of the menu:
+# the deck for one program, printed to its own PDF by scripts/export_pitch_pdf.py --deck 1c.
+UNLISTED = [
+    ("pitch-1c.html", "Слайды для «1С / AI StartUP Challenge»"),
+]
 FRONT = re.compile(r"\A<!--page\n(.*?)\n-->\n", re.S)
 FRONT_KEYS = {"title", "description", "layout", "styles", "scripts", "jsonld", "robots"}
 BASE_PATH = urlsplit(SITE_URL).path  # "/Provero/": GitHub Pages serves 404.html at any depth
@@ -318,7 +489,13 @@ def jsonld(evidence: dict[str, Any]) -> str:
         "version": __version__,
         "inLanguage": "ru",
         "license": f"{REPO}/blob/main/LICENSE",
-        "author": {"@type": "Person", "name": "Дмитрий Коньков", "url": "https://github.com/KonkovDV"},
+        "author": {"@type": "Person", "name": CONTACT_NAME, "url": "https://github.com/KonkovDV"},
+        "publisher": {
+            "@type": "Organization",
+            "name": "Команда «Проверо.Строй»",
+            "email": CONTACT_EMAIL,
+            "member": [{"@type": "Person", "name": name, "jobTitle": role} for name, role in TEAM],
+        },
     }
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     # A data block cannot be closed early by a string inside it.
@@ -366,6 +543,7 @@ def footer(root: str, info: dict[str, str]) -> str:
       <p>Проверка акта КС-2 до оплаты в 1С. Версия {{{{version}}}}.</p>
       <p>Демо и образец отчёта построены на модельных данных и не являются юридическим или аудиторским заключением.</p>
       <p>«1С», «Гранд-Смета» и названия других программ — обозначения их правообладателей. «Проверо.Строй» с ними не связано.</p>
+      <p>Связаться: <a href="{CONTACT_MAILTO}">{CONTACT_EMAIL}</a></p>
     </div>
     <nav aria-label="Карта сайта">
       <p class="footer-title">Страницы</p>
@@ -542,6 +720,7 @@ def build(out: Path) -> dict[str, str]:
         shutil.rmtree(out)
     shutil.copytree(SOURCE, out, ignore=shutil.ignore_patterns("README.md", "*.html", ".nojekyll", "*.tmpl"))
     rendered: dict[str, str] = {}
+    decks: list[str] = []
     for template in sorted(SOURCE.glob("*.html")):
         meta, body = parse_page(template.read_text(encoding="utf-8"), template.name)
         root = BASE_PATH if template.name == "404.html" else ""
@@ -549,7 +728,10 @@ def build(out: Path) -> dict[str, str]:
         rendered[template.name] = fill(
             page, {**table, "root": root, "page_list": page_list(root)}, template.name
         )
-    missing = {name for name, _ in PAGES if name != "report.html"} - set(rendered)
+        if meta.get("layout") == "deck":
+            decks.append(template.name)
+    published = [name for name, _ in PAGES + UNLISTED]
+    missing = {name for name in published if name != "report.html"} - set(rendered)
     if missing:
         raise SystemExit(f"site/ has no template for {sorted(missing)}")
 
@@ -588,7 +770,7 @@ def build(out: Path) -> dict[str, str]:
         (out / name).write_text(stamp(typo(text), out, name), encoding="utf-8")
 
     urls = "\n".join(
-        f"  <url><loc>{SITE_URL}{'' if name == 'index.html' else name}</loc></url>" for name, _ in PAGES
+        f"  <url><loc>{SITE_URL}{'' if name == 'index.html' else name}</loc></url>" for name in published
     )
     (out / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
@@ -599,7 +781,9 @@ def build(out: Path) -> dict[str, str]:
     record = {
         "version": __version__,
         "commit": info["sha"],
-        "pages": [name for name, _ in PAGES],
+        "pages": published,
+        # Slides have no site menu: the browser check does not look for the current page there.
+        "decks": decks,
         "csp": CSP,
         "tests": evidence["pytest_tests"],
         "demo": {
