@@ -23,9 +23,11 @@ from __future__ import annotations
 
 import codecs
 import dataclasses
+import hashlib
 import re
 import time
 import xml.etree.ElementTree as ET  # nosec B405
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -288,6 +290,9 @@ class ConstructionAuditResult:
     # False when no KS-6a journal was given: the volumes of earlier acts are unknown, so a repeated
     # bill for work already paid could not be checked (an empty journal says «no earlier acts»).
     prior_volumes_known: bool = True
+    # Lines whose own code found nothing and which were checked against an estimate position a model
+    # proposed and a person confirmed (provero_ai, version 0.2; see provero/model_matches.py).
+    model_matches: list[dict[str, object]] = field(default_factory=list)
     llm_calls: int = 0
     elapsed_ms: float = 0.0
 
@@ -304,6 +309,7 @@ class ConstructionAuditResult:
             "estimated_material_risk_rub": str(self.estimated_material_risk_rub),
             "storno_adjustments_applied": self.storno_adjustments_applied,
             "prior_volumes_known": self.prior_volumes_known,
+            "model_matches": list(self.model_matches),
             "llm_calls": self.llm_calls,
             "elapsed_ms": round(self.elapsed_ms, 3),
             "findings": [
@@ -773,6 +779,26 @@ def parse_ks2_act(ks2_xml: str) -> tuple[str, list[KS2Line]]:
     return parsed.act_id, parsed.lines
 
 
+def text_sha256(text: str) -> str:
+    """SHA-256 of a document's text as the core reads it: binds a model matches file to its act."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def estimate_code_index(items: dict[str, EstimateItem]) -> dict[str, list[EstimateItem]]:
+    """Estimate positions by normalised rate code, as the audit looks them up."""
+    by_code: dict[str, list[EstimateItem]] = {}
+    for item in items.values():
+        by_code.setdefault(code_key(item.code), []).append(item)
+    return by_code
+
+
+def find_estimate_item(
+    items: dict[str, EstimateItem], by_code: dict[str, list[EstimateItem]], line: KS2Line
+) -> EstimateItem | None:
+    """The estimate position an act line links to by its own code, section or cited position."""
+    return _resolve_estimate_item(items, by_code, line.code, line.section, line.estimate_position)
+
+
 def _resolve_estimate_item(
     estimate_items: dict[str, EstimateItem],
     by_code: dict[str, list[EstimateItem]],
@@ -814,14 +840,21 @@ def audit_construction_package(
     material_substitution_risk_ratio: Decimal = Decimal("0.15"),
     known_prior_act_ids: set[str] | None = None,
     vat_rate_pct: Decimal | None = None,
+    confirmed_matches: Mapping[str, Mapping[int, tuple[int, str]]] | None = None,
 ) -> ConstructionAuditResult:
     """Deterministically verify KS-2 acts against approved estimate (.gge / Grand-Smeta) & KS-6a.
 
     `vat_rate_pct` is the contractor's VAT rate for an estimate that states none: the Minstroy local
     estimate schema carries no VAT, and a contractor on the simplified system may charge 5 or 7 %.
+
+    `confirmed_matches` holds the estimate positions a person confirmed for act lines whose rate code
+    finds nothing: SHA-256 of the act text -> the line's place in the act (from 1) -> (its line
+    number, the estimate key). A line whose own code finds its position ignores them. The file they
+    come from is checked by `provero.model_matches.load_model_matches`.
     """
     t0 = time.perf_counter()
     findings: list[AuditFinding] = []
+    model_matches: list[dict[str, object]] = []
     # Deduplication keyed by unique (act_id, seq_idx) — immune to duplicate lineNo attacks (N-05)
     per_seq_confirmed_raw: dict[tuple[str, int], Decimal] = {}
     per_seq_risk_raw: dict[tuple[str, int], Decimal] = {}
@@ -909,9 +942,7 @@ def audit_construction_package(
             raise ValueError(f"VatRate must be in [0, 100], got {vat_rate_pct}")
         parsed_est = dataclasses.replace(parsed_est, vat_rate_pct=vat_rate_pct)
     estimate = parsed_est.items
-    by_code: dict[str, list[EstimateItem]] = {}
-    for item in estimate.values():
-        by_code.setdefault(code_key(item.code), []).append(item)
+    by_code = estimate_code_index(estimate)
 
     if not ks2_acts_xml:
         elapsed = (time.perf_counter() - t0) * 1000.0
@@ -943,6 +974,7 @@ def audit_construction_package(
     act_vat_bases: list[tuple[Decimal, Decimal | None]] = []
 
     for idx, act_xml in enumerate(ks2_acts_xml, start=1):
+        act_matches = confirmed_matches.get(text_sha256(act_xml), {}) if confirmed_matches else {}
         act_findings_before = len(findings)
         try:
             act = parse_ks2_act_full(act_xml)
@@ -1014,6 +1046,22 @@ def audit_construction_package(
             line_cap = max(line.claimed_total.copy_abs(), expected_line_total.copy_abs())
 
             ref = _resolve_estimate_item(estimate, by_code, line.code, line.section, line.estimate_position)
+            if ref is None and seq_idx in act_matches:
+                # The act's own code links to nothing, and a person confirmed the position a model
+                # proposed. Money is checked against it as against any other position.
+                line_no_expected, match_key = act_matches[seq_idx]
+                if line_no_expected != line.line_no or match_key not in estimate:
+                    raise ValueError("The model matches file does not fit this act and estimate")
+                ref = estimate[match_key]
+                model_matches.append(
+                    {
+                        "act_id": act_id,
+                        "line_no": line.line_no,
+                        "code": line.code,
+                        "estimate_key": ref.key,
+                        "estimate_name": ref.name,
+                    }
+                )
             if ref is None:
                 if len(by_code.get(code_key(line.code), [])) > 1 and not line.section:
                     detail = (
@@ -1399,6 +1447,7 @@ def audit_construction_package(
         total_claimed_gross_rub=gross_rub,
         storno_adjustments_applied=storno_count,
         prior_volumes_known=prior_ks6a_cumulative is not None,
+        model_matches=model_matches,
         llm_calls=0,
         elapsed_ms=elapsed,
     )

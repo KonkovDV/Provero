@@ -77,6 +77,55 @@ ADVICE_NOTE = (
 )
 
 
+def _model_matches_rows(kernel_report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Lines checked by a position a person confirmed, and proposals still waiting for a person."""
+    applied = list(kernel_report["audit"].get("model_matches") or [])
+    pending = list((kernel_report.get("model_matches") or {}).get("pending") or [])
+    return applied, pending
+
+
+def _top_ru(top: list[dict[str, Any]]) -> str:
+    return "; ".join(f"{t.get('name', '')} ({str(t.get('score', '')).replace('.', ',')})" for t in top[:3])
+
+
+MODEL_NOTE = (
+    "Позицию для строки без шифра в смете предложила модель (модуль provero_ai, версия 0.2). "
+    "Деньги по ней считают правила. Пока человек не подтвердил позицию, она не меняет ни вердикт, ни суммы."
+)
+
+
+def _model_matches_html(kernel_report: dict[str, Any], esc: Any) -> str:
+    """The model's part of the report: what a person confirmed and what still waits for one."""
+    applied, pending = _model_matches_rows(kernel_report)
+    if not applied and not pending:
+        return ""
+    out = [f"<h2>Позиции, которые предложила модель</h2><p>{esc(MODEL_NOTE)}</p>"]
+    if applied:
+        rows = "".join(
+            f"<tr><td class='mono'>{esc(m['act_id'])}</td><td>{esc(m['line_no'])}</td>"
+            f"<td class='mono'>{esc(m['code'] or '—')}</td><td>{esc(m['estimate_name'])}</td></tr>"
+            for m in applied
+        )
+        out.append(
+            "<p>Проверено по позиции, которую подтвердил человек:</p><div class='table-wrap'><table><thead><tr>"
+            "<th>Акт</th><th>Строка</th><th>Шифр в акте</th><th>Подтверждённая позиция сметы</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table></div>"
+        )
+    if pending:
+        rows = "".join(
+            f"<tr><td class='mono'>{esc(m['act_id'])}</td><td>{esc(m['line_no'])}</td><td>{esc(m['name'])}</td>"
+            f"<td>{esc(_top_ru(m.get('top') or []))}</td></tr>"
+            for m in pending
+        )
+        out.append(
+            "<p>Ждут подтверждения. Пока их проверяют как строки, чей шифр не найден в смете:</p>"
+            "<div class='table-wrap'><table><thead><tr><th>Акт</th><th>Строка</th><th>Наименование в акте</th>"
+            f"<th>Три позиции сметы, которые предлагает модель (сходство)</th></tr></thead><tbody>{rows}</tbody>"
+            "</table></div>"
+        )
+    return "".join(out)
+
+
 def _finding_label_ru(ftype: str) -> str:
     labels = {
         "DOUBLE_BILLING": "Объём сверх сметы с учётом прошлых актов",
@@ -163,6 +212,40 @@ def render_shadow_audit_markdown(
             )
 
     next_sec = 3
+    applied, pending = _model_matches_rows(kernel_report)
+    if applied or pending:
+        lines.extend(["", f"## {next_sec}. Позиции, которые предложила модель", "", MODEL_NOTE])
+        if applied:
+            lines.extend(
+                [
+                    "",
+                    "Проверено по позиции, которую подтвердил человек:",
+                    "",
+                    "| Акт | Строка | Шифр в акте | Подтверждённая позиция сметы |",
+                    "| :--- | ---: | :--- | :--- |",
+                ]
+            )
+            for m in applied:
+                lines.append(
+                    f"| `{m['act_id']}` | {m['line_no']} | `{m['code'] or '—'}` | {m['estimate_name']} (`{m['estimate_key']}`) |"
+                )
+        if pending:
+            lines.extend(
+                [
+                    "",
+                    "Ждут подтверждения. Пока их проверяют как строки, чей шифр не найден в смете:",
+                    "",
+                    "| Акт | Строка | Наименование в акте | Три позиции сметы, которые предлагает модель (сходство) |",
+                    "| :--- | ---: | :--- | :--- |",
+                ]
+            )
+            for m in pending:
+                name = str(m["name"]).replace("|", "/")
+                lines.append(
+                    f"| `{m['act_id']}` | {m['line_no']} | {name} | {_top_ru(m.get('top') or []).replace('|', '/')} |"
+                )
+        next_sec += 1
+
     policy = kernel_report.get("policy")
     if policy is not None:
         lines.extend(
@@ -328,6 +411,7 @@ def render_shadow_audit_html(
 
     <h2>Расхождения</h2>
     {findings_html}
+    {_model_matches_html(kernel_report, esc)}
 
     <h2>Как проверить, что отчёт не меняли</h2>
     <div class="proof">

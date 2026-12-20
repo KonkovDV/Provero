@@ -13,6 +13,7 @@
     "kernel.py",
     "mandat_engine.py",
     "messages_ru.py",
+    "model_matches.py",
     "notary.py",
     "onec_bridge.py",
     "report_generator.py",
@@ -21,7 +22,7 @@
     "unit_normalizer.py",
     "wdl.py"
   ],
-  "package_module_count": 16,
+  "package_module_count": 17,
   "pytest_tests": 233,
   "reliability_lab": {
     "seed": 20261218,

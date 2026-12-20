@@ -37,7 +37,14 @@ from pathlib import Path
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
-from provero.gge_parser import ConstructionAuditResult, audit_construction_package, grade_key
+from provero.gge_parser import (
+    ConstructionAuditResult,
+    audit_construction_package,
+    grade_key,
+    parse_estimate_full,
+    parse_ks2_act_full,
+    text_sha256,
+)
 from provero.mandat_engine import AuthorityPackage, evaluate_mandat
 from provero.tabular_io import tabular_ks2_to_xml
 
@@ -173,6 +180,65 @@ def contract_violations(
     second.pop("elapsed_ms")
     if first != second:
         found.append("a second run gave a different answer")
+    return found
+
+
+def model_match_violations(
+    gge: str,
+    acts: list[str],
+    res: ConstructionAuditResult,
+    prior_ks6a: dict[str, Decimal] | None,
+    known_prior_acts: set[str] | None,
+) -> list[str]:
+    """What the core promises about positions a model proposed (provero_ai, version 0.2).
+
+    1. No confirmed position, no change: an empty confirmation gives exactly the answer without one.
+    2. A confirmed position is used only for a line the act's own code could not place. To try it,
+       every line of every act gets a confirmed match to one estimate position.
+    3. The amounts still add up when confirmed positions are used.
+    """
+    found: list[str] = []
+    empty = audit_construction_package(
+        gge,
+        acts,
+        prior_ks6a_cumulative=prior_ks6a,
+        known_prior_act_ids=known_prior_acts,
+        confirmed_matches={},
+    )
+    first, second = res.to_dict(), empty.to_dict()
+    first.pop("elapsed_ms")
+    second.pop("elapsed_ms")
+    if first != second:
+        found.append("an empty confirmation changed the answer")
+    try:
+        items = parse_estimate_full(gge).items
+    except ValueError:
+        return found
+    if not items:
+        return found
+    target = sorted(items)[0]
+    mapping: dict[str, dict[int, tuple[int, str]]] = {}
+    for text in acts:
+        try:
+            act = parse_ks2_act_full(text)
+        except ValueError:
+            continue
+        mapping[text_sha256(text)] = {i: (line.line_no, target) for i, line in enumerate(act.lines, start=1)}
+    matched = audit_construction_package(
+        gge,
+        acts,
+        prior_ks6a_cumulative=prior_ks6a,
+        known_prior_act_ids=known_prior_acts,
+        confirmed_matches=mapping,
+    )
+    unplaced = {
+        (f.act_id, f.line_no)
+        for f in res.findings
+        if f.finding_type in {"UNKNOWN_CODE", "AMBIGUOUS_SECTION_CODE"}
+    }
+    if any((m["act_id"], m["line_no"]) not in unplaced for m in matched.model_matches):
+        found.append("a model match replaced a position the act's own code found")
+    found.extend(f"with confirmed matches: {p}" for p in contract_violations(matched, matched, len(acts)))
     return found
 
 
@@ -385,7 +451,10 @@ def run_construction_suite(rng: random.Random) -> dict:
             prior_ks6a_cumulative=prior_ks6a,
             known_prior_act_ids=known_prior_acts,
         )
-        for problem in contract_violations(res, rerun, len(acts)):
+        problems = contract_violations(res, rerun, len(acts)) + model_match_violations(
+            gge, acts, res, prior_ks6a, known_prior_acts
+        )
+        for problem in problems:
             contract_breaks += 1
             if len(contract_examples) < 5:
                 contract_examples.append(f"{kind} #{idx}: {problem}")

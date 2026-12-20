@@ -29,7 +29,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from provero.gge_parser import MAX_FIGURE
+from provero.gge_parser import MAX_FIGURE, decode_xml_bytes
 
 MAX_TABULAR_BYTES = 15 * 1024 * 1024  # 15 MiB compressed file size cap
 MAX_XLSX_UNCOMPRESSED_BYTES = 25 * 1024 * 1024  # 25 MiB actual streamed byte cap
@@ -556,6 +556,17 @@ def _match_ks2_header(row: list[str]) -> dict[str, int | None] | None:
         }
         return col_map
     return None
+
+
+def read_ks2_text(path: Path) -> str:
+    """An act as the core checks it: an XML file as it is, a CSV/TSV/XLSX table as canonical act XML.
+
+    The core and the optional module provero_ai both read acts through here, so the SHA-256 that binds
+    a model matches file to its act is taken over the same text.
+    """
+    if path.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
+        return tabular_ks2_to_xml(path)
+    return decode_xml_bytes(path.read_bytes(), path.name)
 
 
 def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:

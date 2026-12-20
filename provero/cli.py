@@ -29,11 +29,12 @@ from provero.gge_parser import decode_xml_bytes
 from provero.kernel import ProveroKernel
 from provero.mandat_engine import AuthorityPackage
 from provero.messages_ru import detail_ru
+from provero.model_matches import load_model_matches
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
 from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 from provero.strict_json import loads_strict
-from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
+from provero.tabular_io import load_tabular_ks6a, read_ks2_text
 from provero.wdl import VerificationLevel, WDLContract
 
 
@@ -139,6 +140,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Прошлых актов по объекту нет, журнал КС-6а не нужен. Без журнала и без этого ключа "
         "программа не скажет «можно платить»: повторное предъявление оплаченных работ не проверить",
+    )
+    p_audit.add_argument(
+        "--model-matches",
+        type=Path,
+        default=None,
+        help="Файл сопоставлений модуля provero_ai (версия 0.2): позиции сметы для строк, чей шифр не "
+        "нашёлся в смете. Программа берёт только позиции, которые подтвердил человек; "
+        "неподтверждённое предложение не меняет ни вердикт, ни суммы",
     )
     p_audit.add_argument(
         "--approval-limit",
@@ -330,12 +339,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "audit":
             gge_xml = decode_xml_bytes(args.gge.read_bytes(), args.gge.name)
-            ks2_list: list[str] = []
-            for p in args.ks2:
-                if p.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
-                    ks2_list.append(tabular_ks2_to_xml(p))
-                else:
-                    ks2_list.append(decode_xml_bytes(p.read_bytes(), p.name))
+            ks2_list = [read_ks2_text(p) for p in args.ks2]
 
             prior_ks6a: dict[str, Decimal] | None = None
             if args.no_prior_acts and args.ks6a:
@@ -395,6 +399,11 @@ def main(argv: list[str] | None = None) -> int:
                 payment_amount_rub=None,
                 known_prior_act_ids=set(args.known_acts) if args.known_acts else None,
                 vat_rate_pct=_parse_optional_decimal(args.vat_rate, "--vat-rate"),
+                model_matches=load_model_matches(
+                    args.model_matches.read_text(encoding="utf-8"), gge_xml, ks2_list, signing_key=sign_key
+                )
+                if args.model_matches
+                else None,
             )
 
             proto_1c = to_1c_protocol(report, signing_key=sign_key)
