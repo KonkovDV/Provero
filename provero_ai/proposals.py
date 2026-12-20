@@ -33,7 +33,11 @@ def _num(value: float) -> str:
 
 
 def build(
-    estimate_xml: str, acts_xml: Sequence[str], scorer: Scorer, policy: Policy, model_info: dict[str, Any]
+    estimate_xml: str,
+    acts_xml: Sequence[str],
+    scorer: Scorer,
+    policy: Policy | None,
+    model_info: dict[str, Any],
 ) -> dict[str, Any]:
     """Proposals for every act line the estimate cannot place by the line's own code."""
     estimate = parse_estimate_full(estimate_xml)

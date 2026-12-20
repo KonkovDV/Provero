@@ -371,6 +371,48 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"^Evidence ledger is append-only; deletion is forbidden\.$",
             "Журнал доказательств только дополняется: удаление записей запрещено",
         ),
+        # Positions a model proposed (provero/model_matches.py)
+        (
+            r"^Model matches file was made for another estimate$",
+            "Файл сопоставлений модели составлен для другой сметы",
+        ),
+        (
+            r"^Model matches file was made for another set of acts$",
+            "Файл сопоставлений модели составлен для другого набора актов",
+        ),
+        (
+            r"^Model matches file is not signed with the customer's key$",
+            "Файл сопоставлений модели не подписан ключом заказчика или изменён после подписи",
+        ),
+        (
+            r"^Model matches file: format must be (?P<format>.+)$",
+            "Файл сопоставлений модели: формат должен быть {format}",
+        ),
+        (
+            rf"^Model matches file: confirmed position (?P<key>{_Q}|None) is not in the estimate$",
+            "Файл сопоставлений модели: подтверждённой позиции {key} нет в смете",
+        ),
+        (
+            r"^Model matches file: act (?P<act>.+?) has no line (?P<line>\d+) at place (?P<place>\d+)$",
+            "Файл сопоставлений модели: в акте {act} нет строки {line} на месте {place}",
+        ),
+        (
+            r"^Model matches file: line (?P<line>\d+) of act (?P<act>.+?) finds its position by its own code$",
+            "Файл сопоставлений модели: строка {line} акта {act} находит позицию сметы по своему шифру, "
+            "подтверждение для неё не нужно",
+        ),
+        (
+            r"^Model matches file: line (?P<line>\d+) of act (?P<act>.+?) appears twice$",
+            "Файл сопоставлений модели: строка {line} акта {act} указана дважды",
+        ),
+        (
+            r"^The model matches file does not fit this act and estimate$",
+            "Файл сопоставлений модели не подходит к этому акту и смете",
+        ),
+        (
+            r"^Model matches file: (?P<what>.+)$",
+            "Файл сопоставлений модели: {what}",
+        ),
     )
 )
 

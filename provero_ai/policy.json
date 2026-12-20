@@ -1,0 +1,13 @@
+{
+  "methods": {
+    "model": {
+      "min_margin": 7.8e-05,
+      "min_score": 0.979233
+    },
+    "trigram": {
+      "min_margin": 0.0,
+      "min_score": 0.765217
+    }
+  },
+  "source": "reliability_lab/reports/ai_matching.json"
+}

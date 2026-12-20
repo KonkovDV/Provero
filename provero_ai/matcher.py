@@ -10,6 +10,7 @@ baseline it is measured against, character trigrams.
 from __future__ import annotations
 
 import heapq
+import json
 import math
 import re
 from collections import Counter
@@ -17,6 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import lru_cache
+from importlib import resources
 
 from provero.gge_parser import EstimateItem
 from provero.unit_normalizer import conversion_factor, parse_unit
@@ -78,12 +80,16 @@ REASONS = {
     "близкий второй": "две позиции похожи почти одинаково",
     "числа не совпадают": "у похожих позиций другие числа: диаметр, толщина, группа",
     "нет совместимой единицы": "ни у одной позиции нет единицы, в которую переводится единица строки",
+    "предложение выключено": "замер не подтвердил правило: модуль показывает три позиции, выбирает человек",
 }
 
 
-# Set from reliability_lab/reports/ai_matching.json; tests/test_ai_matcher.py keeps them in step.
-MODEL_POLICY = Policy(min_score=0.85, min_margin=0.02)
-TRIGRAM_POLICY = Policy(min_score=0.30, min_margin=0.05)
+def load_policy(method: str) -> Policy | None:
+    """The proposal rule the measurement chose for a method (provero_ai/policy.json, written by
+    `python -m provero_ai evaluate`), or None: the module then only shows the three best positions."""
+    data = json.loads(resources.files("provero_ai").joinpath("policy.json").read_text("utf-8"))
+    rule = data.get("methods", {}).get(method)
+    return Policy(**rule) if rule else None
 
 
 def candidates_from(items: dict[str, EstimateItem]) -> list[Candidate]:
@@ -255,10 +261,14 @@ def rank(
     return tuple(sorted(flagged, key=lambda t: (not t[2], -t[1], t[0].key))[:depth])
 
 
-def choose(ranked: Sequence[tuple[Candidate, float, bool]], policy: Policy) -> tuple[Candidate | None, str]:
+def choose(
+    ranked: Sequence[tuple[Candidate, float, bool]], policy: Policy | None
+) -> tuple[Candidate | None, str]:
     """The position to propose and why, or none and why not."""
     if not ranked:
         return None, "нет совместимой единицы"
+    if policy is None:
+        return None, "предложение выключено"
     best, best_score, agrees = ranked[0]
     if not agrees:
         return None, "числа не совпадают"
@@ -269,7 +279,7 @@ def choose(ranked: Sequence[tuple[Candidate, float, bool]], policy: Policy) -> t
     return best, "предложена"
 
 
-def decide(query: LineQuery, scored: Sequence[tuple[Candidate, float]], policy: Policy) -> Proposal:
+def decide(query: LineQuery, scored: Sequence[tuple[Candidate, float]], policy: Policy | None) -> Proposal:
     """Propose the best position, or hand the line to a person with the three best guesses."""
     ranked = rank(query, scored)
     chosen, reason = choose(ranked, policy)
@@ -279,7 +289,7 @@ def decide(query: LineQuery, scored: Sequence[tuple[Candidate, float]], policy: 
 
 
 def propose(
-    queries: Sequence[LineQuery], candidates: Sequence[Candidate], scorer: Scorer, policy: Policy
+    queries: Sequence[LineQuery], candidates: Sequence[Candidate], scorer: Scorer, policy: Policy | None
 ) -> list[Proposal]:
     if not queries or not candidates:
         return [Proposal(q, (), None, "нет совместимой единицы") for q in queries]

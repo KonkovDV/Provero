@@ -559,26 +559,42 @@ def breakdown(lines: Sequence[Line], guesses: dict[str, list[Guess]]) -> dict[st
     }
 
 
-def paired(lines: Sequence[Line], a: dict[str, list[Guess]], b: dict[str, list[Guess]]) -> dict[str, Any]:
+def paired(
+    lines: Sequence[Line],
+    a: dict[str, list[Guess]],
+    rule_a: Policy | None,
+    b: dict[str, list[Guess]],
+    rule_b: Policy | None,
+) -> dict[str, Any]:
+    """The model against another method on the same lines: who places the first position right, and
+    who proposes the right position under its own rule. Exact McNemar test, bootstrap by table."""
     present = [x for x in lines if x.gold is not None]
 
-    def right(g: dict[str, list[Guess]], x: Line) -> bool:
+    def first(g: dict[str, list[Guess]], x: Line, rule: Policy | None) -> bool:
         return [k for k, _, _ in ordered(g[x.line_id])][:1] == [x.gold]
 
-    only_a = sum(right(a, x) and not right(b, x) for x in present)
-    only_b = sum(right(b, x) and not right(a, x) for x in present)
+    def proposed(g: dict[str, list[Guess]], x: Line, rule: Policy | None) -> bool:
+        return proposal(g[x.line_id], rule)[0] == x.gold
 
-    def diff(sample: Sequence[Line]) -> float | None:
-        own = [x for x in sample if x.gold is not None]
-        return (sum(right(a, x) for x in own) - sum(right(b, x) for x in own)) / len(own) if own else None
+    out: dict[str, Any] = {}
+    for name, test in (("first_right", first), ("right_proposal", proposed)):
+        only_a = sum(test(a, x, rule_a) and not test(b, x, rule_b) for x in present)
+        only_b = sum(test(b, x, rule_b) and not test(a, x, rule_a) for x in present)
 
-    return {
-        "only_model_right": only_a,
-        "only_other_right": only_b,
-        "mcnemar_p": round(mcnemar(only_a, only_b), 6),
-        "first_right_difference": round(diff(present) or 0.0, 4),
-        "difference_by_table_95": bootstrap(lines, diff, SEED + 2),
-    }
+        def diff(sample: Sequence[Line], test: Any = test) -> float | None:
+            own = [x for x in sample if x.gold is not None]
+            if not own:
+                return None
+            return (sum(test(a, x, rule_a) for x in own) - sum(test(b, x, rule_b) for x in own)) / len(own)
+
+        out[name] = {
+            "only_model": only_a,
+            "only_other": only_b,
+            "mcnemar_p": round(mcnemar(only_a, only_b), 6),
+            "difference": round(diff(present) or 0.0, 4),
+            "difference_by_table_95": bootstrap(lines, diff, SEED + 2),
+        }
+    return out
 
 
 def curve(lines: Sequence[Line], guesses: dict[str, list[Guess]], floor: float) -> list[dict[str, Any]]:
@@ -619,6 +635,7 @@ def mistakes(
                     "wording": x.kind,
                     "score": shown[0][1],
                     "margin": round(margin_of(shown), 4),
+                    "same_table": made.rsplit("-", 1)[0] == x.table,
                 }
             )
     return out
@@ -672,10 +689,20 @@ def report_from(records: dict[str, Any]) -> dict[str, Any]:
         "methods": methods,
     }
     out["set"].pop("codes")
+    rules = {
+        name: Policy(**methods[name]["rule"]["policy"]) if methods[name]["rule"]["policy"] else None
+        for name in records["methods"]
+    }
     if "model" in guesses:
         out["paired"] = {
             kind: {
-                other: paired([x for x in test if x.kind == kind], guesses["model"], guesses[other])
+                other: paired(
+                    [x for x in test if x.kind == kind],
+                    guesses["model"],
+                    rules["model"],
+                    guesses[other],
+                    rules[other],
+                )
                 for other in records["methods"]
                 if other != "model"
             }
@@ -769,3 +796,377 @@ def speed(embedder: Any, rates: Sequence[Rate], count: int = 8) -> dict[str, Any
         "repeat_identical": repeat_same,
         "peak_memory_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
     }
+
+
+# --- the report --------------------------------------------------------------------------------------------
+
+
+def _pct(value: float | None) -> str:
+    return "—" if value is None else f"{value * 100:.1f}".replace(".", ",") + " %"
+
+
+def _plural(n: int, one: str, few: str, many: str) -> str:
+    """«1 расценка», «2 расценки», «5 расценок»."""
+    if n % 10 == 1 and n % 100 != 11:
+        return f"{n} {one}"
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return f"{n} {few}"
+    return f"{n} {many}"
+
+
+def _num(value: float, digits: int = 3) -> str:
+    return f"{value:.{digits}f}".replace(".", ",")
+
+
+def _share_ru(x: dict[str, Any]) -> str:
+    """«k из n», with the share and its 95 % interval when n is large enough to say it."""
+    if x["n"] == 0:
+        return "—"
+    if x["n"] < 30:
+        return f"{x['k']} из {x['n']}"
+    return f"{_pct(x['share'])} ({x['k']} из {x['n']}; {_pct(x['low_95'])}–{_pct(x['high_95'])})"
+
+
+WORDINGS = {"rules": "искажения генератора", "llm": "своими словами (языковые модели)"}
+PRESENT = "строки, у которых позиция в смете есть"
+ABSENT = "строки, у которых позиции в смете нет"
+
+
+def decisions(report: dict[str, Any]) -> dict[str, Any]:
+    """The two decisions fixed in docs/ai_evaluation_plan.md, taken on the test half."""
+    model = report["methods"]["model"]
+    present = sum(model["test"][k]["wrong_of_present"]["k"] for k in model["test"])
+    present_n = sum(model["test"][k]["wrong_of_present"]["n"] for k in model["test"])
+    absent = sum(model["test"][k]["absent_proposed"]["k"] for k in model["test"])
+    absent_n = sum(model["test"][k]["absent_proposed"]["n"] for k in model["test"])
+    proposal_on = (
+        bool(model["rule"]["chosen"])
+        and present <= ALPHA_PRESENT * present_n
+        and absent <= ALPHA_ABSENT * absent_n
+    )
+    own_words = report.get("paired", {}).get("llm", {}).get("trigram", {}).get("right_proposal", {})
+    beats_letters = bool(own_words) and own_words["difference"] > 0 and own_words["mcnemar_p"] < 0.05
+    return {
+        "proposal_on": proposal_on,
+        "wrong_of_present_test": share(present, present_n),
+        "absent_proposed_test": share(absent, absent_n),
+        "model_beats_trigram_on_own_words": beats_letters,
+    }
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    s, m, d = report["set"], report["methods"], report["decisions"]
+    run = report.get("runtime", {})
+    model = m["model"]
+    rule = model["rule"]["policy"]
+    lines_test = {key.split("_", 1)[1]: val for key, val in s["lines"].items() if key.startswith("test_")}
+    out = [
+        "# Замер модуля provero_ai: строка акта и позиция сметы",
+        "",
+        "Модуль версии 0.2, экспериментальный. Модель предлагает позицию сметы для строки акта, чей шифр "
+        "не нашёлся в смете. Деньги считают правила ядра. Позицию для проверки строки ядро берёт, только "
+        "когда её подтвердил человек.",
+        "",
+        "План замера записан и закоммичен до прогона проверочной половины: "
+        "[docs/ai_evaluation_plan.md](../../docs/ai_evaluation_plan.md). Отчёт собран командой "
+        "`python -m provero_ai evaluate`. Команда `python -m provero_ai evaluate --replay` пересчитывает "
+        f"его без модели из списков позиций в `{LINES_FILE}`. CI проверяет, что пересчёт совпадает с отчётом.",
+        "",
+        "## Решения по плану",
+        "",
+        "- Предложение позиции "
+        + (
+            "включено: на проверочной половине оба риска в пределах плана."
+            if d["proposal_on"]
+            else "выключено: на проверочной половине риск вышел за предел плана. Модуль показывает три "
+            "позиции, выбирает человек."
+        ),
+        f"- {PRESENT[0].upper() + PRESENT[1:]}, получившие неверное предложение: "
+        f"{_share_ru(d['wrong_of_present_test'])}. Предел {_pct(ALPHA_PRESENT)}.",
+        f"- {ABSENT[0].upper() + ABSENT[1:]}, получившие предложение: {_share_ru(d['absent_proposed_test'])}. "
+        f"Предел {_pct(ALPHA_ABSENT)}.",
+        "- На строках «своими словами» модель "
+        + (
+            "чаще сравнения по буквам (триграмм) предлагает верную позицию, и точный тест Макнемара это "
+            "подтверждает (p < 0,05)."
+            if d["model_beats_trigram_on_own_words"]
+            else "не показала надёжного преимущества перед сравнением по буквам: тест Макнемара его не подтвердил."
+        ),
+        "",
+        "## Набор",
+        "",
+        f"- {_plural(s['rates'], 'расценка', 'расценки', 'расценок')} ГЭСН-2020 из "
+        f"{_plural(s['tables'], 'таблицы', 'таблиц', 'таблиц')} и "
+        f"{_plural(s['collections'], 'сборника', 'сборников', 'сборников')}. Таблица целиком попадает в одну половину.",
+        f"- Половина для настройки: {_plural(s['rates_by_half'].get('tune', 0), 'расценка', 'расценки', 'расценок')}, "
+        f"{_plural(s['estimates'].get('tune', 0), 'смета', 'сметы', 'смет')}. Проверочная: "
+        f"{_plural(s['rates_by_half'].get('test', 0), 'расценка', 'расценки', 'расценок')}, "
+        f"{_plural(s['estimates'].get('test', 0), 'смета', 'сметы', 'смет')}. "
+        f"Медиана позиций в смете: {round(s['positions_per_estimate_median'])}.",
+    ]
+    for kind, counts in sorted(lines_test.items(), key=lambda kv: kv[0] != "rules"):
+        out.append(
+            f"- Проверочная половина, {WORDINGS[kind]}: {counts.get('with_answer', 0)} — {PRESENT}, "
+            f"{counts.get('without_answer', 0)} — {ABSENT}."
+        )
+    out += [
+        f"- Начальное число {s['seed']}, SHA-256 данных `{s['data_sha256'][:16]}…`.",
+        "",
+        "## Модель на проверочной половине",
+        "",
+        (
+            f"Правило модели выбрано на половине для настройки: сходство не ниже {_num(rule['min_score'])}, "
+            f"зазор не меньше {_num(rule['min_margin'], 4)}."
+            if rule
+            else "Правило модели на половине для настройки не выбрано: ни один порог не прошёл проверку."
+        ),
+        "",
+    ]
+    kinds = sorted(model["test"], key=lambda k: k != "rules")
+    out += ["| Показатель | " + " | ".join(WORDINGS[k] for k in kinds) + " |"]
+    out += ["| :--- | " + " | ".join("---:" for _ in kinds) + " |"]
+    rows = [
+        ("Первая показанная позиция верна", "first_right"),
+        ("Верная позиция среди трёх показанных", "in_three"),
+        ("Строки с предложением", "proposed"),
+        ("Верные среди предложенных", "proposed_right"),
+        ("Позиция в смете есть, предложение неверное", "wrong_of_present"),
+        ("Позиции в смете нет, но предложение есть", "absent_proposed"),
+        ("Промолчала, а верная позиция среди трёх", "held_answer_in_three"),
+    ]
+    for title, key in rows:
+        out.append(f"| {title} | " + " | ".join(_share_ru(model["test"][k][key]) for k in kinds) + " |")
+    out += [
+        "",
+        "В скобках: сколько из скольких и 95 %-й интервал Уилсона. Интервал бутстрепа по таблицам ГЭСН для "
+        "первой позиции: "
+        + "; ".join(
+            f"{WORDINGS[k]} {_pct(model['test'][k]['first_right_by_table_95'][0])}–"
+            f"{_pct(model['test'][k]['first_right_by_table_95'][1])}"
+            for k in kinds
+        )
+        + ".",
+        "",
+        "## Все методы",
+        "",
+        "Каждый метод со своим правилом, выбранным на половине для настройки.",
+        "",
+        "| Метод | Строки | Первая позиция верна | Строки с предложением | Неверное предложение | Позиции нет, предложение есть |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: |",
+    ]
+    for name, title in METHODS.items():
+        if name not in m:
+            continue
+        chosen = bool(m[name]["rule"]["policy"])
+        for k in kinds:
+            x = m[name]["test"][k]
+            proposed = _pct(x["proposed"]["share"]) if chosen else "правило не выбрано"
+            out.append(
+                f"| {title} | {WORDINGS[k]} | {_pct(x['first_right']['share'])} | {proposed} "
+                f"| {x['wrong_of_present']['k']} из {x['wrong_of_present']['n']} "
+                f"| {x['absent_proposed']['k']} из {x['absent_proposed']['n']} |"
+            )
+    out += [
+        "",
+        "## Модель против других методов на одних строках",
+        "",
+        "Точный тест Макнемара: сколько строк верно только у модели и сколько только у другого метода.",
+        "",
+        "| Строки | Сравнение | Что сравнивается | Только модель | Только другой | p |",
+        "| :--- | :--- | :--- | ---: | ---: | ---: |",
+    ]
+    for k in sorted(report.get("paired", {}), key=lambda k: k != "rules"):
+        for other in (name for name in METHODS if name in report["paired"][k]):
+            comparisons = report["paired"][k][other]
+            if not m[other]["rule"]["policy"]:
+                continue
+            for what, title in (
+                ("first_right", "первая позиция верна"),
+                ("right_proposal", "верное предложение"),
+            ):
+                c = comparisons[what]
+                out.append(
+                    f"| {WORDINGS[k]} | {METHODS[other]} | {title} | {c['only_model']} | {c['only_other']} "
+                    f"| {_num(c['mcnemar_p'], 4)} |"
+                )
+    br = model["test_breakdown"]
+    out += [
+        "",
+        "## Где модель ошибается",
+        "",
+        "Первая показанная позиция верна, строки генератора по видам искажения:",
+        "",
+        "| Искажение | Доля |",
+        "| :--- | ---: |",
+    ]
+    out += [
+        f"| {STEP_NAMES[step]} | {_share_ru(br['by_step'][step])} |"
+        for step in STEPS
+        if br["by_step"][step]["n"]
+    ]
+    worst = sorted(
+        ((c, x) for c, x in br["by_collection"].items() if x["n"] >= 5),
+        key=lambda cx: (cx[1]["share"], cx[0]),
+    )[:5]
+    out += ["", "Сборники, где первая позиция верна реже всего (от пяти строк):", ""]
+    out += [f"- {c}: {_share_ru(x)}" for c, x in worst]
+    reasons: Counter[str] = Counter()
+    for k in kinds:
+        reasons.update(model["test"][k]["reasons"])
+    silent = {r: n for r, n in reasons.items() if r != "предложена"}
+    out += ["", "Почему модель промолчала, все строки проверочной половины:", ""]
+    out += [f"- {reason}: {n}" for reason, n in sorted(silent.items(), key=lambda rn: (-rn[1], rn[0]))]
+    errors = model["test_mistakes"]
+    near = sum(e["same_table"] for e in errors)
+    out += [
+        "",
+        f"Неверных предложений модели на проверочной половине: {len(errors)}. Из них к соседней расценке той же "
+        f"таблицы ГЭСН: {near}. Соседи отличаются числом: группой грунта, мощностью, толщиной. Если строка "
+        "это число потеряла, отличить соседей нельзя.",
+        "",
+    ]
+    if errors:
+        out += [
+            "| Строка акта | Ед. | Предложено | Верно | Сходство | Зазор |",
+            "| :--- | :--- | :--- | :--- | ---: | ---: |",
+        ]
+        for e in errors:
+            right = e["right"] or "позиции в смете нет"
+            out.append(
+                f"| {e['text'].replace('|', '/')} | {e['unit']} | {e['proposed']} | {right} "
+                f"| {_num(e['score'])} | {_num(e['margin'], 4)} |"
+            )
+    out += [
+        "",
+        "## Охват и риски при разных зазорах",
+        "",
+        "При пороге сходства из правила модели, обе записи строк вместе.",
+        "",
+        "| Зазор не меньше | Строки с предложением | Неверное предложение | Позиции нет, предложение есть |",
+        "| ---: | ---: | ---: | ---: |",
+    ]
+    for point in model["test_curve"]:
+        out.append(
+            f"| {_num(point['min_margin'], 4)} | {_pct(point['proposed'])} | {_pct(point['wrong_of_present'])} "
+            f"| {_pct(point['absent_proposed'])} |"
+        )
+    if run:
+        sp = run.get("speed", {})
+        out += [
+            "",
+            "## Модель и скорость",
+            "",
+            f"- {run['model']['name']}, ревизия `{run['model']['revision'][:12]}`, лицензия {run['model']['licence']}. "
+            "Файлы проверены по SHA-256 из `provero_ai/model.json`.",
+            f"- onnxruntime {run['versions']['onnxruntime']}, numpy {run['versions']['numpy']}, один поток "
+            "процессора, без сети.",
+            f"- Акт из {round(sp.get('lines_per_act', 0))} строк против сметы из {round(sp.get('positions_per_estimate', 0))} "
+            f"позиций, векторы считаются заново: медиана {_num(sp.get('seconds_median', 0), 1)} с, наибольшее время "
+            f"{_num(sp.get('seconds_max', 0), 1)} с, {_plural(sp.get('acts_timed', 0), 'акт', 'акта', 'актов')}.",
+            f"- Повторный расчёт дал те же числа: {'да' if sp.get('repeat_identical') else 'нет'}.",
+            f"- Процессор: {run.get('cpu', 'не указан')}.",
+        ]
+    out += [
+        "",
+        "## Что пробовали и не взяли",
+        "",
+        "- Префикс «passage: » для позиций сметы: в таблице «Все методы». Основным остался «query: ».",
+        "- Слияние рангов модели и триграмм: на половине для настройки ни один порог не прошёл проверку.",
+        "- Правило «один метод уверен, второй согласен»: на половине для настройки оно предлагало позицию "
+        "чаще, но строки без позиции в смете получали предложение чаще предела. В замер не взято.",
+        "",
+        "## Чего этот замер не показывает",
+        "",
+        "- Строки синтетические: их написали генератор искажений и языковые модели, а не подрядчики.",
+        "- Сметы собраны из 371 расценки ГЭСН-2020. В настоящей смете бывают ФСНБ-2022, ТЕР и "
+        "индивидуальные расценки.",
+        "- Гарантия выбора правила считает строки независимыми. Здесь одна расценка записана двумя "
+        "способами, поэтому гарантия приблизительная.",
+        "- Одна модель на одном процессоре. На другом компьютере модуль сверяет контрольные векторы и "
+        "откажется работать, если они разойдутся.",
+        "- Как модуль работает на настоящих актах, покажет пилот.",
+        "",
+    ]
+    return "\n".join(out)
+
+
+def _cpu() -> str:
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    import platform
+
+    return platform.processor() or platform.machine()
+
+
+def run(out_dir: Path = REPORTS) -> dict[str, Any]:
+    """The live measurement: needs the model and its packages (pip install -e .[ai])."""
+    from provero_ai.matcher import bm25_scorer, fused_scorer, trigram_scorer, vector_scorer
+    from provero_ai.model import MANIFEST, OnnxEmbedder
+
+    rates = load_rates()
+    embedder = OnnxEmbedder()
+    passage = OnnxEmbedder(
+        check=False, prefixes={"query": MANIFEST["prefixes"]["query"], "passage": "passage: "}
+    )
+    model = vector_scorer(cached(embedder.embed))
+    scorers = {
+        "model": (model, True),
+        "hybrid": (fused_scorer(model, trigram_scorer), True),
+        "model_no_numbers": (model, False),
+        "model_passage": (vector_scorer(cached(passage.embed)), True),
+        "trigram": (trigram_scorer, True),
+        "bm25": (bm25_scorer, True),
+    }
+    records = collect(rates, load_llm_lines(), scorers, data_digest())
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_records(records, out_dir / LINES_FILE)
+    report = report_from(read_records(out_dir / LINES_FILE))
+    report["decisions"] = decisions(report)
+    report["runtime"] = {
+        "model": {k: MANIFEST[k] for k in ("name", "revision", "licence", "repository")},
+        "model_files": MANIFEST["files"],
+        "versions": embedder.runtime,
+        "cpu": _cpu(),
+        "speed": speed(embedder, rates),
+    }
+    save(report, out_dir)
+    return report
+
+
+def replay(out_dir: Path = REPORTS) -> dict[str, Any]:
+    """The report from the stored shortlists only, with the stored runtime block kept as it was."""
+    report = report_from(read_records(out_dir / LINES_FILE))
+    report["decisions"] = decisions(report)
+    stored = out_dir / "ai_matching.json"
+    if stored.exists():
+        runtime = json.loads(stored.read_text(encoding="utf-8")).get("runtime")
+        if runtime is not None:
+            report["runtime"] = runtime
+    return report
+
+
+def as_json(report: dict[str, Any]) -> str:
+    return json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+def policy_file(report: dict[str, Any]) -> str:
+    """provero_ai/policy.json: the rules the module uses, as the committed measurement chose them.
+    The model's rule is there only if the plan's decision left the proposal on."""
+    methods = {}
+    for name in ("model", "trigram"):
+        rule = report["methods"][name]["rule"]["policy"]
+        methods[name] = rule if rule and (name != "model" or report["decisions"]["proposal_on"]) else None
+    data = {"source": "reliability_lab/reports/ai_matching.json", "methods": methods}
+    return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+def save(report: dict[str, Any], out_dir: Path = REPORTS) -> None:
+    report = json.loads(as_json(report))  # the Markdown is drawn from exactly what is stored
+    (out_dir / "ai_matching.json").write_text(as_json(report), encoding="utf-8")
+    (out_dir / "AI_MATCHING_REPORT.md").write_text(render_markdown(report), encoding="utf-8")
+    if out_dir.resolve() == REPORTS.resolve():
+        (Path(__file__).parent / "policy.json").write_text(policy_file(report), encoding="utf-8")
