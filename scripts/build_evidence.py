@@ -102,7 +102,14 @@ def ai_matching_block() -> dict[str, Any]:
 
     def wording(kind: str) -> dict[str, Any]:
         t = model[kind]
-        keys = ("first_right", "in_three", "proposed", "proposed_right", "wrong_of_present", "absent_proposed")
+        keys = (
+            "first_right",
+            "in_three",
+            "proposed",
+            "proposed_right",
+            "wrong_of_present",
+            "absent_proposed",
+        )
         return {key: kn(t[key]) for key in keys}
 
     def versus(other: str) -> dict[str, Any]:
@@ -122,7 +129,10 @@ def ai_matching_block() -> dict[str, Any]:
         "proposal_on": ai["decisions"]["proposal_on"],
         "wrong_of_present": kn(ai["decisions"]["wrong_of_present_test"]),
         "absent_proposed": kn(ai["decisions"]["absent_proposed_test"]),
-        "limits": {"wrong_of_present": ai["set"]["alpha_present"], "absent_proposed": ai["set"]["alpha_absent"]},
+        "limits": {
+            "wrong_of_present": ai["set"]["alpha_present"],
+            "absent_proposed": ai["set"]["alpha_absent"],
+        },
         "own_words": wording("llm"),
         "distortions": wording("rules"),
         "own_words_right_proposals_vs_trigram": versus("trigram"),
