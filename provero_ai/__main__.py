@@ -46,7 +46,7 @@ def _model_info(scorer: str) -> dict[str, Any]:
     info: dict[str, Any] = {"module": f"provero_ai {__version__}", "scorer": scorer}
     if scorer == "model":
         info.update({k: MANIFEST[k] for k in ("name", "revision", "licence")})
-        info["files_sha256"] = {f["path"]: f["sha256"] for f in MANIFEST["files"]}
+        info["files"] = [{"path": f["path"], "sha256": f["sha256"]} for f in MANIFEST["files"]]
     return info
 
 
