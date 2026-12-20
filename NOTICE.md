@@ -19,6 +19,8 @@
 ## Сторонний код
 
 - В работе программы сторонних библиотек нет: `dependencies = []` в [pyproject.toml](pyproject.toml), только стандартная библиотека Python 3.11+. Состав поставки — в [sbom.cdx.json](sbom.cdx.json).
+- Необязательный модуль `provero_ai` (версия 0.2) ставится отдельно: `pip install -e .[ai]`. Он использует onnxruntime (MIT), tokenizers (Apache-2.0) и numpy (BSD), версии закреплены с хешами в [requirements/ai.lock](requirements/ai.lock). Модель multilingual-e5-small распространяется по лицензии MIT; модуль скачивает её с Hugging Face по закреплённой ревизии и проверяет SHA-256 ([provero_ai/model.json](provero_ai/model.json)). В репозитории файлов модели нет.
+- Набор для замера модуля — наименования ГЭСН-2020 из приказа Минстроя России № 871/пр, официального документа ([data/ai/README.md](data/ai/README.md)).
 - Инструменты разработки — pytest, ruff, mypy, bandit (лицензии MIT и Apache-2.0) — нужны только для проверок и в поставку не входят.
 - Сайт не загружает чужих скриптов: HTML, CSS и JavaScript лежат в репозитории.
 - Кода под лицензиями GPL, AGPL и SSPL в проекте нет.

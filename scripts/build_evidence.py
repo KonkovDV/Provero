@@ -92,6 +92,52 @@ def collected_tests() -> int:
     return int(match.group(1))
 
 
+def ai_matching_block() -> dict[str, Any]:
+    """The numbers of the provero_ai measurement (version 0.2), taken from its committed report."""
+    ai = json.loads((ROOT / "reliability_lab" / "reports" / "ai_matching.json").read_text(encoding="utf-8"))
+    model = ai["methods"]["model"]["test"]
+
+    def kn(x: dict[str, Any]) -> dict[str, Any]:
+        return {"k": x["k"], "n": x["n"], "share": x["share"], "low_95": x["low_95"], "high_95": x["high_95"]}
+
+    def wording(kind: str) -> dict[str, Any]:
+        t = model[kind]
+        keys = ("first_right", "in_three", "proposed", "proposed_right", "wrong_of_present", "absent_proposed")
+        return {key: kn(t[key]) for key in keys}
+
+    def versus(other: str) -> dict[str, Any]:
+        c = ai["paired"]["llm"][other]["right_proposal"]
+        return {"only_model": c["only_model"], "only_other": c["only_other"], "mcnemar_p": c["mcnemar_p"]}
+
+    speed = ai.get("runtime", {}).get("speed", {})
+    module = re.search(
+        r'__version__ = "([^"]+)"', (ROOT / "provero_ai" / "__init__.py").read_text(encoding="utf-8")
+    )
+    return {
+        "module_version": module[1] if module else "",
+        "model": ai.get("runtime", {}).get("model", {}).get("name", ""),
+        "rates": ai["set"]["rates"],
+        "tables": ai["set"]["tables"],
+        "collections": ai["set"]["collections"],
+        "proposal_on": ai["decisions"]["proposal_on"],
+        "wrong_of_present": kn(ai["decisions"]["wrong_of_present_test"]),
+        "absent_proposed": kn(ai["decisions"]["absent_proposed_test"]),
+        "limits": {"wrong_of_present": ai["set"]["alpha_present"], "absent_proposed": ai["set"]["alpha_absent"]},
+        "own_words": wording("llm"),
+        "distortions": wording("rules"),
+        "own_words_right_proposals_vs_trigram": versus("trigram"),
+        "own_words_right_proposals_vs_bm25": versus("bm25"),
+        "seconds_per_act_median": speed.get("seconds_median"),
+        "lines_per_act": speed.get("lines_per_act"),
+        "positions_per_estimate": speed.get("positions_per_estimate"),
+        "scope": (
+            "Синтетический набор: 371 расценка ГЭСН-2020, строки генератора искажений и двух языковых моделей. "
+            "Настоящие акты заказчиков модуль ещё не видел; повторный прогон после исправлений по аудиту "
+            "не является независимой проверкой (docs/ai_evaluation_plan.md)."
+        ),
+    }
+
+
 def build_evidence_dict() -> dict[str, Any]:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     bench = json.loads(
@@ -138,6 +184,7 @@ def build_evidence_dict() -> dict[str, Any]:
             "merkle_tamper_detected": k["tamper_detected"],
             "merkle_tamper_trials": k["total_tamper_trials"],
         },
+        "ai_matching": ai_matching_block(),
         "example_fixtures_sha256": {rel: _sha256_file(ROOT / rel) for rel in FIXTURE_FILES},
         "scope_note": (
             "Все числа в этом файле получены версией 0.1 на автотестах и синтетическом тест-стенде "
