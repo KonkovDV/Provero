@@ -130,19 +130,19 @@ jsonld: yes
           <input id="in-budget" type="range" min="0.5" max="30" step="0.5" value="2">
         </div>
         <div class="slider-group">
-          <div class="slider-label"><label for="in-rate">Доля переплаты, которую найдёт проверка</label><output id="val-rate" for="in-rate">0,5&nbsp;%</output></div>
+          <div class="slider-label"><label for="in-rate">Доля оплат, которую заказчик удержит по находкам (допущение)</label><output id="val-rate" for="in-rate">0,5&nbsp;%</output></div>
           <input id="in-rate" type="range" min="0.1" max="3" step="0.1" value="0.5">
         </div>
       </div>
       <div class="calc-results">
-        <div class="calc-tile highlight"><div class="calc-tile-val" id="out-found">10,0&nbsp;млн&nbsp;₽</div><div class="calc-tile-lbl">Найдено переплат за год</div></div>
+        <div class="calc-tile highlight"><div class="calc-tile-val" id="out-found">10,0&nbsp;млн&nbsp;₽</div><div class="calc-tile-lbl">Удержано за год, по допущению</div></div>
         <div class="calc-tile"><div class="calc-tile-val" id="out-price">4,2&nbsp;млн&nbsp;₽</div><div class="calc-tile-lbl">Подписка за год</div></div>
         <div class="calc-tile highlight"><div class="calc-tile-val" id="out-payback">5,0&nbsp;мес.</div><div class="calc-tile-lbl">Срок окупаемости</div></div>
         <div class="calc-tile"><div class="calc-tile-val" id="out-threshold">0,21&nbsp;%</div><div class="calc-tile-lbl">Порог: доля оплат, при которой подписка окупается за год</div></div>
       </div>
     </div>
     <p class="roi-summary" id="roi-summary" aria-live="polite">Подписка окупается за 5,0 мес.; порог — 0,21 % оплат.</p>
-    <p class="calc-note">Формулы: найдено = оплаты × доля; срок = 12 × цена ÷ найдено; порог = цена ÷ оплаты. Экономию времени инженеров не учитываем — её мы тоже не измеряли.</p>
+    <p class="calc-note">Формулы: удержано = оплаты × доля; срок = 12 × цена ÷ удержано; порог = цена ÷ оплаты. Доля — допущение: найденное расхождение, подтверждённое нарушение и неуплаченные деньги — разные величины, и долю мы ещё не измеряли. Экономию времени инженеров не учитываем.</p>
   </div>
 </section>
 
@@ -199,7 +199,7 @@ jsonld: yes
     <div class="grid-2">
       <div class="card">
         <h3>Дмитрий Коньков</h3>
-        <p>Архитектура, ядро, тесты. До этого сделал AeroBIM — открытую проверку BIM-моделей. Команда пока из одного человека: ищем отраслевого эксперта и партнёра по продажам застройщикам.</p>
+        <p>Архитектура, ядро, тесты. До этого сделал AeroBIM — открытую проверку информационных моделей зданий. Команда пока из одного человека: ищем отраслевого эксперта и партнёра по продажам застройщикам.</p>
       </div>
       <div class="card">
         <h3>Исходный код</h3>

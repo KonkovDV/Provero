@@ -22,7 +22,7 @@
     "wdl.py"
   ],
   "package_module_count": 16,
-  "pytest_tests": 225,
+  "pytest_tests": 231,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,
@@ -53,5 +53,5 @@
     "examples/lsr_bim_1_09.gge": "5d5bf4901d3f43861d6dbe1ac53240153dff813ee3b8aaed50dfe179a982609c",
     "examples/ks6a_prior.json": "8de59d877f603de53c0c89573839f7996bb07226d6233dd21fb1d7b884ea7a4b"
   },
-  "scope_note": "All metrics in this file reflect deterministic verification on v0.1 internal unit tests and synthetic/adversarial test benches in CI; field OCR/LLM accuracy and customer retention are validated in H1 2027 Shadow Audit pilots."
+  "scope_note": "Все числа в этом файле получены версией 0.1 на автотестах и синтетическом тест-стенде в CI. Точность на реальных архивах заказчиков проверят аудиты архивов и пилоты в 2027 году."
 }

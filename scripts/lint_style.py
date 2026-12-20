@@ -106,6 +106,8 @@ JURY_FILES = {
     "SUPPORT.md",
     "integrations/1c/README.md",
     "reliability_lab/reports/BENCHMARK_REPORT.md",
+    "docs/pilot_legal.md",
+    "docs/RULES.md",
 }
 JURY = [
     (

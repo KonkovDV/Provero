@@ -138,9 +138,8 @@ def build_evidence_dict() -> dict[str, Any]:
         },
         "example_fixtures_sha256": {rel: _sha256_file(ROOT / rel) for rel in FIXTURE_FILES},
         "scope_note": (
-            "All metrics in this file reflect deterministic verification on v0.1 internal "
-            "unit tests and synthetic/adversarial test benches in CI; field OCR/LLM accuracy "
-            "and customer retention are validated in H1 2027 Shadow Audit pilots."
+            "Все числа в этом файле получены версией 0.1 на автотестах и синтетическом тест-стенде "
+            "в CI. Точность на реальных архивах заказчиков проверят аудиты архивов и пилоты в 2027 году."
         ),
     }
 
