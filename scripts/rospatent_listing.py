@@ -8,7 +8,7 @@ Writes to var/rospatent/ (git ignores var/):
   the volume of the program in kilobytes (п. 30);
 - provero-deposit.txt: the volume in bytes, the number of sheets, the commit and the SHA-256 of the files.
 
-    python scripts/rospatent_listing.py --author "Коньков Дмитрий Викторович"
+    python scripts/rospatent_listing.py
     python scripts/rospatent_listing.py --python-only            # without the module in the 1C language
     python scripts/rospatent_listing.py --first 30 --last 30     # fragments instead of the full text
 
@@ -162,7 +162,9 @@ def referat_html(text: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Deposit materials and abstract for Rospatent.")
-    parser.add_argument("--author", default="Коньков Дмитрий", help="full name, as in the passport")
+    parser.add_argument(
+        "--author", default="Коньков Дмитрий Викторович", help="full name, as in the passport"
+    )
     parser.add_argument("--python-only", action="store_true", help="leave out the module in the 1C language")
     parser.add_argument("--first", type=int, default=0, help="fragments: sheets from the beginning")
     parser.add_argument("--last", type=int, default=0, help="fragments: sheets from the end")
