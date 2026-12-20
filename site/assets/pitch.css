@@ -39,6 +39,7 @@
       --crimson: #dc2626;
       --crimson-soft: #fef2f2;
       --crimson-border: #fecaca;
+      --crimson-text: #b91c1c; /* red text on the soft red background: 5.9:1, WCAG AA */
       --amber: #d97706;
       --amber-soft: #fffbeb;
       --amber-border: #fde68a;
@@ -306,7 +307,7 @@
       color: var(--emerald-dark);
       border: 1px solid var(--emerald-border);
     }
-    .tag-red { background: var(--crimson-soft); color: var(--crimson); border-color: var(--crimson-border); }
+    .tag-red { background: var(--crimson-soft); color: var(--crimson-text); border-color: var(--crimson-border); }
     .tag-navy { background: var(--navy); color: #fff; border-color: var(--navy); }
 
     table.deck-table {
@@ -405,7 +406,7 @@
 .u-25b1438:not(#_):not(#_) { margin-top:10px; font-size:22px; }
 .u-2f112b8:not(#_):not(#_) { font-size:13px; color:var(--muted); }
 .u-379446d:not(#_):not(#_) { background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); border-radius:14px; padding:20px; }
-.u-3b747b7:not(#_):not(#_) { color:var(--crimson); font-size:18px; }
+.u-3b747b7:not(#_):not(#_) { color:var(--crimson-text); font-size:18px; }
 .u-3f4fa7f:not(#_):not(#_) { background:rgba(16,185,129,0.16); color:#34d399; border-color:rgba(52,211,153,0.4); }
 .u-441fbb2:not(#_):not(#_) { font-size:15px; font-weight:700; color:var(--navy); margin-top:6px; }
 .u-4b93c7d:not(#_):not(#_) { text-align:center; font-size:13.5px; color:#34d399; font-weight:700; margin-top:4px; }
