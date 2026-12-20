@@ -89,7 +89,6 @@ REQUIRED = [
     "examples/ks2_from_1c.xlsx",
     "tests/test_fuzz_parsers.py",
     "tests/test_anonymizer_invariance.py",
-    "AGENTS.md",
     "tests/test_output_schemas.py",
     "docs/pilot_security_brief.md",
     "docs/field_pilot_runbook.md",

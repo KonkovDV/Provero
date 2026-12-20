@@ -172,7 +172,7 @@ make check        # ruff, mypy, bandit, автотесты, тест-стенд,
 make site-check   # сборка сайта и проверка в браузере на 8 ширинах экрана, в двух темах, с axe
 ```
 
-Правила для тех, кто меняет код или тексты, — в [CONTRIBUTING.md](CONTRIBUTING.md) и [AGENTS.md](AGENTS.md).
+Правила для тех, кто меняет код или тексты, — в [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Лицензия и автор
 
