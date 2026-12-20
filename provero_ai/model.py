@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
-import shutil
 import tempfile
 import urllib.request
 from collections.abc import Sequence
@@ -63,7 +63,12 @@ def fetch(directory: Path) -> None:
         with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
             # A fixed https address from model.json; nothing from a file or a user is fetched.
             with urllib.request.urlopen(base + spec["path"], timeout=600) as response:  # nosec B310
-                shutil.copyfileobj(response, tmp)
+                received = 0
+                for block in iter(lambda: response.read(1 << 20), b""):
+                    received += len(block)
+                    if received > spec["size"]:  # a wrong or endless answer stops here
+                        break
+                    tmp.write(block)
         part = Path(tmp.name)
         if part.stat().st_size != spec["size"] or _sha256(part) != spec["sha256"]:
             part.unlink()
@@ -138,20 +143,24 @@ class OnnxEmbedder:
         return vectors
 
     def golden(self) -> list[list[float]]:
-        """The first 16 components of the fixed texts' vectors, as `golden.json` stores them."""
-        return [[round(x, 4) for x in v[:16]] for v in self.embed(list(GOLDEN_TEXTS), "query")]
+        """The fixed texts' full vectors, rounded to six places, as `golden.json` stores them."""
+        return [[round(x, 6) for x in v] for v in self.embed(list(GOLDEN_TEXTS), "query")]
 
-    def check_golden(self, tolerance: float = 2e-3) -> None:
+    def check_golden(self, min_cosine: float = 0.9999, tolerance: float = 2e-3) -> None:
+        """Refuse when this machine's vectors drift from those the measurement was made with: every
+        fixed text must point the same way (cosine) and no component may move more than `tolerance`."""
         stored = json.loads(resources.files("provero_ai").joinpath("golden.json").read_text("utf-8"))
         if stored["texts"] != list(GOLDEN_TEXTS) or stored["prefix"] != self.prefixes["query"]:
             raise ValueError("golden.json was made for other texts or another prefix")
-        drift = max(
-            abs(a - b)
-            for got, want in zip(self.golden(), stored["vectors"], strict=True)
-            for a, b in zip(got, want, strict=True)
-        )
-        if drift > tolerance:
-            raise ValueError(
-                f"The model gives other vectors on this machine (difference {drift:.4f}); "
-                "its proposals were not measured here"
+        for got, want in zip(self.golden(), stored["vectors"], strict=True):
+            if len(got) != len(want):
+                raise ValueError("golden.json holds vectors of another size")
+            cosine = sum(a * b for a, b in zip(got, want, strict=True)) / (
+                math.sqrt(sum(a * a for a in got)) * math.sqrt(sum(b * b for b in want))
             )
+            drift = max(abs(a - b) for a, b in zip(got, want, strict=True))
+            if cosine < min_cosine or drift > tolerance:
+                raise ValueError(
+                    f"The model gives other vectors on this machine (cosine {cosine:.6f}, largest change "
+                    f"{drift:.4f}); its proposals were not measured here"
+                )

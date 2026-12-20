@@ -77,10 +77,26 @@ def _cand(key: str, name: str, unit: str = "м3") -> Candidate:
         ("плитка 40х40 см", {"40"}),
         ("труба д. 100 мм в осях 1-5 на отм. +3,000 корпус 14 этаж 3", {"100"}),
         ("бетон М300 В25, 100 м3", {"100"}),
+        ("грунт гр.2", {"2"}),
+        ("труба ф110 мм, толщ.5 мм", {"110", "5"}),
+        ("грунт II группы", {"2"}),
+        ("группа грунтов III", {"3"}),
+        ("дата 12.03.2026", {"12.03"}),
     ],
 )
 def test_parameters_are_the_numbers_that_set_the_work(text: str, numbers: set[str]) -> None:
     assert parameters(text) == frozenset(numbers)
+
+
+def test_grades_conflict_only_when_both_sides_state_them() -> None:
+    from provero_ai.matcher import grades
+
+    assert grades("Бетон B25 W8 F200") == (("B", "25"), ("F", "200"), ("W", "8"))
+    assert grades("Арматура А500С") == (("A", "500"),)
+    assert numbers_agree("бетон В25", "Устройство фундаментов")
+    assert numbers_agree("бетон В25", "Бетон B25")
+    assert not numbers_agree("бетон B25", "Бетон B30")
+    assert not numbers_agree("грунт гр.2", "группа грунтов: 3")
 
 
 def test_numbers_agree_only_when_the_line_states_nothing_new() -> None:

@@ -78,6 +78,15 @@ METHODS = {
     "bm25": "BM25 по словам",
 }
 
+# The plan's log of deviations (docs/ai_evaluation_plan.md): the first run that followed the plan,
+# and what changed after it. The report states them, so a rerun is never taken for a fresh test.
+FIRST_RUN = "e4328b1"
+DEVIATIONS = (
+    "сверка чисел теряла «гр.2», «толщ.5», «ф110» и римские группы грунта; исправлено",
+    "марки («B25», «F200», «А500») сверяются отдельно: противоречие, только если марка есть с обеих сторон",
+    "контрольные векторы модели сверяются целиком, а не по первым 16 числам",
+)
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data" / "ai"
 REPORTS = ROOT / "reliability_lab" / "reports"
@@ -871,6 +880,14 @@ def render_markdown(report: dict[str, Any]) -> str:
         "[docs/ai_evaluation_plan.md](../../docs/ai_evaluation_plan.md). Отчёт собран командой "
         "`python -m provero_ai evaluate`. Команда `python -m provero_ai evaluate --replay` пересчитывает "
         f"его без модели из списков позиций в `{LINES_FILE}`. CI проверяет, что пересчёт совпадает с отчётом.",
+        "",
+        "## Отклонения от плана",
+        "",
+        f"Первый прогон проверочной половины сделан строго по плану, его отчёт — в коммите `{FIRST_RUN}`. "
+        "Этот отчёт сделан после исправлений из журнала отклонений плана. Проверочная половина к этому "
+        "моменту уже была видна, поэтому этот прогон — проверка исправлений, а не независимая проверка.",
+        "",
+        *[f"- {d[0].upper() + d[1:]}." for d in DEVIATIONS],
         "",
         "## Решения по плану",
         "",

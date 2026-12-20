@@ -157,19 +157,59 @@ def _digits(match: re.Match[str]) -> str:
     return next(d for pattern, d in _NUMBER_WORDS.items() if re.fullmatch(pattern, word))
 
 
+# A number glued to a short marker: «ф110», «Ø32», «д100», «dn100», «ду50».
+_GLUED = re.compile(r"(?<![а-яa-z])(?:ф|ø|dn|du|ду|d|д)(?=\d)")
+# Roman soil groups and categories: «II группы», «группа грунтов III», «кат. IV».
+_ROMAN = re.compile(r"\b(vi|iv|v|i{1,3})\b")
+_ROMAN_VALUE = {"i": "1", "ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6"}
+# A number not glued to a letter or a digit before it, and not the fraction of a decimal: the
+# «2» of «гр.2» and «толщ.5» counts, the «3» of «м3» and the «65» of «0,65» do not.
+_NUMBER = re.compile(r"(?<![а-яa-z\d])(?<!\d[.,])\d+(?:[.,]\d+)?")
+# Grades of concrete, mortar, frost and water resistance, rebar: «B25», «М300», «F200», «W8», «A500».
+_GRADE = re.compile(r"(?<![A-Za-zА-Яа-яЁё])([BВMМFWAА])(\d+(?:[.,]\d+)?)")
+_GRADE_LETTER = str.maketrans("ВМА", "BMA")
+
+
+def _roman(text: str) -> str:
+    def swap(match: re.Match[str]) -> str:
+        around = text[max(0, match.start() - 20) : match.end() + 20]
+        return _ROMAN_VALUE[match.group(1)] if ("групп" in around or "кат" in around) else match.group(0)
+
+    return _ROMAN.sub(swap, text)
+
+
 @lru_cache(maxsize=65536)
 def parameters(text: str) -> frozenset[str]:
-    """The numbers of a work name that set what the work is: diameter, thickness, group, size."""
+    """The numbers of a work name that set what the work is: diameter, thickness, group, size.
+
+    Grades («B25», «F200») are left to `grades`: a line may state one its position's name lacks.
+    """
+    text = _GRADE.sub(" ", text)
     text = _PLACE.sub(" ", text.lower().replace("ё", "е"))
     text = _NUMBER_WORD.sub(_digits, text)
+    text = _roman(text)
+    text = _GLUED.sub(" ", text)
     text = re.sub(r"(\d)\s*[xх×*]\s*(\d)", r"\1 \2", text)  # «40х40 см»
-    found = re.findall(r"(?<![а-яa-z\d.,])\d+(?:[.,]\d+)?", text)
-    return frozenset(format(Decimal(n.replace(",", ".")).normalize(), "f") for n in found)
+    return frozenset(format(Decimal(n.replace(",", ".")).normalize(), "f") for n in _NUMBER.findall(text))
+
+
+@lru_cache(maxsize=65536)
+def grades(text: str) -> tuple[tuple[str, str], ...]:
+    """Grades a work name states, by letter: (("B", "25"), ("F", "200"))."""
+    found = {
+        letter.translate(_GRADE_LETTER): format(Decimal(number.replace(",", ".")).normalize(), "f")
+        for letter, number in _GRADE.findall(text)
+    }
+    return tuple(sorted(found.items()))
 
 
 def numbers_agree(line_name: str, position_name: str) -> bool:
-    """Every number the line states is among the position's numbers (a line with none agrees)."""
-    return parameters(line_name) <= parameters(position_name)
+    """Every number the line states is among the position's numbers (a line with none agrees), and
+    no grade the line states differs from the same grade of the position."""
+    if not parameters(line_name) <= parameters(position_name):
+        return False
+    approved = dict(grades(position_name))
+    return all(approved.get(letter, value) == value for letter, value in grades(line_name))
 
 
 def margin_of(guesses: Sequence[tuple[str, float, bool]]) -> float:
