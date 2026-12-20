@@ -193,3 +193,65 @@ def test_cli_audit_takes_the_file(tmp_path: Path, capsys: pytest.CaptureFixture[
     bad = ["audit", "--gge", str(tmp_path / "e.xml"), "--ks2", str(other), "--no-prior-acts"]
     assert cli_main([*bad, "--model-matches", str(tmp_path / "m.json")]) == 1
     assert "составлен для другого набора актов" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_a_non_ascii_signature_is_a_refusal_not_a_crash() -> None:
+    act = _act()
+    matches = _matches(act, "ГЭСН 06-01-001-01")
+    matches["signature"] = "я" * 64
+    with pytest.raises(ValueError, match="not signed"):
+        load_model_matches(json.dumps(matches), ESTIMATE, [act], signing_key=b"k")
+
+
+def test_a_non_ascii_protocol_digest_is_a_refusal_not_a_crash() -> None:
+    from provero.onec_bridge import verify_1c_protocol
+
+    forged = {
+        "ИдентификаторПротокола": "x",
+        "ДатаФормированияUTC": "2026-12-20T00:00:00+00:00",
+        "КонтрольнаяСуммаПротоколаSHA256": "я" * 64,
+        "ПодписьHMACSHA256": "я" * 64,
+    }
+    assert verify_1c_protocol(forged, b"k")[0] is False
+
+
+def test_an_act_given_twice_must_be_named_twice() -> None:
+    act = _act()
+    matches = _matches(act, "ГЭСН 06-01-001-01")
+    with pytest.raises(ValueError, match="another set of acts"):
+        load_model_matches(json.dumps(matches), ESTIMATE, [act, act])
+
+
+def test_the_report_says_who_confirmed_and_whether_the_file_was_signed() -> None:
+    act = _act()
+    matches = _matches(act, "ГЭСН 06-01-001-01")
+    matches["acts"][0]["lines"][0].update(confirmed_by="Иванова", confirmed_at="2026-12-20T10:00:00+00:00")
+    report = _kernel_run(act, matches)
+    assert report["model_matches"]["confirmations"][0]["confirmed_by"] == "Иванова"
+    assert report["model_matches"]["signed"] is False
+    text = render_shadow_audit_markdown(report)
+    assert "Иванова, 2026-12-20T10:00:00+00:00" in text
+    assert "не подписан ключом заказчика" in text
+
+
+def test_pending_fields_are_cut_to_what_a_report_shows() -> None:
+    act = _act()
+    matches = _matches(act, None)
+    matches["acts"][0]["lines"][0]["top"] = [{"estimate_key": "k" * 999, "name": 5, "score": "0.9"}] * 7
+    loaded = load_model_matches(json.dumps(matches), ESTIMATE, [act])
+    top = loaded.pending[0]["top"]
+    assert len(top) == 3 and len(top[0]["estimate_key"]) == 200 and top[0]["name"] is None
+
+
+def test_cli_refuses_an_oversized_file_before_reading_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "e.xml").write_text(ESTIMATE, encoding="utf-8")
+    (tmp_path / "a.xml").write_text(_act(), encoding="utf-8")
+    big = tmp_path / "m.json"
+    with big.open("wb") as handle:
+        handle.truncate(9 * 1024 * 1024)
+    args = ["audit", "--gge", str(tmp_path / "e.xml"), "--ks2", str(tmp_path / "a.xml"), "--no-prior-acts"]
+    capsys.readouterr()
+    assert cli_main([*args, "--model-matches", str(big)]) == 1
+    assert "8 MiB" in json.loads(capsys.readouterr().out)["error_en"]

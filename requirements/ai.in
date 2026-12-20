@@ -1,0 +1,4 @@
+# The optional AI module provero_ai (version 0.2): pip install -e .[ai], pinned with hashes in ai.lock.
+onnxruntime>=1.20
+tokenizers>=0.20,<1
+numpy>=1.26

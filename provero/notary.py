@@ -6,7 +6,7 @@ This module INTENTIONALLY DOES NOT import `provero.gge_parser`, `provero.kernel`
 Its isolation is enforced by an AST import-boundary test in `tests/test_provero_mvk.py`.
 
 A 1C integrator, CFO, or external auditor can run this independent checker on any
-`Provero.1C.ПротоколВерификацииКС2.v1` JSON payload to verify:
+`Provero.1C.ПротоколВерификацииКС2.v2` JSON payload to verify:
 1. Strict I-JSON integrity (RFC 7493: zero duplicate keys, zero NaN/Inf, zero lone surrogates).
 2. SHA-256 payload seal and optional/required HMAC-SHA256 signature + UTC freshness window.
 3. Exact kopeck Decimal arithmetic invariants across all reported findings and summary totals.
@@ -29,7 +29,7 @@ from typing import Any
 from provero.strict_json import StrictJsonError, canonical_jcs_bytes, loads_strict
 
 _KOPECK = Decimal("0.01")
-_EXPECTED_FORMAT = "Provero.1C.ПротоколВерификацииКС2.v1"
+_EXPECTED_FORMAT = "Provero.1C.ПротоколВерификацииКС2.v2"
 _ALLOWED_STATUSES = {
     "ПровереноБезРасхождений",
     "БлокировкаОплатыРасхождения",
@@ -251,6 +251,17 @@ def verify_1c_protocol_independently(
             )
         else:
             checks_passed += 1
+
+    # 5. Binding to the documents (v2): a protocol that allows payment names the acts it allows.
+    acts = doc.get("ПроверенныеАкты")
+    if not isinstance(acts, list) or not _is_hex64(doc.get("КонтрольнаяСуммаСметыSHA256")):
+        violations.append("ПроверенныеАкты must be a list and КонтрольнаяСуммаСметыSHA256 a SHA-256")
+    elif doc.get("ЗапретОплаты") is False and not acts:
+        violations.append("A protocol that allows payment names no checked act")
+    elif not all(isinstance(a, dict) and _is_hex64(a.get("КонтрольнаяСуммаАктаSHA256")) for a in acts):
+        violations.append("Every checked act needs its КонтрольнаяСуммаАктаSHA256")
+    else:
+        checks_passed += 1
 
     rows = doc.get("СтрокиРасхождений")
     if not isinstance(rows, list):

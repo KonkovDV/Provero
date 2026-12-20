@@ -92,6 +92,24 @@ MODEL_NOTE = (
     "Позицию для строки без шифра в смете предложила модель (модуль provero_ai, версия 0.2). "
     "Деньги по ней считают правила. Пока человек не подтвердил позицию, она не меняет ни вердикт, ни суммы."
 )
+UNSIGNED_NOTE = (
+    "Файл подтверждений не подписан ключом заказчика: программа не может проверить, кто его составил. "
+    "Задайте ключ (PROVERO_SIGNING_KEY), и программа примет только подписанный файл."
+)
+
+
+def _model_note(kernel_report: dict[str, Any]) -> str:
+    matches = kernel_report.get("model_matches") or {}
+    applied = kernel_report["audit"].get("model_matches") or []
+    return MODEL_NOTE + (" " + UNSIGNED_NOTE if applied and not matches.get("signed") else "")
+
+
+def _confirmed_by(kernel_report: dict[str, Any], act_id: Any, line_no: Any) -> str:
+    for c in (kernel_report.get("model_matches") or {}).get("confirmations") or []:
+        if c.get("act_id") == act_id and c.get("line_no") == line_no:
+            who, when = c.get("confirmed_by") or "не указано", c.get("confirmed_at") or "не указано"
+            return f"{who}, {when}"
+    return "не указано"
 
 
 def _model_matches_html(kernel_report: dict[str, Any], esc: Any) -> str:
@@ -99,17 +117,18 @@ def _model_matches_html(kernel_report: dict[str, Any], esc: Any) -> str:
     applied, pending = _model_matches_rows(kernel_report)
     if not applied and not pending:
         return ""
-    out = [f"<h2>Позиции, которые предложила модель</h2><p>{esc(MODEL_NOTE)}</p>"]
+    out = [f"<h2>Позиции, которые предложила модель</h2><p>{esc(_model_note(kernel_report))}</p>"]
     if applied:
         rows = "".join(
             f"<tr><td class='mono'>{esc(m['act_id'])}</td><td>{esc(m['line_no'])}</td>"
-            f"<td class='mono'>{esc(m['code'] or '—')}</td><td>{esc(m['estimate_name'])}</td></tr>"
+            f"<td class='mono'>{esc(m['code'] or '—')}</td><td>{esc(m['estimate_name'])}</td>"
+            f"<td>{esc(_confirmed_by(kernel_report, m['act_id'], m['line_no']))}</td></tr>"
             for m in applied
         )
         out.append(
             "<p>Проверено по позиции, которую подтвердил человек:</p><div class='table-wrap'><table><thead><tr>"
-            "<th>Акт</th><th>Строка</th><th>Шифр в акте</th><th>Подтверждённая позиция сметы</th></tr></thead>"
-            f"<tbody>{rows}</tbody></table></div>"
+            "<th>Акт</th><th>Строка</th><th>Шифр в акте</th><th>Подтверждённая позиция сметы</th>"
+            f"<th>Кто и когда подтвердил</th></tr></thead><tbody>{rows}</tbody></table></div>"
         )
     if pending:
         rows = "".join(
@@ -214,20 +233,24 @@ def render_shadow_audit_markdown(
     next_sec = 3
     applied, pending = _model_matches_rows(kernel_report)
     if applied or pending:
-        lines.extend(["", f"## {next_sec}. Позиции, которые предложила модель", "", MODEL_NOTE])
+        lines.extend(
+            ["", f"## {next_sec}. Позиции, которые предложила модель", "", _model_note(kernel_report)]
+        )
         if applied:
             lines.extend(
                 [
                     "",
                     "Проверено по позиции, которую подтвердил человек:",
                     "",
-                    "| Акт | Строка | Шифр в акте | Подтверждённая позиция сметы |",
-                    "| :--- | ---: | :--- | :--- |",
+                    "| Акт | Строка | Шифр в акте | Подтверждённая позиция сметы | Кто и когда подтвердил |",
+                    "| :--- | ---: | :--- | :--- | :--- |",
                 ]
             )
             for m in applied:
+                who = _confirmed_by(kernel_report, m["act_id"], m["line_no"]).replace("|", "/")
                 lines.append(
-                    f"| `{m['act_id']}` | {m['line_no']} | `{m['code'] or '—'}` | {m['estimate_name']} (`{m['estimate_key']}`) |"
+                    f"| `{m['act_id']}` | {m['line_no']} | `{m['code'] or '—'}` | {m['estimate_name']} "
+                    f"(`{m['estimate_key']}`) | {who} |"
                 )
         if pending:
             lines.extend(

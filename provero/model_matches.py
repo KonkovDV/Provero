@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeGuard
 
 from provero.gge_parser import (
     estimate_code_index,
@@ -48,6 +48,10 @@ class ModelMatches:
     confirmed: dict[str, dict[int, tuple[int, str]]] = field(default_factory=dict)
     # Proposals nobody confirmed yet: shown in the report, never used for money.
     pending: list[dict[str, Any]] = field(default_factory=list)
+    # Who confirmed which line and when, as the file states it: goes to the evidence record.
+    confirmations: list[dict[str, Any]] = field(default_factory=list)
+    # True when the file's HMAC was checked with the customer's key; the report says when it was not.
+    signed: bool = False
 
 
 def signature(data: dict[str, Any], key: bytes) -> str:
@@ -61,6 +65,30 @@ def _str(row: dict[str, Any], name: str, where: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"Model matches file: {where}.{name} must be a string")
     return value
+
+
+def _hex64(value: Any) -> TypeGuard[str]:
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def _text(value: Any, limit: int) -> str | None:
+    """A short text field shown to people: a string, cut to `limit` characters, or None."""
+    return value[:limit] if isinstance(value, str) else None
+
+
+def _top(value: Any) -> list[dict[str, str | None]]:
+    """The three best guesses, each with only the fields a report shows."""
+    if not isinstance(value, list):
+        return []
+    return [
+        {
+            "estimate_key": _text(t.get("estimate_key"), 200),
+            "name": _text(t.get("name"), 500),
+            "score": _text(t.get("score"), 20),
+        }
+        for t in value[:3]
+        if isinstance(t, dict)
+    ]
 
 
 def _int(row: dict[str, Any], name: str, where: str) -> int:
@@ -79,7 +107,8 @@ def load_model_matches(
         raise ValueError(f"Model matches file: format must be {FORMAT!r}")
     if signing_key is not None:
         stated = data.get("signature")
-        if not isinstance(stated, str) or not hmac.compare_digest(stated, signature(data, signing_key)):
+        # compare_digest raises TypeError on non-ASCII text: check the form first.
+        if not _hex64(stated) or not hmac.compare_digest(stated, signature(data, signing_key)):
             raise ValueError("Model matches file is not signed with the customer's key")
     if _str(data, "estimate_sha256", "file") != text_sha256(gge_xml):
         raise ValueError("Model matches file was made for another estimate")
@@ -88,7 +117,8 @@ def load_model_matches(
         raise ValueError("Model matches file: acts must be a list")
     given = {text_sha256(text): text for text in ks2_acts_xml}
     named = [_str(a, "sha256", "acts[]") if isinstance(a, dict) else "" for a in acts]
-    if sorted(named) != sorted(given):
+    # Compared as multisets: an act given twice must be named twice.
+    if sorted(named) != sorted(text_sha256(text) for text in ks2_acts_xml):
         raise ValueError("Model matches file was made for another set of acts")
     model = data.get("model")
     if not isinstance(model, dict):
@@ -98,6 +128,7 @@ def load_model_matches(
     by_code = estimate_code_index(estimate)
     confirmed: dict[str, dict[int, tuple[int, str]]] = {}
     pending: list[dict[str, Any]] = []
+    confirmations: list[dict[str, Any]] = []
     rows_seen = 0
     for entry in acts:
         act_sha = entry["sha256"]
@@ -125,9 +156,9 @@ def load_model_matches(
                             "line_no": line_no,
                             "code": line.code,
                             "name": line.name,
-                            "proposal": row.get("proposal"),
-                            "reason": row.get("reason", ""),
-                            "top": row.get("top", []),
+                            "proposal": _text(row.get("proposal"), 200),
+                            "reason": _text(row.get("reason"), 100) or "",
+                            "top": _top(row.get("top")),
                         }
                     )
                 continue
@@ -141,4 +172,20 @@ def load_model_matches(
             if index in per_act:
                 raise ValueError(f"Model matches file: line {line_no} of act {act.act_id} appears twice")
             per_act[index] = (line_no, choice)
-    return ModelMatches(model=model, sha256=text_sha256(raw), confirmed=confirmed, pending=pending)
+            confirmations.append(
+                {
+                    "act_id": act.act_id,
+                    "line_no": line_no,
+                    "estimate_key": choice,
+                    "confirmed_by": _text(row.get("confirmed_by"), 200),
+                    "confirmed_at": _text(row.get("confirmed_at"), 40),
+                }
+            )
+    return ModelMatches(
+        model=model,
+        sha256=text_sha256(raw),
+        confirmed=confirmed,
+        pending=pending,
+        confirmations=confirmations,
+        signed=signing_key is not None,
+    )

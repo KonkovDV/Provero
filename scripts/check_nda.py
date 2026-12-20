@@ -20,9 +20,18 @@ ROOT = Path(__file__).resolve().parent.parent
 PATTERNS = ROOT / "nda" / "patterns.txt"
 
 
+# Latin letters that look like Cyrillic ones: «OOO Ромашка» typed with a Latin O is the same name.
+_LOOKALIKES = str.maketrans("aceopxykmthb", "асеорхукмтнв")
+
+
+def fold(text: str) -> str:
+    """Text as names are compared: case folded, «ё» as «е», Latin look-alikes as Cyrillic, one space."""
+    return " ".join(text.casefold().replace("ё", "е").translate(_LOOKALIKES).split())
+
+
 def load_patterns(path: Path) -> list[str]:
     lines = (line.split("#", 1)[0].strip() for line in path.read_text(encoding="utf-8").splitlines())
-    return [line.casefold() for line in lines if len(line) >= 3]
+    return [fold(line) for line in lines if len(line) >= 3]
 
 
 def tracked_files() -> list[Path]:
@@ -39,8 +48,9 @@ def leaks(patterns: list[str], files: list[Path]) -> list[str]:
             text = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue  # binary files: decks are built from the site, which is text and is checked
-        for number, line in enumerate(text.casefold().splitlines(), start=1):
-            if any(p in line for p in patterns):
+        for number, line in enumerate(text.splitlines(), start=1):
+            folded = fold(line)
+            if any(p in folded for p in patterns):
                 found.append(f"{path.relative_to(ROOT)}:{number}")
     return found
 

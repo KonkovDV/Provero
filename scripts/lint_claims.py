@@ -35,8 +35,12 @@ SKIP_FILES = {"package-lock.json"}
 # An accuracy figure in any wording: «точность 97 %», «accuracy of 99%». Accuracy on customer archives
 # has not been measured (LIMITS.md), so no text may state one; exact phrases alone would miss rewordings.
 # The idea comes from the founder's Kontur (scripts/check_claims.py).
+# An accuracy figure in any order and wording: «точность 98 %», «98 % точность», «достоверность 99 %»,
+# «угадывает в 98 % случаев». Shares come with their n and interval from a report, never as a bare claim.
+_ACCURACY_WORD = r"(?:точност\w*|достоверн\w*|безошибочн\w*|угадыва\w*|accuracy|precision|recall)"
+_PERCENT = r"\d{1,3}(?:[.,]\d+)?\s?%"
 ACCURACY = re.compile(
-    r"(?i)\b(?:точност\w*|accuracy|precision|recall)\b[^.\n%]{0,40}?\d{1,3}(?:[.,]\d+)?\s?%"
+    rf"(?i)\b{_ACCURACY_WORD}\b[^.\n%]{{0,40}}?{_PERCENT}|{_PERCENT}[^.\n%\d]{{0,25}}?\b{_ACCURACY_WORD}"
 )
 _PARAGRAPH = re.compile(r"<a:p[ >].*?</a:p>", re.DOTALL)
 _RUN = re.compile(r"<a:t(?:\s[^>]*)?>([^<]*)</a:t>")

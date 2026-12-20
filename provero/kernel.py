@@ -157,8 +157,10 @@ class ProveroKernel:
             },
         }
         if model_matches is not None:
-            # The record names the confirmation file the person signed off, so it cannot be swapped later.
+            # The record names the confirmation file and who confirmed what, so it cannot be swapped later.
             payload["model_matches_file_sha256"] = model_matches.sha256
+            payload["model_matches_signed"] = model_matches.signed
+            payload["model_matches_confirmations"] = model_matches.confirmations
         entry: EvidenceEntry = self.ledger.append(
             contract_id=contract.contract_id,
             actor_id=contract.executor_id,
@@ -178,6 +180,8 @@ class ProveroKernel:
             else {
                 "model": model_matches.model,
                 "file_sha256": model_matches.sha256,
+                "signed": model_matches.signed,
+                "confirmations": model_matches.confirmations,
                 "pending": model_matches.pending,
             },
             "policy": payload["policy"],

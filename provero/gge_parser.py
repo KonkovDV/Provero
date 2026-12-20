@@ -144,18 +144,36 @@ def billed_grade(line: KS2Line, approved: str) -> str | None:
 # Kinds of grade where a larger number is a better material: concrete class B, rebar class A, mark M,
 # frost F and water W resistance. Density D (D500, D600) has no better direction.
 _ORDERED_GRADE_KINDS = frozenset("BAMFW")
-_GRADE_NUMBER = re.compile(r"^([A-Z])(\d+(?:\.\d+)?)")
+# A letter, its number and suffix letters that start no part of their own: «A400C», «B30» of «B30W8».
+_GRADE_PART = re.compile(r"([A-Z])(\d+(?:\.\d+)?)((?:[A-Z](?![0-9]))*)")
+
+
+def _grade_parts(grade: str) -> list[tuple[str, Decimal, str]] | None:
+    """«B30W8F200» -> [(B, 30, ""), (W, 8, ""), (F, 200, "")]; «A500C» -> [(A, 500, "C")]; None when
+    the grade has any part this reading does not know."""
+    key = grade_key(grade)
+    parts = list(_GRADE_PART.finditer(key))
+    if not parts or "".join(m.group(0) for m in parts) != key:
+        return None
+    return [(m.group(1), Decimal(m.group(2)), m.group(3)) for m in parts]
 
 
 def grade_above(billed: str, approved: str) -> bool:
-    """True when the billed grade is the approved kind with a larger number: B30 for B25, A500C for A400."""
-    b, a = _GRADE_NUMBER.match(grade_key(billed)), _GRADE_NUMBER.match(grade_key(approved))
-    return bool(
-        b
-        and a
-        and b.group(1) == a.group(1) in _ORDERED_GRADE_KINDS
-        and Decimal(b.group(2)) > Decimal(a.group(2))
-    )
+    """True when the billed grade is better than the approved one in every respect the estimate names:
+    B30 for B25, A500C for A400, B30W8F200 for B25W6F150. Its first part is the same ordered kind with
+    a larger number; every other part of the approved grade (W, F...) is there and not lower; no letter
+    the approved grade carries is lost (A400C is weldable, A500 is not). Anything else is no upgrade."""
+    b, a = _grade_parts(billed), _grade_parts(approved)
+    if not b or not a or b[0][0] != a[0][0] or a[0][0] not in _ORDERED_GRADE_KINDS or b[0][1] <= a[0][1]:
+        return False
+    billed_by_letter = {letter: (number, suffix) for letter, number, suffix in b}
+    for letter, number, suffix in a:
+        if letter not in billed_by_letter:
+            return False
+        got, got_suffix = billed_by_letter[letter]
+        if got < number or not set(suffix) <= set(got_suffix):
+            return False
+    return True
 
 
 def price_rounding_slack(scale: Decimal) -> Decimal:
@@ -293,6 +311,10 @@ class ConstructionAuditResult:
     # Lines whose own code found nothing and which were checked against an estimate position a model
     # proposed and a person confirmed (provero_ai, version 0.2; see provero/model_matches.py).
     model_matches: list[dict[str, object]] = field(default_factory=list)
+    # The documents the verdict is about, so a protocol cannot be carried over to another act:
+    # SHA-256 of the estimate text, and for every act checked its number, date, sums and SHA-256.
+    estimate_sha256: str = ""
+    checked_acts: list[dict[str, object]] = field(default_factory=list)
     llm_calls: int = 0
     elapsed_ms: float = 0.0
 
@@ -310,6 +332,8 @@ class ConstructionAuditResult:
             "storno_adjustments_applied": self.storno_adjustments_applied,
             "prior_volumes_known": self.prior_volumes_known,
             "model_matches": list(self.model_matches),
+            "estimate_sha256": self.estimate_sha256,
+            "checked_acts": list(self.checked_acts),
             "llm_calls": self.llm_calls,
             "elapsed_ms": round(self.elapsed_ms, 3),
             "findings": [
@@ -853,8 +877,10 @@ def audit_construction_package(
     come from is checked by `provero.model_matches.load_model_matches`.
     """
     t0 = time.perf_counter()
+    estimate_sha256 = text_sha256(gge_xml)
     findings: list[AuditFinding] = []
     model_matches: list[dict[str, object]] = []
+    checked_acts: list[dict[str, object]] = []
     # Deduplication keyed by unique (act_id, seq_idx) — immune to duplicate lineNo attacks (N-05)
     per_seq_confirmed_raw: dict[tuple[str, int], Decimal] = {}
     per_seq_risk_raw: dict[tuple[str, int], Decimal] = {}
@@ -896,6 +922,7 @@ def audit_construction_package(
     except ValueError as exc:
         elapsed = (time.perf_counter() - t0) * 1000.0
         return ConstructionAuditResult(
+            estimate_sha256=estimate_sha256,
             object_id="MALFORMED-KS6A",
             verdict="BLOCKED_MALFORMED",
             acts_checked=len(ks2_acts_xml),
@@ -919,6 +946,7 @@ def audit_construction_package(
     except (ET.ParseError, ValueError) as exc:
         elapsed = (time.perf_counter() - t0) * 1000.0
         return ConstructionAuditResult(
+            estimate_sha256=estimate_sha256,
             object_id="MALFORMED-ESTIMATE",
             verdict="BLOCKED_MALFORMED",
             acts_checked=len(ks2_acts_xml),
@@ -947,6 +975,7 @@ def audit_construction_package(
     if not ks2_acts_xml:
         elapsed = (time.perf_counter() - t0) * 1000.0
         return ConstructionAuditResult(
+            estimate_sha256=estimate_sha256,
             object_id=parsed_est.object_id,
             estimate_format=parsed_est.source_format,
             verdict="BLOCKED_MALFORMED",
@@ -974,7 +1003,8 @@ def audit_construction_package(
     act_vat_bases: list[tuple[Decimal, Decimal | None]] = []
 
     for idx, act_xml in enumerate(ks2_acts_xml, start=1):
-        act_matches = confirmed_matches.get(text_sha256(act_xml), {}) if confirmed_matches else {}
+        act_sha256 = text_sha256(act_xml)
+        act_matches = confirmed_matches.get(act_sha256, {}) if confirmed_matches else {}
         act_findings_before = len(findings)
         try:
             act = parse_ks2_act_full(act_xml)
@@ -1327,6 +1357,24 @@ def audit_construction_package(
 
         # VAT reconciliation if estimate declares vatRate and act provides vatTotal
         act_vat_bases.append((act_claimed_sum, act_rate))
+        act_vat = (
+            (act_claimed_sum * act_rate / Decimal("100")).quantize(Decimal("0.01"))
+            if act_rate is not None
+            else None
+        )
+        checked_acts.append(
+            {
+                "act_id": act_id,
+                "act_date": act.act_date.isoformat() if act.act_date is not None else "",
+                "is_storno": act.is_storno,
+                "claimed_rub": str(act_claimed_sum.quantize(Decimal("0.01"))),
+                "vat_rub": "" if act_vat is None else str(act_vat),
+                "gross_rub": ""
+                if act_vat is None
+                else str((act_claimed_sum + act_vat).quantize(Decimal("0.01"))),
+                "sha256": act_sha256,
+            }
+        )
         if act_rate is not None and act.declared_vat_rub is not None:
             expected_vat = (act_claimed_sum * act_rate / Decimal("100")).quantize(Decimal("0.01"))
             vat_diff = (act.declared_vat_rub - expected_vat).copy_abs()
@@ -1448,6 +1496,8 @@ def audit_construction_package(
         storno_adjustments_applied=storno_count,
         prior_volumes_known=prior_ks6a_cumulative is not None,
         model_matches=model_matches,
+        estimate_sha256=estimate_sha256,
+        checked_acts=checked_acts,
         llm_calls=0,
         elapsed_ms=elapsed,
     )

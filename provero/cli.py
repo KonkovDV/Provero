@@ -29,11 +29,11 @@ from provero.gge_parser import decode_xml_bytes
 from provero.kernel import ProveroKernel
 from provero.mandat_engine import AuthorityPackage
 from provero.messages_ru import detail_ru
-from provero.model_matches import load_model_matches
+from provero.model_matches import ModelMatches, load_model_matches
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
 from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
-from provero.strict_json import loads_strict
+from provero.strict_json import MAX_JSON_BYTES, loads_strict
 from provero.tabular_io import load_tabular_ks6a, read_ks2_text
 from provero.wdl import VerificationLevel, WDLContract
 
@@ -43,6 +43,13 @@ def _emit_error(message: str, code: str = "CLI_INPUT_ERROR") -> int:
     answer = {"error": detail_ru(message), "error_en": message, "code": code}
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 1
+
+
+def _load_matches(path: Path, gge_xml: str, ks2_list: list[str], key: bytes | None) -> ModelMatches:
+    """The model matches file, refused before reading when it is larger than any JSON the core takes."""
+    if path.stat().st_size > MAX_JSON_BYTES:
+        raise ValueError("Model matches file: larger than the 8 MiB the program reads")
+    return load_model_matches(path.read_text(encoding="utf-8"), gge_xml, ks2_list, signing_key=key)
 
 
 def _parse_optional_decimal(raw: Any, field_name: str) -> Decimal | None:
@@ -299,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         "--protocol",
         required=True,
         type=Path,
-        help="Файл протокола Provero.1C.ПротоколВерификацииКС2.v1 (JSON)",
+        help="Файл протокола Provero.1C.ПротоколВерификацииКС2.v2 (JSON)",
     )
     p_verify.add_argument(
         "--signing-key-file",
@@ -399,9 +406,7 @@ def main(argv: list[str] | None = None) -> int:
                 payment_amount_rub=None,
                 known_prior_act_ids=set(args.known_acts) if args.known_acts else None,
                 vat_rate_pct=_parse_optional_decimal(args.vat_rate, "--vat-rate"),
-                model_matches=load_model_matches(
-                    args.model_matches.read_text(encoding="utf-8"), gge_xml, ks2_list, signing_key=sign_key
-                )
+                model_matches=_load_matches(args.model_matches, gge_xml, ks2_list, sign_key)
                 if args.model_matches
                 else None,
             )

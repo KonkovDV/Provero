@@ -34,7 +34,7 @@ jobs:
       # every lock the CI installs from is audited instead.
       - name: Audit every lock file
         run: |
-          for lock in requirements/dev.lock requirements/build.lock requirements/site.lock requirements/tools.lock; do
+          for lock in requirements/dev.lock requirements/build.lock requirements/site.lock requirements/tools.lock requirements/ai.lock; do
             echo "::group::$lock"
             "$RUNNER_TEMP/tools/bin/pip-audit" --require-hashes --disable-pip -r "$lock"
             echo "::endgroup::"

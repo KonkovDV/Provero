@@ -14,7 +14,7 @@
 | [provero/evidence_ledger.py](provero/evidence_ledger.py) | Точное дерево **RFC 6962 / RFC 9162** (включая компактные доказательства включения без указания направления и доказательства согласованности за O(log n) шагов) по паттерну `KonkovDV/Mandat` (`audit/merkle.py`). |
 | [provero/gge_parser.py](provero/gge_parser.py), [unit_normalizer.py](provero/unit_normalizer.py), [tabular_io.py](provero/tabular_io.py) | Написано с нуля: разбор смет по схемам Минстроя (ресурсно-индексный и базисно-индексный методы), «Гранд-Сметы», Excel и CSV из 1С в cp1251 на точной десятичной арифметике, включая НДС 22 % по 425-ФЗ и сторно. |
 | [provero/camel_guard.py](provero/camel_guard.py), [mandat_engine.py](provero/mandat_engine.py), [wdl.py](provero/wdl.py), [kernel.py](provero/kernel.py) | Написано с нуля. Ориентиры — правила, проверенные в проектах основателя `KonkovDV/Mandat` и `KonkovDV/Vesta`; коммиты, на которые мы опирались, перечислены в [NOTICE.md](NOTICE.md). |
-| [provero/onec_bridge.py](provero/onec_bridge.py), [report_generator.py](provero/report_generator.py), [messages_ru.py](provero/messages_ru.py) | Написано с нуля: протокол обмена `Provero.1C.ПротоколВерификацииКС2.v1`, отчёт для финансового директора в Markdown и HTML и русские пояснения к находкам. Те же формулировки показывает демо в браузере. |
+| [provero/onec_bridge.py](provero/onec_bridge.py), [report_generator.py](provero/report_generator.py), [messages_ru.py](provero/messages_ru.py) | Написано с нуля: протокол обмена `Provero.1C.ПротоколВерификацииКС2.v2`, отчёт для финансового директора в Markdown и HTML и русские пояснения к находкам. Те же формулировки показывает демо в браузере. |
 
 ## 2. Контракты, доказуемость и безопасность CI
 

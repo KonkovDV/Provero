@@ -6,6 +6,7 @@
 - `build.lock` — сборочный бэкенд `setuptools` из `build.in`; пакет ставится с `--no-build-isolation`, иначе pip скачал бы бэкенд без хешей.
 - `site.lock` — Playwright для `scripts/check_site.py` и экспорта PDF из `site/pitch.html` (`site.in`).
 - `tools.lock` — `pip-audit` и `cyclonedx-bom` для `.github/workflows/security.yml` (`tools.in`); ставится в отдельное окружение.
+- `ai.lock` — onnxruntime, tokenizers и numpy для необязательного модуля `provero_ai`, версия 0.2 (`ai.in`). Ядро их не использует; `pip-audit` проверяет и этот файл.
 
 Установка, как в CI:
 
@@ -21,6 +22,7 @@ uv pip compile pyproject.toml --extra dev --universal --python-version 3.11 --ge
 uv pip compile requirements/build.in --universal --python-version 3.11 --generate-hashes -o requirements/build.lock
 uv pip compile requirements/site.in --universal --python-version 3.11 --generate-hashes -o requirements/site.lock
 uv pip compile requirements/tools.in --universal --python-version 3.11 --generate-hashes -o requirements/tools.lock
+uv pip compile requirements/ai.in --universal --python-version 3.11 --generate-hashes -o requirements/ai.lock
 ```
 
 После пересборки `make check` должен пройти с новыми версиями: новый `ruff` может по-другому форматировать код, новый `mypy` — найти новые ошибки.

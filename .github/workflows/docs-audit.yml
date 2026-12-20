@@ -41,13 +41,24 @@ jobs:
 
       - name: Lint, format, type check & security scan (ruff, mypy, bandit)
         run: |
-          ruff check provero reliability_lab tests scripts
-          ruff format --check provero reliability_lab tests scripts
-          mypy provero
-          bandit -r provero -ll
+          ruff check provero provero_ai reliability_lab tests scripts
+          ruff format --check provero provero_ai reliability_lab tests scripts
+          mypy provero provero_ai
+          bandit -r provero provero_ai -ll
 
       - name: Run unit, integration & adversarial regression test suite (pytest)
         run: pytest -v
+
+      # OneScript runs the 1C language without the 1C platform: the module that accepts the protocol is
+      # run on genuine, edited, resealed and misdirected protocols of the program. Pinned by SHA-256.
+      - name: 1C module in OneScript 2.2.1 on real protocols
+        if: matrix.python-version == '3.12'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/oscript.zip" https://oscript.io/downloads/2_2_1/OneScript-2.2.1-linux-x64.zip
+          echo "314cbe7dea377d087630d3c9a0d4042b2dcc43082b6a4cb7f04ca674a0c1034f  $RUNNER_TEMP/oscript.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/oscript.zip" -d "$RUNNER_TEMP/oscript"
+          chmod +x "$RUNNER_TEMP/oscript/bin/oscript"
+          PROVERO_ONESCRIPT="$RUNNER_TEMP/oscript/bin/oscript" pytest -v tests/test_onec_bsl.py
 
       - name: Run Provero Reliability Lab (1,050 cases + strict CI gates)
         run: python -m reliability_lab.runner --enforce-gates --out-dir /tmp/provero-bench
@@ -235,3 +246,7 @@ jobs:
 
       - name: Application texts fit the form (character counts)
         run: python scripts/check_application.py
+
+      # The AI module's report is recomputed from the stored shortlists, without the model.
+      - name: provero_ai measurement replays to the committed report
+        run: python -m provero_ai evaluate --replay --check

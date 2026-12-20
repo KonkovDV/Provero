@@ -13,7 +13,9 @@ import re
 from decimal import Decimal
 from pathlib import Path
 
-from provero.gge_parser import audit_construction_package
+import pytest
+
+from provero.gge_parser import audit_construction_package, grade_above
 from provero.report_generator import _finding_label_ru
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,3 +101,20 @@ def test_a_better_grade_is_no_overpayment() -> None:
     # A lower one is still a risk to pay for: B15 instead of B25.
     lower = audit_construction_package(GGE, [act.replace('grade="B30"', 'grade="B15"')])
     assert [f.finding_type for f in lower.findings] == ["MATERIAL_SUBSTITUTION"]
+
+
+@pytest.mark.parametrize(
+    "billed, approved, better",
+    [
+        ("B30", "B25", True),
+        ("B30 W8 F200", "B25 W8 F200", True),
+        ("B30 W4 F100", "B25 W8 F200", False),  # stronger, but less water and frost resistant
+        ("B30", "B25 W6", False),  # the estimate names water resistance, the act does not
+        ("A500C", "A400", True),
+        ("A500", "A400C", False),  # weldable rebar replaced by rebar that is not
+        ("М400", "М300", True),
+        ("D500", "D400", False),  # density is not an ordered kind
+    ],
+)
+def test_a_grade_is_better_only_in_every_respect(billed: str, approved: str, better: bool) -> None:
+    assert grade_above(billed, approved) is better

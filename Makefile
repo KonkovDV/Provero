@@ -18,14 +18,14 @@ install-site:
 check: lint types security test bench evidence claims
 
 lint:
-	$(PYTHON) -m ruff check provero reliability_lab tests scripts
-	$(PYTHON) -m ruff format --check provero reliability_lab tests scripts
+	$(PYTHON) -m ruff check provero provero_ai reliability_lab tests scripts
+	$(PYTHON) -m ruff format --check provero provero_ai reliability_lab tests scripts
 
 types:
-	$(PYTHON) -m mypy provero
+	$(PYTHON) -m mypy provero provero_ai
 
 security:
-	$(PYTHON) -m bandit -r provero -ll -q
+	$(PYTHON) -m bandit -r provero provero_ai -ll -q
 
 test:
 	$(PYTHON) -m pytest
@@ -41,6 +41,10 @@ lab-report:
 # evidence.json against the code, and every test count, module count and p95 in the texts against evidence.json.
 evidence:
 	$(PYTHON) scripts/build_evidence.py --verify
+
+# The AI module's report recomputed from the stored shortlists, without the model (about a minute).
+ai-replay:
+	$(PYTHON) -m provero_ai evaluate --replay --check
 
 evidence-update:
 	$(PYTHON) scripts/build_evidence.py

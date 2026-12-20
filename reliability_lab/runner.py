@@ -175,6 +175,20 @@ def contract_violations(
             prices = re.findall(r"(-?\d+(?:\.\d+)?) / ", f.detail)
             if len(prices) < 2 or Decimal(prices[0]) <= Decimal(prices[1]):
                 found.append("a price overcharge without a price above the estimate")
+    # The protocol names the documents it is about: the estimate and every checked act, whose sums
+    # add up to the claimed total, so a verdict cannot be carried over to another act.
+    if not re.fullmatch(r"[0-9a-f]{64}", res.estimate_sha256):
+        found.append("no SHA-256 of the estimate")
+    if any(not re.fullmatch(r"[0-9a-f]{64}", str(a["sha256"])) for a in res.checked_acts):
+        found.append("a checked act without its SHA-256")
+    if (
+        abs(
+            sum((Decimal(str(a["claimed_rub"])) for a in res.checked_acts), Decimal("0"))
+            - res.total_claimed_rub
+        )
+        > cent
+    ):
+        found.append("the checked acts do not add up to the claimed total")
     first, second = res.to_dict(), rerun.to_dict()
     first.pop("elapsed_ms")
     second.pop("elapsed_ms")
