@@ -69,6 +69,8 @@ MODULE_PATTERNS = [
 ]
 # "p95 0,20 мс" in technical texts, "95 % пакетов проверяются быстрее 0,20 мс" in plain ones.
 P95_PATTERN = re.compile(r"(?:p95|95\s?%\s+пакетов)[^0-9\n]{0,40}?(\d+[.,]\d+)\s*(?:мс|ms)\b")
+# «12 актов по 1 000 строк … меньше чем за секунду»: true only while the slowest run stays under a second.
+YEAR_UNDER_SECOND = re.compile(r"12 актов по 1 000 строк[^\n]{0,160}?меньше чем за секунду")
 
 
 def _sha256_file(path: Path) -> str:
@@ -156,6 +158,9 @@ def build_evidence_dict() -> dict[str, Any]:
     package_files = sorted(p.name for p in (ROOT / "provero").glob("*.py"))
     kernel_modules = [name for name in package_files if name != "__init__.py"]
 
+    scale = json.loads(
+        (ROOT / "reliability_lab" / "reports" / "latest_scale.json").read_text(encoding="utf-8")
+    )
     c = bench["suites"]["construction_audit"]
     r = bench["suites"]["owasp_red_team"]
     m = bench["suites"]["mandat_authority"]
@@ -195,6 +200,21 @@ def build_evidence_dict() -> dict[str, Any]:
             "merkle_tamper_trials": k["total_tamper_trials"],
         },
         "ai_matching": ai_matching_block(),
+        # Time on large packages (reliability_lab/scale.py): one entry per size, median and slowest run.
+        "scale": [
+            {
+                key: r[key]
+                for key in (
+                    "label",
+                    "estimate_positions",
+                    "acts",
+                    "lines_per_act",
+                    "seconds_median",
+                    "seconds_max",
+                )
+            }
+            for r in scale["results"]
+        ],
         "example_fixtures_sha256": {rel: _sha256_file(ROOT / rel) for rel in FIXTURE_FILES},
         "scope_note": (
             "Все числа в этом файле получены версией 0.1 на автотестах и синтетическом тест-стенде "
@@ -214,10 +234,12 @@ def _texts() -> Iterator[Path]:
 
 
 def text_gaps(evidence: dict[str, Any]) -> list[str]:
-    """Every quoted test count, module count and p95 latency that differs from evidence.json."""
+    """Every quoted test count, module count and p95 latency that differs from evidence.json, and a
+    «меньше чем за секунду» for the year's archive that the scale report no longer supports."""
     tests = evidence["pytest_tests"]
     modules = evidence["package_module_count"]
     p95 = f"{evidence['reliability_lab']['construction_latency_p95_ms']:.2f}"
+    year = max(evidence["scale"], key=lambda r: r["acts"] * r["lines_per_act"])
     gaps: list[str] = []
     for path in _texts():
         rel = path.relative_to(ROOT).as_posix()
@@ -242,6 +264,11 @@ def text_gaps(evidence: dict[str, Any]) -> list[str]:
                     gaps.append(
                         f"{rel}:{lineno}: p95 {match.group(1)} ms quoted, the benchmark says {p95} ms"
                     )
+            if YEAR_UNDER_SECOND.search(plain) and year["seconds_max"] >= 1.0:
+                gaps.append(
+                    f"{rel}:{lineno}: «меньше чем за секунду» quoted, the slowest run of the year's "
+                    f"archive took {year['seconds_max']} s"
+                )
     return gaps
 
 

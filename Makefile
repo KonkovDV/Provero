@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
+.PHONY: astra-check scale install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
 	site site-check examples deck submission docker-smoke hooks clean
 
 # Tools only from hash-pinned locks, the package itself on top without dependencies (requirements/README.md).
@@ -33,6 +33,10 @@ test:
 # The 1 050-case lab with CI gates; the committed report is left alone (see lab-report).
 bench:
 	$(PYTHON) -m reliability_lab.runner --enforce-gates --out-dir var/bench
+
+# Time on large acts and on a year's archive of one object: reliability_lab/reports/SCALE_REPORT.md.
+scale:
+	$(PYTHON) -m reliability_lab.scale
 
 # Rewrites reliability_lab/reports/: the p95 the texts quote changes with it (make evidence shows where).
 lab-report:
@@ -93,6 +97,7 @@ deck: site
 	$(PYTHON) scripts/export_pitch_pdf.py
 	$(PYTHON) scripts/export_pitch_pdf.py --target corp --out academy/3-other-programs/provero-mts-startup-hub-pitch.pdf
 	$(PYTHON) scripts/export_pitch_pdf.py --deck 1c
+	$(PYTHON) scripts/export_pitch_pdf.py --deck 1c-tech
 
 submission: examples deck evidence claims
 
@@ -105,6 +110,13 @@ docker-smoke:
 		--ks2 examples/ks2_07_overpayment.xml \
 		--ks6a examples/ks6a_prior.json \
 		--format 1c-json || test $$? -eq 2
+
+# Astra Linux 1.8 with Python 3.11 from its own repository: the core on the system Python with nothing
+# installed, then the whole test suite. Behind a TLS-inspecting proxy add the proxy and its certificate
+# through ASTRA_DOCKER_ARGS (see scripts/astra_check.sh).
+ASTRA_IMAGE := registry.astralinux.ru/astra/ubi18@sha256:786169c9a41bfd3de0f5096f7c9e392abc0514284f780f15f6d2192658fa917a
+astra-check:
+	docker run --rm $(ASTRA_DOCKER_ARGS) -v "$(CURDIR)":/src:ro $(ASTRA_IMAGE) sh /src/scripts/astra_check.sh
 
 # Pre-push hook: evidence.json and the numbers in the texts are compared before CI turns red.
 hooks:

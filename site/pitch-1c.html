@@ -163,7 +163,7 @@ scripts: pitch.js
           </div>
           <div class="box">
             <h3>Импортозамещение</h3>
-            <p>Ядро — стандартный Python. Модель и библиотеки модуля — под открытыми лицензиями, работают на обычном процессоре у заказчика.</p>
+            <p>Ядро — стандартный Python, проверено на Astra Linux 1.8. Модель и библиотеки модуля — под открытыми лицензиями, работают на обычном процессоре у заказчика.</p>
           </div>
           <div class="box box-navy">
             <h3>Готовность</h3>
@@ -598,16 +598,16 @@ scripts: pitch.js
             <h3>Промышленная готовность</h3>
             <ul class="clean">
               <li>Стенд: {{lab_construction}} синтетических пакетов, все {{lab_bad}} пакетов с ошибкой остановлены, все {{lab_clean}} чистых пропущены. Верхняя граница доли пропусков — {{lab_miss_upper}}, ложных остановок — {{lab_false_stop_upper}}.</li>
-              <li>95 % пакетов быстрее {{lab_p95}} мс; модуль ИИ — медиана {{ai_seconds}} с на акт из {{ai_lines}} против сметы из {{ai_positions}}.</li>
+              <li>Архив объекта за год — {{scale_year_acts}} актов по {{scale_year_lines}} строк против сметы на {{scale_year_positions}} позиций — {{scale_year_seconds}} с вместе с протоколом; модуль ИИ — {{ai_seconds}} с на акт из {{ai_lines}}.</li>
               <li>Готово к пилоту: регламент аудита архива за 48 часов, справка для службы безопасности, обезличивание у заказчика.</li>
-              <li>План I квартала 2027: нагрузочный прогон на больших актах и запуск на Astra Linux.</li>
+              <li>Ядро и автотесты проходят на Astra Linux 1.8 с Python 3.11 из репозитория Astra.</li>
               <li><strong>Первые продажи — аудиты архивов в 2027 году.</strong></li>
             </ul>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Источники: <a href="{{repo}}/blob/main/docs/ai_evaluation_plan.md">план замера</a> · <a href="{{repo}}/blob/main/reliability_lab/reports/AI_MATCHING_REPORT.md">отчёт замера</a> · <a href="{{repo}}/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md">отчёт стенда</a></span>
+        <span>Источники: <a href="{{repo}}/blob/main/docs/ai_evaluation_plan.md">план замера</a> · <a href="{{repo}}/blob/main/reliability_lab/reports/AI_MATCHING_REPORT.md">отчёт замера</a> · <a href="{{repo}}/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md">отчёт стенда</a> · <a href="{{repo}}/blob/main/reliability_lab/reports/SCALE_REPORT.md">большие акты</a></span>
         <span>konkovdv.github.io/Provero</span>
       </div>
     </section>

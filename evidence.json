@@ -23,7 +23,7 @@
     "wdl.py"
   ],
   "package_module_count": 17,
-  "pytest_tests": 296,
+  "pytest_tests": 298,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,
@@ -173,6 +173,32 @@
     "positions_per_estimate": 105,
     "scope": "Синтетический набор: 371 расценка ГЭСН-2020, строки генератора искажений и двух языковых моделей. Настоящие акты заказчиков модуль ещё не видел; повторный прогон после исправлений по аудиту не является независимой проверкой (docs/ai_evaluation_plan.md)."
   },
+  "scale": [
+    {
+      "label": "акт на 100 строк",
+      "estimate_positions": 500,
+      "acts": 1,
+      "lines_per_act": 100,
+      "seconds_median": 0.012,
+      "seconds_max": 0.013
+    },
+    {
+      "label": "акт на 1 000 строк",
+      "estimate_positions": 2000,
+      "acts": 1,
+      "lines_per_act": 1000,
+      "seconds_median": 0.07,
+      "seconds_max": 0.073
+    },
+    {
+      "label": "архив объекта за год: 12 актов по 1 000 строк",
+      "estimate_positions": 5000,
+      "acts": 12,
+      "lines_per_act": 1000,
+      "seconds_median": 0.534,
+      "seconds_max": 0.559
+    }
+  ],
   "example_fixtures_sha256": {
     "examples/moscow_zhk_estimate.gge.xml": "a9039f9aabc7ff114f12dbea30d3eebc1e2932bdb036bc40293df686283f9515",
     "examples/moscow_minstroy_rim_301.gge.xml": "843240c2226c661350794a890b112042c33d84edeec4c9c5af00557acbdb72ba",

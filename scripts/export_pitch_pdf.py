@@ -7,6 +7,7 @@ Two decks:
 - `--deck academy` (default): site/pitch.html, the Academy of Innovators deck. `--target` picks the
   last slide's request, as the deck's own menu does (mik: the Academy, corp: МТС StartUp Hub and
   corporate programs, buildup, universal).
+- `--deck 1c-tech`: site/pitch-1c-tech.html, its technical appendix for the subject experts of 1C.
 - `--deck 1c`: site/pitch-1c.html, the deck for «1С / AI StartUP Challenge» (at most 13 slides and
   20 MB by the programme's regulations).
 
@@ -62,6 +63,14 @@ DECKS = {
         "pitch-1c.html",
         ROOT / "academy" / "3-other-programs" / "1c-ai-challenge" / "provero-1c-ai-challenge.pdf",
         13,
+        20 * MB,
+        "«1С / AI StartUP Challenge»",
+    ),
+    # The second file of the same form: the technical appendix for the subject experts of 1C.
+    "1c-tech": Deck(
+        "pitch-1c-tech.html",
+        ROOT / "academy" / "3-other-programs" / "1c-ai-challenge" / "provero-1c-tech-appendix.pdf",
+        6,
         20 * MB,
         "«1С / AI StartUP Challenge»",
     ),
@@ -128,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     deck = DECKS[args.deck]
     if args.target and args.deck != "academy":
-        parser.error("--target picks the request slide of the Academy deck; the 1C deck has none")
+        parser.error("--target picks the request slide of the Academy deck; the 1C decks have none")
     out = (args.out or deck.out).resolve()
     if not (args.site / deck.page).is_file():
         print(f"ERROR: {args.site}/{deck.page} not found: run python scripts/build_site.py", file=sys.stderr)
