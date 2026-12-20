@@ -71,6 +71,8 @@ MODULE_PATTERNS = [
 P95_PATTERN = re.compile(r"(?:p95|95\s?%\s+пакетов)[^0-9\n]{0,40}?(\d+[.,]\d+)\s*(?:мс|ms)\b")
 # «12 актов по 1 000 строк … меньше чем за секунду»: true only while the slowest run stays under a second.
 YEAR_UNDER_SECOND = re.compile(r"12 актов по 1 000 строк[^\n]{0,160}?меньше чем за секунду")
+# Time that grows faster than this with the size of a package means some line scans the estimate.
+MAX_GROWTH_EXPONENT = 1.4
 
 
 def _sha256_file(path: Path) -> str:
@@ -206,6 +208,7 @@ def build_evidence_dict() -> dict[str, Any]:
                 key: r[key]
                 for key in (
                     "label",
+                    "kind",
                     "estimate_positions",
                     "acts",
                     "lines_per_act",
@@ -215,6 +218,11 @@ def build_evidence_dict() -> dict[str, Any]:
             }
             for r in scale["results"]
         ],
+        # How time grows when a package is doubled: the fitted exponent, 1 for linear growth.
+        "scale_growth": {
+            kind: {"exponent": g["exponent"], "largest": g["steps"][-1]}
+            for kind, g in scale["growth"].items()
+        },
         "example_fixtures_sha256": {rel: _sha256_file(ROOT / rel) for rel in FIXTURE_FILES},
         "scope_note": (
             "Все числа в этом файле получены версией 0.1 на автотестах и синтетическом тест-стенде "
@@ -234,8 +242,9 @@ def _texts() -> Iterator[Path]:
 
 
 def text_gaps(evidence: dict[str, Any]) -> list[str]:
-    """Every quoted test count, module count and p95 latency that differs from evidence.json, and a
-    «меньше чем за секунду» for the year's archive that the scale report no longer supports."""
+    """Every quoted test count, module count and p95 latency that differs from evidence.json, a
+    «меньше чем за секунду» for the year's archive that the scale report no longer supports, and a
+    growth of time with package size faster than MAX_GROWTH_EXPONENT."""
     tests = evidence["pytest_tests"]
     modules = evidence["package_module_count"]
     p95 = f"{evidence['reliability_lab']['construction_latency_p95_ms']:.2f}"
@@ -269,6 +278,12 @@ def text_gaps(evidence: dict[str, Any]) -> list[str]:
                     f"{rel}:{lineno}: «меньше чем за секунду» quoted, the slowest run of the year's "
                     f"archive took {year['seconds_max']} s"
                 )
+    for kind, growth in evidence["scale_growth"].items():
+        if growth["exponent"] > MAX_GROWTH_EXPONENT:
+            gaps.append(
+                f"reliability_lab/reports/latest_scale.json: time grows as size^{growth['exponent']} on "
+                f"{kind} acts, above {MAX_GROWTH_EXPONENT}: a line scans the estimate again"
+            )
     return gaps
 
 

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import codecs
 import dataclasses
+import functools
 import hashlib
 import re
 import time
@@ -74,6 +75,12 @@ ACT_SUM_FIELDS = ("actTotal",)
 ACT_GROSS_FIELDS = ("actTotalWithVat",)
 ACT_DATE_FIELDS = ("date", "actDate", "docDate")
 
+# Decimal constants of the hot loops: a Decimal is immutable, and building one from text each time
+# costs more than the arithmetic it takes part in. Each keeps the exponent of the literal it replaces.
+_ZERO = Decimal("0")
+_ZERO_00 = Decimal("0.00")
+_CENT = Decimal("0.01")
+
 # 425-FZ: works accepted from this day bear VAT at 22 %; earlier works and corrections of them, 20 %.
 VAT_22_FROM = date(2026, 1, 1)
 _GENERAL_VAT_RATES = (Decimal("20"), Decimal("22"))
@@ -100,6 +107,9 @@ _GRADE_LOOKALIKES = str.maketrans("АВСЕКМНОРТХУД", "ABCEKMHOPTXYD")
 _GRADE_IN_NAME = re.compile(r"(?<![\wА-Яа-яЁё])[ABDMFWАВДМ] ?\d{1,4}(?:[,.]\d)?(?: ?[CС])?(?![\wА-Яа-яЁё])")
 
 
+# The normalizers below are pure functions of a string, and an act repeats the same few codes, grades
+# and units on every line: each is computed once and then looked up. The caches are bounded.
+@functools.lru_cache(maxsize=65536)
 def code_key(code: str) -> str:
     """A rate code as the checker matches it: «ГЭСН 06-01-001-01» and «гэсн06-01-001-01» are one code."""
     return "".join(code.split()).upper().replace("Ё", "Е")
@@ -116,6 +126,7 @@ def has_no_rate_code(code: str) -> bool:
     return code.strip(" -\u2013\u2014") == ""
 
 
+@functools.lru_cache(maxsize=4096)
 def grade_key(grade: str) -> str:
     """A grade as the checker compares it: upper case, no spaces, Cyrillic look-alikes as Latin."""
     return "".join(grade.upper().split()).translate(_GRADE_LOOKALIKES).replace(",", ".")
@@ -411,16 +422,24 @@ def _local_tag(tag: str) -> str:
     return tag
 
 
+@functools.lru_cache(maxsize=1024)
+def _tag_l(tag: str) -> str:
+    """The local tag in lower case, as elements are matched: a document repeats a few dozen tags."""
+    return _local_tag(tag).lower()
+
+
 def _child_text(node: ET.Element, *names: str) -> str | None:
     """Find first direct or nested child element matching any local tag name."""
+    if not len(node):  # an element with no children has nothing to find
+        return None
     wanted = {n.lower() for n in names}
     for child in node:
-        if _local_tag(child.tag).lower() in wanted and child.text and child.text.strip():
+        if _tag_l(child.tag) in wanted and child.text and child.text.strip():
             return child.text.strip()
     for desc in node.iter():
         if desc is node:
             continue
-        if _local_tag(desc.tag).lower() in wanted and desc.text and desc.text.strip():
+        if _tag_l(desc.tag) in wanted and desc.text and desc.text.strip():
             return desc.text.strip()
     return None
 
@@ -432,6 +451,65 @@ def _attr_ci(node: ET.Element, *names: str) -> str | None:
         if k.lower() in wanted and v.strip():
             return v.strip()
     return None
+
+
+def _attr_fields(node: ET.Element, fields: dict[str, str]) -> tuple[dict[str, str], set[str]]:
+    """Every field of an element in one pass over its attributes.
+
+    `fields` maps an attribute name in lower case to the field it fills. Each field gets exactly what
+    `_attr_ci(node, *its names)` gives: the first attribute in document order with one of its names,
+    case ignored, and a value that is not blank, stripped. `present` holds each field that has an
+    attribute at all, blank or not. One pass costs a dict read per attribute; asking `_attr_ci` for
+    ten fields cost ten passes with a lower-case copy of every name in each.
+    """
+    values: dict[str, str] = {}
+    present: set[str] = set()
+    for key, value in node.attrib.items():
+        slot = fields.get(key.lower())
+        if slot is None:
+            continue
+        present.add(slot)
+        if slot not in values:
+            stripped = value.strip()
+            if stripped:
+                values[slot] = stripped
+    return values, present
+
+
+def _field_map(**aliases: tuple[str, ...]) -> dict[str, str]:
+    """Attribute name in lower case -> the field it fills. A name fills one field only."""
+    out: dict[str, str] = {}
+    for slot, names in aliases.items():
+        for name in names:
+            if out.setdefault(name.lower(), slot) != slot:
+                raise ValueError(f"Attribute {name!r} would fill two fields")
+    return out
+
+
+# The attributes of a KS-2 line and of a compact estimate item, by the field each fills.
+_LINE_FIELDS = _field_map(
+    code=("code", "justification"),
+    line_no=("lineNo",),
+    section=("section", "chapter"),
+    qty=ACT_QTY_FIELDS,
+    price=ACT_PRICE_FIELDS,
+    total=ACT_TOTAL_FIELDS,
+    unit=("unit", "units"),
+    grade=("grade", "materialGrade"),
+    position=("estimatePosition", "position"),
+    name=("name", "caption"),
+)
+_ITEM_FIELDS = _field_map(
+    code=("code", "justification", "cipher"),
+    name=("name", "caption"),
+    unit=("unit", "units", "measure"),
+    grade=("grade", "materialGrade"),
+    qty=("qty", "quantity", "volume"),
+    index=("index", "priceIndex"),
+    price=ESTIMATE_PRICE_FIELDS,
+    base_price=ESTIMATE_BASE_PRICE_FIELDS,
+    number=("number", "num"),
+)
 
 
 def _dec(
@@ -457,7 +535,7 @@ def _dec(
         raise ValueError(f"Non-finite decimal value for {field_name}: {raw!r}")
     if val.copy_abs() >= MAX_FIGURE:
         raise ValueError(f"Value out of range for {field_name}: {raw!r}")
-    if not allow_negative and val < Decimal("0"):
+    if not allow_negative and val < _ZERO:
         raise ValueError(f"Negative value disallowed for {field_name}: {val}")
     return val
 
@@ -474,7 +552,7 @@ def _positive_index(raw: str | None, field_name: str, default: Decimal) -> Decim
 def _child(node: ET.Element, name: str) -> ET.Element | None:
     """The first direct child with this local name, case ignored."""
     wanted = name.lower()
-    return next((ch for ch in node if _local_tag(ch.tag).lower() == wanted), None)
+    return next((ch for ch in node if _tag_l(ch.tag) == wanted), None)
 
 
 def _path_text(node: ET.Element, *path: str) -> str | None:
@@ -490,7 +568,7 @@ def _path_text(node: ET.Element, *path: str) -> str | None:
 def _estimate_price_ratio(root: ET.Element) -> Decimal | None:
     """Current to base price ratio of the whole estimate (EstimatePrice), for items priced in base only."""
     for estimate in root.iter():
-        if _local_tag(estimate.tag).lower() != "estimateprice":
+        if _tag_l(estimate.tag) != "estimateprice":
             continue
         parts = (
             [_child(estimate, "Total")]
@@ -517,8 +595,10 @@ def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> Est
     the item's current total divided by that quantity. An estimate priced in base only is brought to
     current prices with its own current-to-base ratio.
     """
+    if not len(item):  # a compact item keeps everything in attributes
+        return None
     cost = _child(item, "Cost")
-    resource = next((ch for ch in item if _local_tag(ch.tag).lower() in _OFFICIAL_RESOURCES), None)
+    resource = next((ch for ch in item if _tag_l(ch.tag) in _OFFICIAL_RESOURCES), None)
     body = cost if cost is not None else resource
     if body is None or _child(body, "Code") is None:
         # Not the official shape: the item's own code sits next to its Cost (older exports).
@@ -598,7 +678,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
 
     def _walk(node: ET.Element, current_section: str, current_index: Decimal) -> None:
         tag = _local_tag(node.tag)
-        tag_l = tag.lower()
+        tag_l = _tag_l(node.tag)
 
         sec = current_section
         idx = current_index
@@ -624,40 +704,25 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
             return
 
         if tag_l in {"item", "position"}:
-            code = (
-                _attr_ci(node, "code", "justification", "cipher")
-                or _child_text(node, "Code", "Justification", "Cipher")
-                or ""
-            ).strip()
+            attrs, _ = _attr_fields(node, _ITEM_FIELDS)
+            code = (attrs.get("code") or _child_text(node, "Code", "Justification", "Cipher") or "").strip()
             if not code:
                 raise ValueError(f"Estimate <{tag}> missing required code / <Code>")
 
-            name = (_attr_ci(node, "name", "caption") or _child_text(node, "Name", "Caption") or "").strip()
-            unit = (
-                _attr_ci(node, "unit", "units", "measure")
-                or _child_text(node, "Unit", "Units", "Measure")
-                or ""
-            ).strip()
+            name = (attrs.get("name") or _child_text(node, "Name", "Caption") or "").strip()
+            unit = (attrs.get("unit") or _child_text(node, "Unit", "Units", "Measure") or "").strip()
             grade = (
-                _attr_ci(node, "grade", "materialGrade")
-                or _child_text(node, "MaterialGrade", "Grade", "MaterialSpec")
-                or ""
+                attrs.get("grade") or _child_text(node, "MaterialGrade", "Grade", "MaterialSpec") or ""
             ).strip()
 
-            raw_qty = _attr_ci(node, "qty", "quantity", "volume") or _child_text(
-                node, "Quantity", "Volume", "Qty"
-            )
+            raw_qty = attrs.get("qty") or _child_text(node, "Quantity", "Volume", "Qty")
             approved_qty = _dec(raw_qty, f"{code}.qty")
 
-            raw_item_idx = _attr_ci(node, "index", "priceIndex") or _child_text(node, "Index", "PriceIndex")
+            raw_item_idx = attrs.get("index") or _child_text(node, "Index", "PriceIndex")
             item_index = _positive_index(raw_item_idx, f"{code}.index", idx)
 
-            raw_curr_price = _attr_ci(node, *ESTIMATE_PRICE_FIELDS) or _child_text(
-                node, *ESTIMATE_PRICE_FIELDS
-            )
-            raw_base_price = _attr_ci(node, *ESTIMATE_BASE_PRICE_FIELDS) or _child_text(
-                node, *ESTIMATE_BASE_PRICE_FIELDS
-            )
+            raw_curr_price = attrs.get("price") or _child_text(node, *ESTIMATE_PRICE_FIELDS)
+            raw_base_price = attrs.get("base_price") or _child_text(node, *ESTIMATE_BASE_PRICE_FIELDS)
 
             if raw_curr_price is not None:
                 unit_price = _dec(raw_curr_price, f"{code}.unitPrice")
@@ -683,7 +748,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
                 unit_price=unit_price,
                 section=sec,
                 price_index=item_index,
-                position=(_attr_ci(node, "number", "num") or "").strip(),
+                position=attrs.get("number", ""),
             )
             if item.key in items:
                 raise ValueError(f"Duplicate estimate item code {code!r} in section {sec or '<root>'!r}")
@@ -736,31 +801,21 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     lines: list[KS2Line] = []
     seen_line_nos: set[int] = set()
     for idx, node in enumerate(root.findall(".//Line"), start=1):
-        code = (_attr_ci(node, "code", "justification") or "").strip()
-        line_no = int(_attr_ci(node, "lineNo") or idx)
+        attrs, present = _attr_fields(node, _LINE_FIELDS)
+        code = attrs.get("code", "")
+        line_no = int(attrs.get("line_no") or idx)
         if line_no in seen_line_nos:
             raise ValueError(f"Duplicate lineNo {line_no} detected in KS-2 act {act_id}")
         seen_line_nos.add(line_no)
 
-        section = (_attr_ci(node, "section", "chapter") or "").strip()
-        qty = _dec(
-            _attr_ci(node, *ACT_QTY_FIELDS),
-            f"{act_id}:{line_no}.qty",
-            allow_negative=is_storno,
-        )
-        unit_price = _dec(
-            _attr_ci(node, *ACT_PRICE_FIELDS),
-            f"{act_id}:{line_no}.unitPrice",
-            allow_negative=False,
-        )
-        claimed_total = _dec(
-            _attr_ci(node, *ACT_TOTAL_FIELDS),
-            f"{act_id}:{line_no}.total",
-            allow_negative=is_storno,
-        )
+        section = attrs.get("section", "")
+        where = f"{act_id}:{line_no}"
+        qty = _dec(attrs.get("qty"), where + ".qty", allow_negative=is_storno)
+        unit_price = _dec(attrs.get("price"), where + ".unitPrice", allow_negative=False)
+        claimed_total = _dec(attrs.get("total"), where + ".total", allow_negative=is_storno)
 
         # In STORNO acts, every line must be a strictly negative adjustment (no hidden positive lines)
-        if is_storno and (qty >= Decimal("0") or claimed_total >= Decimal("0")):
+        if is_storno and (qty >= _ZERO or claimed_total >= _ZERO):
             raise ValueError(
                 f"Storno KS-2 act {act_id} line {line_no} must have strictly negative qty and total"
             )
@@ -770,17 +825,17 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
                 act_id=act_id,
                 line_no=line_no,
                 code=code,
-                unit=(_attr_ci(node, "unit", "units") or "").strip(),
-                material_grade=(_attr_ci(node, "grade", "materialGrade") or "").strip(),
-                # _attr_ci skips empty values; an empty grade attribute still counts as stated.
-                grade_stated=any(k.lower() in {"grade", "materialgrade"} for k in node.attrib),
-                estimate_position=(_attr_ci(node, "estimatePosition", "position") or "").strip(),
+                unit=attrs.get("unit", ""),
+                material_grade=attrs.get("grade", ""),
+                # A blank value is not read; a blank grade attribute still counts as stated.
+                grade_stated="grade" in present,
+                estimate_position=attrs.get("position", ""),
                 billed_qty=qty,
                 unit_price=unit_price,
                 claimed_total=claimed_total,
                 section=section,
                 is_storno=is_storno,
-                name=(_attr_ci(node, "name", "caption") or "").strip(),
+                name=attrs.get("name", ""),
             )
         )
     if not lines:
@@ -816,11 +871,29 @@ def estimate_code_index(items: dict[str, EstimateItem]) -> dict[str, list[Estima
     return by_code
 
 
+def estimate_position_index(items: dict[str, EstimateItem]) -> dict[str, list[EstimateItem]]:
+    """Estimate positions by the number an act cites, in estimate order.
+
+    A hand-made act with «--» for the rate code links a line by this number alone. Looking it up here
+    costs one dict read per line; scanning the estimate for it cost a pass over every position for
+    every line, O(lines x positions): minutes for a crafted act of 50 000 such lines.
+    """
+    by_position: dict[str, list[EstimateItem]] = {}
+    for item in items.values():
+        by_position.setdefault(item.position, []).append(item)
+    return by_position
+
+
 def find_estimate_item(
-    items: dict[str, EstimateItem], by_code: dict[str, list[EstimateItem]], line: KS2Line
+    items: dict[str, EstimateItem],
+    by_code: dict[str, list[EstimateItem]],
+    line: KS2Line,
+    by_position: dict[str, list[EstimateItem]] | None = None,
 ) -> EstimateItem | None:
     """The estimate position an act line links to by its own code, section or cited position."""
-    return _resolve_estimate_item(items, by_code, line.code, line.section, line.estimate_position)
+    return _resolve_estimate_item(
+        items, by_code, line.code, line.section, line.estimate_position, by_position=by_position
+    )
 
 
 def _resolve_estimate_item(
@@ -829,9 +902,14 @@ def _resolve_estimate_item(
     code: str,
     section: str,
     position: str = "",
+    *,
+    by_position: dict[str, list[EstimateItem]] | None = None,
 ) -> EstimateItem | None:
     """Resolve an estimate item by section and code, by code alone if it is unambiguous (codes
-    compared without spaces and case), or, for a line with no rate code, by the position it cites."""
+    compared without spaces and case), or, for a line with no rate code, by the position it cites.
+
+    `by_position` is `estimate_position_index(estimate_items)`; without it the estimate is scanned.
+    """
     if section:
         composite = f"{section}::{code}"
         if composite in estimate_items:
@@ -847,11 +925,8 @@ def _resolve_estimate_item(
         return matches[0]
     if position and has_no_rate_code(code):
         # No rate code in the act: the estimate position number it cites is the only link left.
-        cited = [
-            m
-            for m in estimate_items.values()
-            if m.position == position and m.section in ("", section or m.section)
-        ]
+        candidates = by_position.get(position, ()) if by_position is not None else estimate_items.values()
+        cited = [m for m in candidates if m.position == position and m.section in ("", section or m.section)]
         if len(cited) == 1:
             return cited[0]
     return None
@@ -895,7 +970,7 @@ def audit_construction_package(
         *,
         is_risk_reserve: bool = False,
     ) -> None:
-        safe_overpay = max(f.overpayment_rub, Decimal("0.00")).quantize(Decimal("0.01"))
+        safe_overpay = max(f.overpayment_rub, _ZERO_00).quantize(_CENT)
         fixed = AuditFinding(
             finding_type=f.finding_type,
             act_id=f.act_id,
@@ -908,11 +983,11 @@ def audit_construction_package(
         findings.append(fixed)
         key = (fixed.act_id, seq_idx)
         if is_risk_reserve:
-            per_seq_risk_raw[key] = per_seq_risk_raw.get(key, Decimal("0.00")) + safe_overpay
+            per_seq_risk_raw[key] = per_seq_risk_raw.get(key, _ZERO_00) + safe_overpay
         else:
-            per_seq_confirmed_raw[key] = per_seq_confirmed_raw.get(key, Decimal("0.00")) + safe_overpay
+            per_seq_confirmed_raw[key] = per_seq_confirmed_raw.get(key, _ZERO_00) + safe_overpay
         if cap is not None:
-            per_seq_cap[key] = max(per_seq_cap.get(key, Decimal("0.00")), cap)
+            per_seq_cap[key] = max(per_seq_cap.get(key, _ZERO_00), cap)
 
     # Validate KS-6a cumulative prior values strictly (non-negative finite Decimals)
     cumulative: dict[str, Decimal] = {}
@@ -971,6 +1046,11 @@ def audit_construction_package(
         parsed_est = dataclasses.replace(parsed_est, vat_rate_pct=vat_rate_pct)
     estimate = parsed_est.items
     by_code = estimate_code_index(estimate)
+    by_position = estimate_position_index(estimate)
+    # Computed once per pair of units and once per estimate position, not once per line: an act
+    # repeats a few units and bills the same positions month after month.
+    unit_scales: dict[tuple[str, str], tuple[Decimal | None, Decimal]] = {}
+    ks6a_keys: dict[str, tuple[bool, str, str]] = {}
 
     if not ks2_acts_xml:
         elapsed = (time.perf_counter() - t0) * 1000.0
@@ -1071,11 +1151,13 @@ def audit_construction_package(
         for seq_idx, line in enumerate(act.lines, start=1):
             total_claimed += line.claimed_total
             act_claimed_sum += line.claimed_total
-            expected_line_total = (line.billed_qty * line.unit_price).quantize(Decimal("0.01"))
+            expected_line_total = (line.billed_qty * line.unit_price).quantize(_CENT)
             act_expected_sum += expected_line_total
             line_cap = max(line.claimed_total.copy_abs(), expected_line_total.copy_abs())
 
-            ref = _resolve_estimate_item(estimate, by_code, line.code, line.section, line.estimate_position)
+            ref = _resolve_estimate_item(
+                estimate, by_code, line.code, line.section, line.estimate_position, by_position=by_position
+            )
             if ref is None and seq_idx in act_matches:
                 # The act's own code links to nothing, and a person confirmed the position a model
                 # proposed. Money is checked against it as against any other position.
@@ -1112,7 +1194,7 @@ def audit_construction_package(
                         act_id=act_id,
                         line_no=line.line_no,
                         gge_code=line.code,
-                        overpayment_rub=max(line.claimed_total, Decimal("0.00")),
+                        overpayment_rub=max(line.claimed_total, _ZERO_00),
                         detail=detail,
                         val_level="VAL-2",
                     ),
@@ -1123,7 +1205,7 @@ def audit_construction_package(
 
             # 1. Exact arithmetic check (VAL-1, tight 0.02 RUB per-line rounding tolerance)
             if (line.claimed_total - expected_line_total).copy_abs() > LINE_ARITHMETIC_TOLERANCE_RUB:
-                diff = max(line.claimed_total - expected_line_total, Decimal("0.00"))
+                diff = max(line.claimed_total - expected_line_total, _ZERO_00)
                 _record_finding(
                     AuditFinding(
                         finding_type="ARITHMETIC_MISMATCH",
@@ -1139,15 +1221,22 @@ def audit_construction_package(
                 )
 
             # 2. Unit of measure & scale conversion (strictly positive scale, prevents DivByZero)
-            scale = conversion_factor(line.unit, ref.unit)
-            if scale is None or scale <= Decimal("0"):
+            units = (line.unit, ref.unit)
+            if units not in unit_scales:
+                factor = conversion_factor(*units)
+                unit_scales[units] = (
+                    factor,
+                    price_rounding_slack(factor) if factor is not None and factor > _ZERO else _ZERO,
+                )
+            scale, price_slack = unit_scales[units]
+            if scale is None or scale <= _ZERO:
                 _record_finding(
                     AuditFinding(
                         finding_type="UNIT_MISMATCH",
                         act_id=act_id,
                         line_no=line.line_no,
                         gge_code=line.code,
-                        overpayment_rub=max(line.claimed_total, Decimal("0.00")),
+                        overpayment_rub=max(line.claimed_total, _ZERO_00),
                         detail=f"Incompatible or invalid units: billed {line.unit!r} vs approved {ref.unit!r}",
                         val_level="VAL-2",
                     ),
@@ -1158,18 +1247,22 @@ def audit_construction_package(
 
             qty_in_ref_units = line.billed_qty * scale
             price_per_ref_unit = line.unit_price / scale
-            price_slack = price_rounding_slack(scale)
 
             # Strict per-section KS-6a key isolation when multiple sections share a code (N-11)
-            multi_section_code = len(by_code.get(code_key(ref.code), [])) > 1
-            ref_key, ref_code = _ks6a_key(ref.key), code_key(ref.code)
+            if ref.key not in ks6a_keys:
+                ks6a_keys[ref.key] = (
+                    len(by_code.get(code_key(ref.code), [])) > 1,
+                    _ks6a_key(ref.key),
+                    code_key(ref.code),
+                )
+            multi_section_code, ref_key, ref_code = ks6a_keys[ref.key]
             if multi_section_code:
                 cum_key = ref_key
             else:
                 cum_key = (
                     ref_key if ref_key in cumulative else (ref_code if ref_code in cumulative else ref_key)
                 )
-            prev_qty = cumulative.get(cum_key, Decimal("0"))
+            prev_qty = cumulative.get(cum_key, _ZERO)
 
             # Hardened STORNO line verification (N-01: checks price, material, and floor)
             if line.is_storno:
@@ -1241,11 +1334,11 @@ def audit_construction_package(
 
             # 3. Material grade substitution check (VAL-2; tracked transparently as risk reserve)
             stated = billed_grade(line, ref.material_grade) if ref.material_grade else None
-            if (
-                stated is not None
-                and grade_key(stated) != grade_key(ref.material_grade)
-                and grade_above(stated, ref.material_grade)
-            ):
+            # The grade the act bills when it is not the approved one, else None.
+            other = (
+                stated if stated is not None and grade_key(stated) != grade_key(ref.material_grade) else None
+            )
+            if other is not None and grade_above(other, ref.material_grade):
                 # A better grade of the same kind at the estimate's price costs the customer nothing,
                 # but it is not what the design says: the designer agrees to the change before payment.
                 _record_finding(
@@ -1264,9 +1357,9 @@ def audit_construction_package(
                     seq_idx=seq_idx,
                     cap=Decimal("0.00"),
                 )
-            elif stated is not None and grade_key(stated) != grade_key(ref.material_grade):
+            elif other is not None:
                 sub_impact = (qty_in_ref_units * ref.unit_price * material_substitution_risk_ratio).quantize(
-                    Decimal("0.01")
+                    _CENT
                 )
                 _record_finding(
                     AuditFinding(

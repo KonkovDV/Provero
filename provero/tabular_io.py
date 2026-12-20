@@ -18,18 +18,22 @@ Security & integrity guarantees:
 
 from __future__ import annotations
 
-import csv
 import io
 import posixpath
 import re
 import xml.etree.ElementTree as ET  # nosec B405
-import zipfile
-import zlib
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from provero.gge_parser import MAX_FIGURE, decode_xml_bytes
+
+if TYPE_CHECKING:
+    import zipfile
+
+# csv, zipfile and zlib are imported where a table is read: an act in XML, the usual case from 1C,
+# does not load them.
 
 MAX_TABULAR_BYTES = 15 * 1024 * 1024  # 15 MiB compressed file size cap
 MAX_XLSX_UNCOMPRESSED_BYTES = 25 * 1024 * 1024  # 25 MiB actual streamed byte cap
@@ -190,6 +194,9 @@ def read_xlsx_sheets(source: Path | bytes) -> list[list[list[str]]]:
     budget = [MAX_XLSX_UNCOMPRESSED_BYTES]
     sheets_rows: list[list[list[str]]] = []
 
+    import zipfile
+    import zlib
+
     try:
         return _read_xlsx_archive(raw, budget, sheets_rows)
     except (
@@ -209,6 +216,8 @@ def read_xlsx_sheets(source: Path | bytes) -> list[list[list[str]]]:
 def _read_xlsx_archive(
     raw: bytes, budget: list[int], sheets_rows: list[list[list[str]]]
 ) -> list[list[list[str]]]:
+    import zipfile
+
     with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
         infos = zf.infolist()
         if len(infos) > MAX_XLSX_ENTRIES:
@@ -278,6 +287,8 @@ def read_csv_rows(path: Path) -> list[list[str]]:
     delimiter = ";" if sample.count(";") >= sample.count(",") else ","
     if "\t" in sample and sample.count("\t") > max(sample.count(";"), sample.count(",")):
         delimiter = "\t"
+    import csv
+
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
     rows: list[list[str]] = []
     for row in reader:

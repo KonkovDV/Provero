@@ -108,6 +108,18 @@ def commit() -> str:
     return result.stdout.strip() or "—"
 
 
+def uncommitted(files: list[Path]) -> list[str]:
+    """Program files that differ from the commit the title page names."""
+    result = subprocess.run(
+        ["git", "status", "--porcelain", "--", *(str(f.relative_to(ROOT)) for f in files)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )  # nosec B603 B607
+    return [line[3:] for line in result.stdout.splitlines() if line.strip()]
+
+
 PAGE_CSS = (
     "@page{size:A4;margin:20mm 20mm 20mm 25mm}"
     "body{margin:0;font-family:'DejaVu Sans Mono','Courier New',monospace;font-size:12pt;line-height:1.5}"
@@ -121,7 +133,9 @@ PAGE_CSS = (
 )
 
 
-def deposit_html(sheets: list[tuple[int, list[str]]], total: int, author: str, frag: bool) -> str:
+def deposit_html(
+    sheets: list[tuple[int, list[str]]], total: int, author: str, frag: bool, dirty: bool = False
+) -> str:
     kept = len(sheets) + 1
     title = (
         '<section class="sheet title">'
@@ -130,7 +144,9 @@ def deposit_html(sheets: list[tuple[int, list[str]]], total: int, author: str, f
         f"{'фрагменты исходного текста' if frag else 'исходный текст'}.</p>"
         f"<p>Правообладатель: {html.escape(author)}.</p>"
         f"<p>Автор: {html.escape(author)}.</p>"
-        f"<p>Версия {__version__}, коммит {commit()}.</p>"
+        f"<p>Версия {__version__}, коммит {commit()}"
+        + (" и изменения после него (просмотр, не для подачи)" if dirty else "")
+        + ".</p>"
         f"<p>Листов в материалах: {kept}"
         + (
             f"; полный исходный текст — {total} листов, номера листов полного текста указаны в скобках"
@@ -169,9 +185,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--first", type=int, default=0, help="fragments: sheets from the beginning")
     parser.add_argument("--last", type=int, default=0, help="fragments: sheets from the end")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "var" / "rospatent")
+    parser.add_argument(
+        "--allow-uncommitted",
+        action="store_true",
+        help="a preview from a working copy with changes; the title page says so",
+    )
     args = parser.parse_args(argv)
 
     files = program_files(args.python_only)
+    changed = uncommitted(files)
+    if changed and not args.allow_uncommitted:
+        print(
+            "Файлы программы изменены после коммита: депонируемый текст не совпал бы с коммитом на "
+            "титульном листе. Сначала закоммитьте изменения: " + ", ".join(changed),
+            file=sys.stderr,
+        )
+        return 1
     lines = printed_lines(files)
     pages = [lines[i : i + LINES_PER_SHEET] for i in range(0, len(lines), LINES_PER_SHEET)]
     total = len(pages)
@@ -190,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page()
-        page.set_content(deposit_html(chosen, total, args.author, frag))
+        page.set_content(deposit_html(chosen, total, args.author, frag, dirty=bool(changed)))
         (args.out_dir / "provero-deposit.pdf").write_bytes(page.pdf(format="A4", prefer_css_page_size=True))
         page.set_content(referat_html(referat))
         (args.out_dir / "provero-referat.pdf").write_bytes(page.pdf(format="A4", prefer_css_page_size=True))

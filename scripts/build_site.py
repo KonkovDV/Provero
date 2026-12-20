@@ -282,6 +282,7 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
         "lab_false_stop_upper": ru_share(lab["construction_false_stop_rate_upper_95"], 2),
         **ai_values(evidence["ai_matching"]),
         **scale_values(evidence["scale"]),
+        **growth_values(evidence["scale_growth"]),
     }
 
 
@@ -298,8 +299,9 @@ def demo_values(protocol: dict[str, Any]) -> dict[str, str]:
 
 def scale_values(scale: list[dict[str, Any]]) -> dict[str, str]:
     """Time on large packages (evidence.json, block scale): a 1 000-line act and a year's archive."""
-    act = next(r for r in scale if r["acts"] == 1 and r["lines_per_act"] == 1000)
-    year = max(scale, key=lambda r: r["acts"] * r["lines_per_act"])
+    coded = [r for r in scale if r.get("kind", "coded") == "coded"]
+    act = next(r for r in coded if r["acts"] == 1 and r["lines_per_act"] == 1000)
+    year = max(coded, key=lambda r: r["acts"] * r["lines_per_act"])
 
     def seconds(value: float) -> str:
         return f"{value:.2f}".replace(".", ",")
@@ -310,6 +312,16 @@ def scale_values(scale: list[dict[str, Any]]) -> dict[str, str]:
         "scale_year_acts": str(year["acts"]),
         "scale_year_lines": ru_int(year["lines_per_act"]),
         "scale_year_positions": ru_int(year["estimate_positions"]),
+    }
+
+
+def growth_values(growth: dict[str, Any]) -> dict[str, str]:
+    """The largest package of the growth check (evidence.json, block scale_growth): time grows in
+    proportion to size up to it, for acts with rate codes and for acts that cite position numbers."""
+    largest = growth["cited"]["largest"]
+    return {
+        "scale_growth_lines": ru_int(largest["lines"]),
+        "scale_growth_positions": ru_int(largest["positions"]),
     }
 
 

@@ -13,6 +13,7 @@ Smeta.ru, and 1C:USO KS-2 exports:
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -88,6 +89,9 @@ _BASE_ALIASES: dict[str, tuple[str, str, Decimal]] = {
 _SCALE_PREFIX_RE = re.compile(r"^([+-]?\d+(?:[.,]\d+)?)\s*(.+)$")
 
 
+# Both functions are pure, and a package names the same few units on thousands of lines: each answer
+# is computed once. An invalid unit raises again on every call: exceptions are not cached.
+@functools.lru_cache(maxsize=4096)
 def parse_unit(raw_unit: str) -> CanonicalUnit:
     """Parse a Russian construction unit (with optional positive numeric multiplier like '100 м3')."""
     cleaned = (
@@ -141,6 +145,7 @@ def parse_unit(raw_unit: str) -> CanonicalUnit:
     )
 
 
+@functools.lru_cache(maxsize=4096)
 def conversion_factor(from_unit: str, to_unit: str) -> Decimal | None:
     """Return strictly positive factor k such that `1 from_unit == k * to_unit`, or None."""
     try:

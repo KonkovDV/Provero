@@ -35,3 +35,78 @@ def test_the_scale_report_writes_numbers_as_russian_texts_do() -> None:
     }
     text = scale.render_markdown(report)
     assert "| 5\u00a0000 | 12\u00a0000 | 12 | 0,53 с | 0,56 с |" in text
+
+
+def test_the_scale_report_shows_how_time_grows_with_size() -> None:
+    step = {"lines": 1000, "positions": 5000, "seconds_min": 0.054}
+    report = {
+        "repeats": 5,
+        "python": "3.11.2",
+        "machine": "x86_64",
+        "cpu_count": 4,
+        "results": [],
+        "growth": {
+            "coded": {"steps": [step, {**step, "seconds_min": 0.11}], "exponent": 1.09},
+            "cited": {"steps": [step, {**step, "seconds_min": 0.12}], "exponent": 1.06},
+        },
+    }
+    text = scale.render_markdown(report)
+    assert "| с шифрами расценок | 54\u00a0мс | 110\u00a0мс | 1,09 |" in text
+    assert "| без шифров, по номерам позиций | 54\u00a0мс | 120\u00a0мс | 1,06 |" in text
+
+
+def test_amdahl_bounds_what_a_faster_part_gives_the_whole() -> None:
+    from reliability_lab.speed import amdahl
+
+    assert amdahl(0.0, 100.0) == 1.0
+    assert amdahl(1.0, 8.0) == 8.0
+    assert round(amdahl(0.24, 7.6), 2) == 1.26
+
+
+def test_the_speed_report_states_the_bound_in_russian_numbers() -> None:
+    from reliability_lab.speed import render_markdown
+
+    report = {
+        "python": "3.11.2",
+        "machine": "x86_64",
+        "core_runs": 5,
+        "cli_runs": 21,
+        "base": "9e73f60",
+        "rust": True,
+        "packages": [
+            {"key": "act", "label": "акт на 1 000 строк", "base_ms": 47.0, "python_ms": 23.0, "rust_ms": 3.0}
+        ],
+        "cli": {
+            "ms": 97.0,
+            "base_ms": 134.0,
+            "check_share": 0.24,
+            "rust_check_speedup": 7.6,
+            "call_speedup_bound": 1.27,
+        },
+    }
+    text = render_markdown(report)
+    assert (
+        "| акт на 1 000 строк | 47\u00a0мс | 23\u00a0мс, в 2,0 раза быстрее | 3,0\u00a0мс, в 7,7 раза быстрее Python |"
+        in text
+    )
+    assert "p = 0,24, r = 7,6: вызов стал бы быстрее не больше чем в 1,3 раза" in text
+    assert "медиана из 21 запуска" in text
+
+
+def test_the_differential_report_names_every_kind_of_input() -> None:
+    from reliability_lab.differential import render_markdown
+
+    report = {
+        "base": "9e73f60",
+        "packages": 3,
+        "parser_inputs": 2,
+        "by_kind": {"стенд": 2, "пример": 1, "разбор акта": 2},
+        "differences": 0,
+        "first_differences": [],
+    }
+    text = render_markdown(report)
+    assert "Пакетов: 3, входов разборщиков: 2. Все результаты и все ошибки совпали байт в байт." in text
+    assert "| разбор акта | 2 |" in text
+    assert "Расхождений: 1. Первые: стенд." in render_markdown(
+        {**report, "differences": 1, "first_differences": ["стенд"]}
+    )

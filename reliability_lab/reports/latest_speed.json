@@ -1,0 +1,42 @@
+{
+  "schema": "provero.speed.v1",
+  "python": "3.13.18",
+  "machine": "x86_64",
+  "core_runs": 5,
+  "cli_runs": 21,
+  "packages": [
+    {
+      "key": "act",
+      "label": "акт на 1 000 строк, смета на 2 000 позиций",
+      "python_ms": 22.7,
+      "base_ms": 47.0,
+      "rust_ms": 3.09,
+      "rust_same": true
+    },
+    {
+      "key": "year",
+      "label": "архив за год: 12 актов по 1 000 строк, смета на 5 000 позиций",
+      "python_ms": 175.7,
+      "base_ms": 343.6,
+      "rust_ms": 16.68,
+      "rust_same": true
+    },
+    {
+      "key": "cited",
+      "label": "акт без шифров: 1 000 строк по номерам позиций, смета на 5 000",
+      "python_ms": 57.0,
+      "base_ms": 234.7,
+      "rust_ms": 7.74,
+      "rust_same": true
+    }
+  ],
+  "cli": {
+    "ms": 107.0,
+    "base_ms": 148.3,
+    "check_share": 0.212,
+    "rust_check_speedup": 7.3,
+    "call_speedup_bound": 1.22
+  },
+  "base": "9e73f60",
+  "rust": true
+}

@@ -45,3 +45,7 @@ _site/
 
 # Documents under NDA (interview notes, letters of intent): kept next to the project, never published.
 nda/
+
+# Замер на Rust (reliability_lab/rust_probe): сборка и lock-файл Cargo остаются на машине, которая меряет.
+reliability_lab/rust_probe/target/
+reliability_lab/rust_probe/Cargo.lock

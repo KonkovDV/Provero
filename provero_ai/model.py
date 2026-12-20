@@ -30,6 +30,17 @@ def model_dir() -> Path:
     return Path(os.environ.get("PROVERO_AI_MODEL_DIR", DEFAULT_DIR))
 
 
+def default_threads() -> int:
+    """Processor threads for the model: `PROVERO_AI_THREADS`, or up to four of the machine's cores."""
+    raw = os.environ.get("PROVERO_AI_THREADS", "").strip()
+    if raw:
+        threads = int(raw)
+        if threads < 1:
+            raise ValueError(f"PROVERO_AI_THREADS must be a positive number, got {raw!r}")
+        return threads
+    return max(1, min(4, os.cpu_count() or 1))
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -89,10 +100,21 @@ class OnnxEmbedder:
     The same text gives the same vector on the same machine; nothing leaves the process. On start the
     embedder checks three fixed texts against `golden.json`: if this machine's vectors drift from the
     ones the evaluation was made with, it refuses rather than propose with an unmeasured model.
+
+    Speed without other vectors. Texts go to the model in batches of similar length, so a batch carries
+    little padding; a padded token is masked out and changes no sum over the real ones. The model's
+    operations split work between threads by rows and heads, never inside one sum. The evaluation
+    (`python -m provero_ai evaluate`) checks both on every run: its vectors on several threads and in
+    other batches must equal, bit for bit, those of one thread in the old order of batches.
     """
 
     def __init__(
-        self, directory: Path | None = None, *, check: bool = True, prefixes: dict[str, str] | None = None
+        self,
+        directory: Path | None = None,
+        *,
+        check: bool = True,
+        prefixes: dict[str, str] | None = None,
+        threads: int | None = None,
     ) -> None:
         directory = directory or model_dir()
         if check and (problems := verify(directory)):
@@ -114,24 +136,40 @@ class OnnxEmbedder:
         self._tokenizer.enable_truncation(max_length=int(MANIFEST["max_tokens"]))
         self._tokenizer.enable_padding()
         options = ort.SessionOptions()
-        options.intra_op_num_threads = 1  # one thread: the same order of sums, the same vectors
+        self.threads = threads if threads is not None else default_threads()
+        options.intra_op_num_threads = self.threads
+        options.inter_op_num_threads = 1
         self._session = ort.InferenceSession(
             str(directory / "onnx" / "model.onnx"), sess_options=options, providers=["CPUExecutionProvider"]
         )
         self._inputs = {i.name for i in self._session.get_inputs()}
-        self.runtime = {"onnxruntime": ort.__version__, "numpy": np.__version__}
+        self.runtime = {"onnxruntime": ort.__version__, "numpy": np.__version__, "threads": self.threads}
         if check:
             self.check_golden()
 
-    def embed(self, texts: Sequence[str], kind: str = "query", batch: int = 32) -> list[Vector]:
+    def embed(self, texts: Sequence[str], kind: str = "query", batch: int = 16) -> list[Vector]:
+        """One vector per text, in the order given.
+
+        The texts are tokenized once and sent shortest first, `batch` at a time, each batch cut to its
+        longest text: a batch of short work names no longer carries the padding of a long one. The
+        model's time grows with the tokens it reads, and the padding was 69 % on top of the real ones
+        in the evaluation's acts.
+        """
+        if not texts:
+            return []
         np = self._np
         prefix = self.prefixes[kind]
-        vectors: list[Vector] = []
-        for start in range(0, len(texts), batch):
-            chunk = [prefix + text for text in texts[start : start + batch]]
-            encoded = self._tokenizer.encode_batch(chunk)
-            ids = np.array([e.ids for e in encoded], dtype=np.int64)
-            mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
+        encoded = self._tokenizer.encode_batch([prefix + text for text in texts])
+        all_ids = np.array([e.ids for e in encoded], dtype=np.int64)
+        all_mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
+        lengths = all_mask.sum(axis=1)
+        order = sorted(range(len(texts)), key=lambda i: (int(lengths[i]), i))
+        vectors: list[Vector | None] = [None] * len(texts)
+        for start in range(0, len(order), batch):
+            rows = order[start : start + batch]
+            width = int(lengths[rows].max())
+            ids = all_ids[rows, :width]
+            mask = all_mask[rows, :width]
             feeds = {"input_ids": ids, "attention_mask": mask}
             if "token_type_ids" in self._inputs:
                 feeds["token_type_ids"] = np.zeros_like(ids)
@@ -139,8 +177,9 @@ class OnnxEmbedder:
             weights = mask[..., None].astype(np.float32)
             pooled = (states * weights).sum(axis=1) / np.clip(weights.sum(axis=1), 1e-9, None)
             pooled = pooled / np.linalg.norm(pooled, axis=1, keepdims=True)
-            vectors.extend(tuple(float(x) for x in row) for row in pooled)
-        return vectors
+            for row, vector in zip(rows, pooled, strict=True):
+                vectors[row] = tuple(float(x) for x in vector)
+        return [v for v in vectors if v is not None]
 
     def golden(self) -> list[list[float]]:
         """The fixed texts' full vectors, rounded to six places, as `golden.json` stores them."""

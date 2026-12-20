@@ -1,39 +1,105 @@
 {
   "schema": "provero.scale.v1",
   "repeats": 5,
+  "growth": {
+    "coded": {
+      "steps": [
+        {
+          "lines": 500,
+          "positions": 2500,
+          "seconds_min": 0.0238
+        },
+        {
+          "lines": 1000,
+          "positions": 5000,
+          "seconds_min": 0.0453
+        },
+        {
+          "lines": 2000,
+          "positions": 10000,
+          "seconds_min": 0.1033
+        },
+        {
+          "lines": 4000,
+          "positions": 20000,
+          "seconds_min": 0.2161
+        }
+      ],
+      "exponent": 1.07
+    },
+    "cited": {
+      "steps": [
+        {
+          "lines": 500,
+          "positions": 2500,
+          "seconds_min": 0.0237
+        },
+        {
+          "lines": 1000,
+          "positions": 5000,
+          "seconds_min": 0.0481
+        },
+        {
+          "lines": 2000,
+          "positions": 10000,
+          "seconds_min": 0.1105
+        },
+        {
+          "lines": 4000,
+          "positions": 20000,
+          "seconds_min": 0.2172
+        }
+      ],
+      "exponent": 1.08
+    }
+  },
   "python": "3.13.18",
   "machine": "x86_64",
   "cpu_count": 4,
   "results": [
     {
       "label": "акт на 100 строк",
+      "kind": "coded",
       "estimate_positions": 500,
       "acts": 1,
       "lines_per_act": 100,
       "lines_total": 100,
       "findings": 1,
-      "seconds_median": 0.012,
-      "seconds_max": 0.013
+      "seconds_median": 0.005,
+      "seconds_max": 0.006
     },
     {
       "label": "акт на 1 000 строк",
+      "kind": "coded",
       "estimate_positions": 2000,
       "acts": 1,
       "lines_per_act": 1000,
       "lines_total": 1000,
       "findings": 1,
-      "seconds_median": 0.07,
-      "seconds_max": 0.073
+      "seconds_median": 0.026,
+      "seconds_max": 0.032
     },
     {
       "label": "архив объекта за год: 12 актов по 1 000 строк",
+      "kind": "coded",
       "estimate_positions": 5000,
       "acts": 12,
       "lines_per_act": 1000,
       "lines_total": 12000,
       "findings": 12,
-      "seconds_median": 0.534,
-      "seconds_max": 0.559
+      "seconds_median": 0.167,
+      "seconds_max": 0.198
+    },
+    {
+      "label": "акт без шифров расценок: 1 000 строк по номерам позиций",
+      "kind": "cited",
+      "estimate_positions": 5000,
+      "acts": 1,
+      "lines_per_act": 1000,
+      "lines_total": 1000,
+      "findings": 1,
+      "seconds_median": 0.051,
+      "seconds_max": 0.051
     }
   ]
 }

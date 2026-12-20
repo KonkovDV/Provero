@@ -10,12 +10,18 @@ times; the report keeps the median and the slowest run, so one slow pass does no
 
 The packages are synthetic and every line is clean except one line per act with a volume over the
 estimate: the audit has to find exactly those, so a fast but wrong run fails here.
+
+Two kinds of act: lines with a rate code, as 1C exports them, and a hand-made act with «--» for the
+code that links each line by the estimate position number it cites. The second kind once cost a pass
+over the whole estimate for every line. The growth check doubles a package three times and fits the
+exponent of time against size: 1 means linear, 2 would mean every line scans the estimate.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import statistics
@@ -33,29 +39,35 @@ ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ROOT / "reliability_lab" / "reports"
 KEY = b"provero-scale-benchmark-key"
 UNITS = ("м3", "т", "м2", "шт")
-# (label, estimate positions, acts, lines per act)
+# (label, estimate positions, acts, lines per act, kind): "coded" lines carry a rate code, "cited"
+# lines carry «--» and the number of the estimate position.
 SIZES = (
-    ("акт на 100 строк", 500, 1, 100),
-    ("акт на 1 000 строк", 2_000, 1, 1_000),
-    ("архив объекта за год: 12 актов по 1 000 строк", 5_000, 12, 1_000),
+    ("акт на 100 строк", 500, 1, 100, "coded"),
+    ("акт на 1 000 строк", 2_000, 1, 1_000, "coded"),
+    ("архив объекта за год: 12 актов по 1 000 строк", 5_000, 12, 1_000, "coded"),
+    ("акт без шифров расценок: 1 000 строк по номерам позиций", 5_000, 1, 1_000, "cited"),
 )
 REPEATS = 5
+# The growth check: one act of `lines` lines against `positions` positions, the package doubled each step.
+GROWTH_STEPS = ((500, 2_500), (1_000, 5_000), (2_000, 10_000), (4_000, 20_000))
+GROWTH_REPEATS = 3
 
 
-def make_estimate(positions: int) -> str:
+def make_estimate(positions: int, numbered: bool = False) -> str:
     items = []
     for i in range(positions):
         unit = UNITS[i % len(UNITS)]
         price = Decimal(1_000 + (i * 37) % 9_000)
+        number = f' number="{i + 1}"' if numbered else ""
         items.append(
-            f'  <Item code="GESN-{i:05d}" name="Работа {i}" unit="{unit}" grade="B25" '
+            f'  <Item code="GESN-{i:05d}"{number} name="Работа {i}" unit="{unit}" grade="B25" '
             f'qty="100000" unitPrice="{price:.2f}"/>'
         )
     body = "\n".join(items)
     return f'<?xml version="1.0" encoding="UTF-8"?>\n<GgeEstimate objectId="SCALE-OBJECT">\n{body}\n</GgeEstimate>\n'
 
 
-def make_act(act_no: int, lines: int, positions: int) -> str:
+def make_act(act_no: int, lines: int, positions: int, cited: bool = False) -> str:
     rows = []
     for n in range(lines):
         i = (act_no * lines + n) % positions
@@ -64,8 +76,9 @@ def make_act(act_no: int, lines: int, positions: int) -> str:
         # The first line of every act bills more than the whole estimate holds: one finding per act.
         qty = Decimal(200_000) if n == 0 else Decimal(1 + n % 7)
         total = (qty * price).quantize(Decimal("0.01"))
+        link = f'code="--" estimatePosition="{i + 1}"' if cited else f'code="GESN-{i:05d}"'
         rows.append(
-            f'  <Line lineNo="{n + 1}" code="GESN-{i:05d}" unit="{unit}" grade="B25" '
+            f'  <Line lineNo="{n + 1}" {link} unit="{unit}" grade="B25" '
             f'qty="{qty}" unitPrice="{price:.2f}" total="{total:.2f}"/>'
         )
     body = "\n".join(rows)
@@ -94,11 +107,43 @@ def run_once(estimate: str, acts: list[str]) -> tuple[float, dict]:
     return time.perf_counter() - start, protocol
 
 
+def package(positions: int, act_count: int, lines: int, kind: str) -> tuple[str, list[str]]:
+    cited = kind == "cited"
+    estimate = make_estimate(positions, numbered=cited)
+    return estimate, [make_act(n, lines, positions, cited=cited) for n in range(act_count)]
+
+
+def growth_exponent(sizes: list[int], seconds: list[float]) -> float:
+    """The least-squares slope of log(time) against log(size): 1 for linear growth, 2 for quadratic."""
+    xs, ys = [math.log(s) for s in sizes], [math.log(t) for t in seconds]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / sum((x - mx) ** 2 for x in xs)
+
+
+def measure_growth() -> dict:
+    """Double a package three times, for each kind of act, and fit how time grows with its size."""
+    out: dict[str, dict] = {}
+    for kind in ("coded", "cited"):
+        sizes, best = [], []
+        for lines, positions in GROWTH_STEPS:
+            estimate, acts = package(positions, 1, lines, kind)
+            times = [run_once(estimate, acts)[0] for _ in range(GROWTH_REPEATS)]
+            sizes.append(lines + positions)
+            best.append(min(times))
+        out[kind] = {
+            "steps": [
+                {"lines": lines, "positions": positions, "seconds_min": round(t, 4)}
+                for (lines, positions), t in zip(GROWTH_STEPS, best, strict=True)
+            ],
+            "exponent": round(growth_exponent(sizes, best), 2),
+        }
+    return out
+
+
 def measure() -> dict:
     results = []
-    for label, positions, act_count, lines in SIZES:
-        estimate = make_estimate(positions)
-        acts = [make_act(n, lines, positions) for n in range(act_count)]
+    for label, positions, act_count, lines, kind in SIZES:
+        estimate, acts = package(positions, act_count, lines, kind)
         times = []
         protocol: dict = {}
         for _ in range(REPEATS):
@@ -112,6 +157,7 @@ def measure() -> dict:
         results.append(
             {
                 "label": label,
+                "kind": kind,
                 "estimate_positions": positions,
                 "acts": act_count,
                 "lines_per_act": lines,
@@ -124,6 +170,7 @@ def measure() -> dict:
     return {
         "schema": "provero.scale.v1",
         "repeats": REPEATS,
+        "growth": measure_growth(),
         "python": platform.python_version(),
         "machine": platform.machine(),
         "cpu_count": os.cpu_count(),
@@ -141,6 +188,34 @@ def ru_int(value: int) -> str:
     return f"{value:,}".replace(",", "\u00a0")
 
 
+def ru_ms(seconds: float) -> str:
+    """0.0213 -> «21 мс»."""
+    return f"{round(seconds * 1000)}\u00a0мс"
+
+
+def render_growth(growth: dict) -> str:
+    names = {"coded": "с шифрами расценок", "cited": "без шифров, по номерам позиций"}
+    steps = growth["coded"]["steps"]
+    head = " | ".join(f"{ru_int(st['lines'])} строк, {ru_int(st['positions'])} позиций" for st in steps)
+    rows = "\n".join(
+        f"| {names[kind]} | "
+        + " | ".join(ru_ms(st["seconds_min"]) for st in growth[kind]["steps"])
+        + f" | {growth[kind]['exponent']:.2f}".replace(".", ",")
+        + " |"
+        for kind in ("coded", "cited")
+    )
+    return (
+        "\n## Как время растёт с размером пакета\n\n"
+        "Пакет из одного акта удваивается три раза: строки акта и позиции сметы вместе. Показатель — "
+        "наклон прямой через точки «размер — время» в логарифмах. При 1 время растёт пропорционально "
+        "размеру; при 2 каждая строка перебирала бы всю смету. В таблице лучший из "
+        f"{GROWTH_REPEATS} прогонов.\n\n"
+        f"| Акт | {head} | Показатель |\n"
+        "| --- |" + " ---: |" * (len(steps) + 1) + "\n"
+        f"{rows}\n"
+    )
+
+
 def render_markdown(report: dict) -> str:
     rows = "\n".join(
         f"| {r['label']} | {ru_int(r['estimate_positions'])} | {ru_int(r['lines_total'])} | {r['findings']} | "
@@ -156,7 +231,7 @@ def render_markdown(report: dict) -> str:
         f"Python {report['python']}, {report['machine']}, процессоров: {report['cpu_count']}.\n\n"
         "| Пакет | Позиций в смете | Строк в актах | Найдено расхождений | Медиана | Самый медленный |\n"
         "| --- | ---: | ---: | ---: | ---: | ---: |\n"
-        f"{rows}\n"
+        f"{rows}\n" + (render_growth(report["growth"]) if "growth" in report else "")
     )
 
 
@@ -174,6 +249,8 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{r['label']}: {r['lines_total']} lines, median {r['seconds_median']} s, max {r['seconds_max']} s"
         )
+    for kind, g in report["growth"].items():
+        print(f"growth exponent, {kind} acts: {g['exponent']}")
     return 0
 
 

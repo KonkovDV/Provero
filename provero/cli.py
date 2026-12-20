@@ -23,19 +23,18 @@ from pathlib import Path
 from typing import Any
 
 from provero import __version__
-from provero.anonymizer import ConstructionAnonymizer
 from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.gge_parser import decode_xml_bytes
 from provero.kernel import ProveroKernel
-from provero.mandat_engine import AuthorityPackage
 from provero.messages_ru import detail_ru
 from provero.model_matches import ModelMatches, load_model_matches
-from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
-from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 from provero.strict_json import MAX_JSON_BYTES, loads_strict
 from provero.tabular_io import load_tabular_ks6a, read_ks2_text
 from provero.wdl import VerificationLevel, WDLContract
+
+# The modules of the other commands (the authority check, the anonymizer, the notary, the HTML and
+# Markdown reports) are imported where their command runs: an audit called from 1C does not load them.
 
 
 def _emit_error(message: str, code: str = "CLI_INPUT_ERROR") -> int:
@@ -416,14 +415,21 @@ def main(argv: list[str] | None = None) -> int:
             rendered = json.dumps(output_obj, indent=2, ensure_ascii=False)
             if args.out:
                 args.out.write_text(rendered + "\n", encoding="utf-8")
-            if args.report_md:
-                args.report_md.write_text(render_shadow_audit_markdown(report, proto_1c), encoding="utf-8")
-            if args.report_html:
-                args.report_html.write_text(render_shadow_audit_html(report, proto_1c), encoding="utf-8")
+            if args.report_md or args.report_html:
+                from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
+
+                if args.report_md:
+                    args.report_md.write_text(
+                        render_shadow_audit_markdown(report, proto_1c), encoding="utf-8"
+                    )
+                if args.report_html:
+                    args.report_html.write_text(render_shadow_audit_html(report, proto_1c), encoding="utf-8")
             print(rendered)
             return 0 if report["final_verdict"] == "VERIFIED" else 2
 
         if args.command == "mandat":
+            from provero.mandat_engine import AuthorityPackage
+
             raw_pkg = loads_strict(args.package.read_text(encoding="utf-8"))
             if not isinstance(raw_pkg, dict):
                 raise ValueError("--package JSON must be an object")
@@ -490,6 +496,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report["final_verdict"] == "APPROVE" else 2
 
         if args.command == "anonymize":
+            from provero.anonymizer import ConstructionAnonymizer
+
             scale = _parse_optional_decimal(args.price_scale, "price-scale")
             if scale is None:
                 raise ValueError("--price-scale must be a positive Decimal")
@@ -518,6 +526,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "verify-protocol":
+            from provero.notary import verify_1c_protocol_independently
+
             sign_key = _resolve_signing_key(args.signing_key_file)
             proof_hashes: list[str] | None = None
             if args.proof_json is not None:

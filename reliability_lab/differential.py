@@ -1,0 +1,500 @@
+"""The same inputs through two versions of the code: every result and every error must match byte for byte.
+
+A speed-up, a refactoring or a cleanup must not change what the check finds. This builds one corpus
+of inputs, writes it once and runs it through this working tree and through an earlier revision (a git
+worktree), each in its own `python -S` process, and compares the canonical form of every outcome:
+
+- the calls the 600-package bench makes, as it makes them;
+- every example in examples/, alone, with the KS-6a journal and with a VAT rate, and damaged copies of
+  them the way tests/test_fuzz_parsers.py damages them;
+- the packages of the scale benchmark, the year's archive included;
+- random packages built to hit the corners: attribute names in any case, the same name twice, blank
+  values, sections, storno acts, grades in work names, scaled units, cited positions, KS-6a journals.
+
+An outcome is the full audit result (every finding, sum and checked act, timing left out) or the type
+and text of the error; the estimate and act parsers are compared on their own as well.
+
+    python -m reliability_lab.differential --base 9e73f60          # reliability_lab/reports/DIFFERENTIAL_REPORT.md
+    python -m reliability_lab.differential --base 9e73f60 --quick  # a smaller corpus, no report
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pickle  # nosec B403 - the corpus is written and read by this module only
+import random
+import subprocess  # nosec B404 - runs this repository's code and git, never input text
+import sys
+import tempfile
+from collections.abc import Callable
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+REPORTS = ROOT / "reliability_lab" / "reports"
+EXAMPLES = ROOT / "examples"
+
+Package = tuple[str, str, list[str], dict[str, Any]]  # label, estimate, acts, keyword arguments
+
+# Runs in a fresh `python -S` with one tree on the path: prints one SHA-256 per outcome.
+_CHILD = r"""
+import dataclasses, hashlib, json, pickle, sys
+from decimal import Decimal
+sys.path.insert(0, sys.argv[1])
+import provero.gge_parser as g
+
+def canon(obj):
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        out = {"__type__": type(obj).__name__}
+        for f in dataclasses.fields(obj):
+            if f.name != "elapsed_ms":
+                out[f.name] = canon(getattr(obj, f.name))
+        return out
+    if isinstance(obj, Decimal):
+        return "D:" + repr(obj)
+    if isinstance(obj, dict):
+        return {repr(k): canon(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [canon(v) for v in obj]
+    if isinstance(obj, (set, frozenset)):
+        return sorted(repr(v) for v in obj)
+    if hasattr(obj, "isoformat"):
+        return "T:" + obj.isoformat()
+    return obj
+
+def outcome(fn, *args, **kwargs):
+    try:
+        value = canon(fn(*args, **kwargs))
+    except Exception as exc:
+        value = {"error": type(exc).__name__, "message": str(exc)}
+    text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+with open(sys.argv[2], "rb") as handle:
+    corpus = pickle.load(handle)
+hashes = [outcome(g.audit_construction_package, e, a, **k) for _, e, a, k in corpus["packages"]]
+for kind, text in corpus["parser_inputs"]:
+    hashes.append(outcome(g.parse_estimate_full if kind == "estimate" else g.parse_ks2_act_full, text))
+print(json.dumps(hashes))
+"""
+
+
+# --- the corpus -------------------------------------------------------------------------------------
+
+
+def bench_calls() -> tuple[list[Package], list[tuple[str, str]]]:
+    """The calls the bench makes, recorded as it runs (its own seed)."""
+    import reliability_lab.runner as runner
+
+    packages: list[Package] = []
+    parser_inputs: list[tuple[str, str]] = []
+    names = (
+        "prior_ks6a_cumulative",
+        "material_substitution_risk_ratio",
+        "known_prior_act_ids",
+        "vat_rate_pct",
+        "confirmed_matches",
+    )
+    originals = {
+        name: getattr(runner, name)
+        for name in ("audit_construction_package", "parse_estimate_full", "parse_ks2_act_full")
+    }
+
+    def audit(gge_xml: str, ks2_acts_xml: list[str], *args: Any, **kwargs: Any) -> Any:
+        packages.append(
+            ("стенд", gge_xml, list(ks2_acts_xml), {**dict(zip(names, args, strict=False)), **kwargs})
+        )
+        return originals["audit_construction_package"](gge_xml, ks2_acts_xml, *args, **kwargs)
+
+    def estimate(text: str) -> Any:
+        parser_inputs.append(("estimate", text))
+        return originals["parse_estimate_full"](text)
+
+    def act(text: str) -> Any:
+        parser_inputs.append(("act", text))
+        return originals["parse_ks2_act_full"](text)
+
+    spies = {"audit_construction_package": audit, "parse_estimate_full": estimate, "parse_ks2_act_full": act}
+    for name, spy in spies.items():
+        setattr(runner, name, spy)
+    try:
+        rng = random.Random(20261218)
+        runner.run_construction_suite(rng)
+        runner.run_red_team_suite(rng)
+    finally:
+        for name, original in originals.items():
+            setattr(runner, name, original)
+    return packages, parser_inputs
+
+
+def _mutations(data: bytes, rng: random.Random, rounds: int) -> list[bytes]:
+    """Damaged copies, as tests/test_fuzz_parsers.py makes them."""
+    out = []
+    for _ in range(rounds):
+        buf = bytearray(data)
+        for _ in range(rng.randint(1, 4)):
+            if not buf:
+                break
+            kind, i = rng.randrange(5), rng.randrange(len(buf))
+            if kind == 0:
+                buf[i] = rng.randrange(256)
+            elif kind == 1:
+                del buf[i : i + rng.randint(1, 64)]
+            elif kind == 2:
+                buf[i:i] = buf[i : min(len(buf), i + rng.randint(1, 64))]
+            elif kind == 3:
+                buf[i:i] = bytes(rng.randrange(256) for _ in range(rng.randint(1, 16)))
+            else:
+                del buf[i:]
+        out.append(bytes(buf))
+    return out
+
+
+def example_inputs(rounds: int) -> tuple[list[Package], list[tuple[str, str]]]:
+    from provero.gge_parser import decode_xml_bytes
+    from provero.tabular_io import tabular_ks2_to_xml
+
+    estimates = [
+        decode_xml_bytes(p.read_bytes(), p.name)
+        for p in sorted(EXAMPLES.iterdir())
+        if p.suffix in (".xml", ".gge") and "ks2" not in p.name
+    ]
+    acts = [decode_xml_bytes(p.read_bytes(), p.name) for p in sorted(EXAMPLES.glob("ks2*.xml"))]
+    acts += [
+        tabular_ks2_to_xml(p) for p in sorted(EXAMPLES.glob("ks2*.csv")) + sorted(EXAMPLES.glob("ks2*.xlsx"))
+    ]
+    raw = json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8"))
+    prior = {k: Decimal(str(v)) for k, v in raw.items()} if isinstance(raw, dict) else {}
+    packages: list[Package] = []
+    parser_inputs = [("estimate", e) for e in estimates] + [("act", a) for a in acts]
+    for e in estimates:
+        for a in acts:
+            packages.append(("пример", e, [a], {}))
+            packages.append(("пример с КС-6а", e, [a], {"prior_ks6a_cumulative": prior}))
+            packages.append(
+                ("пример с НДС", e, [a], {"vat_rate_pct": Decimal("20"), "prior_ks6a_cumulative": {}})
+            )
+        packages.append(("все акты примера", e, acts, {"prior_ks6a_cumulative": {}}))
+    rng = random.Random(20261219)
+    for e in estimates[:4]:
+        for m in _mutations(e.encode("utf-8"), rng, rounds):
+            text = m.decode("utf-8", "replace")
+            parser_inputs.append(("estimate", text))
+            packages.append(("испорченная смета", text, [acts[0]], {}))
+    for a in acts:
+        for m in _mutations(a.encode("utf-8"), rng, rounds):
+            text = m.decode("utf-8", "replace")
+            parser_inputs.append(("act", text))
+            packages.append(("испорченный акт", estimates[0], [text], {}))
+    return packages, parser_inputs
+
+
+def scale_inputs(quick: bool) -> list[Package]:
+    from reliability_lab import scale
+
+    sizes = scale.SIZES[:2] if quick else scale.SIZES
+    out: list[Package] = []
+    for label, positions, acts, lines, kind in sizes:
+        estimate, texts = scale.package(positions, acts, lines, kind)
+        out.append((label, estimate, texts, {"prior_ks6a_cumulative": {}}))
+    return out
+
+
+_CASES: tuple[Callable[[str], str], ...] = (str, str.lower, str.upper, lambda s: s[:1].upper() + s[1:])
+_UNITS = (
+    "м3",
+    "м³",
+    "куб.м",
+    "100 м3",
+    "1000 м3 грунта",
+    "т",
+    "тн",
+    "кг",
+    "м2",
+    "кв. м",
+    "шт",
+    "шт.",
+    "компл",
+)
+_UNITS_ANY = (
+    *_UNITS,
+    "1 т конструкций",
+    "м",
+    "п.м.",
+    "100 м",
+    "10 шт",
+    "пог. м",
+    "0 м3",
+    "-5 м3",
+    "abc",
+    "",
+    " ",
+)
+_GRADES = ("B25", "В25", "B 25", "B30", "B15", "A500C", "А500С", "A240", "D500", "M300", "B7,5", "", " ")
+_NAMES = (
+    "Бетон B25 для фундамента",
+    "Бетон В30",
+    "Арматура A500C",
+    "Кладка D500 и D600",
+    "Работа",
+    "",
+    "Бетон B15, B25",
+)
+
+
+def _attr(rng: random.Random, name: str, value: str) -> str:
+    """An attribute in a random case, now and then after another case of the same name."""
+    key = rng.choice(_CASES)(name)
+    parts = []
+    if rng.random() < 0.08:
+        other = rng.choice(_CASES)(name)
+        if other != key:
+            parts.append(f'{other}="{rng.choice(["", " ", value + "9"])}"')
+    parts.append(f'{key}="{value}"')
+    return " ".join(parts)
+
+
+def _estimate(rng: random.Random, n: int) -> tuple[str, list[tuple[str, str, str]]]:
+    sections = [""] if rng.random() < 0.5 else ["1", "2", "3"]
+    codes = [f"ГЭСН 06-01-{rng.randint(1, max(2, n // 2)):03d}-0{rng.randint(1, 3)}" for _ in range(n)]
+    seen: set[tuple[str, str]] = set()
+    by_section: dict[str, list[str]] = {s: [] for s in sections}
+    refs = []
+    for i in range(n):
+        section, code = rng.choice(sections), codes[i]
+        if (section, code) in seen:
+            continue
+        seen.add((section, code))
+        unit = rng.choice(_UNITS)
+        attrs = [
+            _attr(rng, "code", code),
+            _attr(rng, "name", rng.choice(_NAMES)),
+            _attr(rng, "unit", unit),
+            _attr(rng, "qty", str(rng.randint(0, 5000))),
+        ]
+        r = rng.random()
+        if r < 0.7:
+            price = f"{rng.randint(1, 99999)}.{rng.randint(0, 99):02d}"
+            attrs.append(_attr(rng, rng.choice(["unitPrice", "price", "priceCurr"]), price))
+        elif r < 0.85:
+            attrs.append(
+                _attr(
+                    rng, rng.choice(["basePrice", "pz"]), f"{rng.randint(1, 9999)}.{rng.randint(0, 99):02d}"
+                )
+            )
+            if rng.random() < 0.5:
+                attrs.append(_attr(rng, "index", f"{rng.randint(1, 15)}.{rng.randint(0, 99):02d}"))
+        if rng.random() < 0.6:
+            attrs.append(_attr(rng, rng.choice(["grade", "materialGrade"]), rng.choice(_GRADES)))
+        if rng.random() < 0.7:
+            attrs.append(_attr(rng, rng.choice(["number", "num"]), str(rng.randint(1, max(2, n)))))
+        rng.shuffle(attrs)
+        tag = rng.choice(["Item", "Item", "Position", "item"])
+        body = ""
+        if r >= 0.85:
+            body = (
+                f"<Cost>{rng.randint(1, 999999)}.{rng.randint(0, 99):02d}</Cost>"
+                if rng.random() < 0.8
+                else "<Total>7</Total>"
+            )
+        by_section[section].append(
+            f"<{tag} {' '.join(attrs)}>{body}</{tag}>" if body else f"<{tag} {' '.join(attrs)}/>"
+        )
+        refs.append((section, code, unit))
+    root = [_attr(rng, "objectId", f"OBJ-{rng.randint(1, 99)}")]
+    if rng.random() < 0.5:
+        root.append(
+            _attr(rng, "vatRate", rng.choice(["20", "22", "0", "5"]) if rng.random() < 0.95 else "120")
+        )
+    if rng.random() < 0.3:
+        root.append(_attr(rng, "index", rng.choice(["1.5", "8,12", "2"]) if rng.random() < 0.9 else "0"))
+    if sections == [""]:
+        body = "\n".join(by_section[""])
+    else:
+        body = "\n".join(
+            f"<Section {_attr(rng, rng.choice(['number', 'code', 'caption']), s)}>{''.join(by_section[s])}</Section>"
+            for s in sections
+        )
+    return f"<GgeEstimate {' '.join(root)}>{body}</GgeEstimate>", refs
+
+
+def _act(
+    rng: random.Random, act_id: str, refs: list[tuple[str, str, str]], lines: int, storno: str | None
+) -> str:
+    rows = []
+    for k in range(lines):
+        section, code, unit = rng.choice(refs) if refs else ("", "X", "м3")
+        r = rng.random()
+        if r < 0.08:
+            code = rng.choice(["--", "—", "", " - "])
+        elif r < 0.12:
+            code = code.lower().replace(" ", "")
+        elif r < 0.15:
+            code = "ГЭСН 99-99-999-99"
+        qty, price = rng.randint(1, 300), rng.randint(1, 99999)
+        if storno:
+            qty = -qty
+        total = qty * price + (rng.choice([1, -1, 1000]) if rng.random() < 0.05 else 0)
+        attrs = [
+            _attr(rng, "code", code),
+            _attr(rng, "qty", str(qty)),
+            _attr(rng, "unitPrice", f"{price}.00"),
+            _attr(rng, "total", f"{total}.00"),
+            _attr(rng, "unit", rng.choice([unit, unit, rng.choice(_UNITS_ANY)])),
+        ]
+        if rng.random() < 0.9:
+            attrs.append(_attr(rng, "lineNo", str(k + 1 if rng.random() < 0.998 else 1)))
+        if section and rng.random() < 0.7:
+            attrs.append(_attr(rng, "section", section))
+        if rng.random() < 0.5:
+            attrs.append(_attr(rng, rng.choice(["grade", "materialGrade"]), rng.choice(_GRADES)))
+        if rng.random() < 0.5:
+            attrs.append(_attr(rng, "name", rng.choice(_NAMES)))
+        if rng.random() < 0.3:
+            attrs.append(_attr(rng, rng.choice(["estimatePosition", "position"]), str(rng.randint(1, 60))))
+        rng.shuffle(attrs)
+        rows.append(f"<Line {' '.join(attrs)}/>")
+    head = [_attr(rng, "actId", act_id)]
+    if storno:
+        head += [_attr(rng, "actType", "STORNO"), _attr(rng, "refActId", storno)]
+    if rng.random() < 0.4:
+        head.append(
+            _attr(
+                rng,
+                "date",
+                rng.choice(["2025-12-31", "2026-01-15", "15.03.2026", "31.12.2025", "2026-13-01"]),
+            )
+        )
+    if rng.random() < 0.3:
+        head.append(_attr(rng, "vatTotal", str(rng.randint(0, 99999))))
+    if rng.random() < 0.2:
+        head.append(_attr(rng, "actTotal", str(rng.randint(0, 999999))))
+    if rng.random() < 0.1:
+        head.append(_attr(rng, "actTotalWithVat", str(rng.randint(0, 999999))))
+    return f"<KS2Act {' '.join(head)}>{''.join(rows)}</KS2Act>"
+
+
+def random_inputs(cases: int) -> tuple[list[Package], list[tuple[str, str]]]:
+    rng = random.Random(4242)
+    packages: list[Package] = []
+    parser_inputs: list[tuple[str, str]] = []
+    for c in range(cases):
+        estimate, refs = _estimate(rng, rng.randint(1, 60))
+        parser_inputs.append(("estimate", estimate))
+        acts = []
+        for a in range(rng.randint(1, 4)):
+            storno = f"R-{c}-0" if a > 0 and rng.random() < 0.25 else None
+            act = _act(rng, f"R-{c}-{a if rng.random() < 0.95 else 0}", refs, rng.randint(1, 40), storno)
+            acts.append(act)
+            parser_inputs.append(("act", act))
+        kwargs: dict[str, Any] = {}
+        if rng.random() < 0.5:
+            kwargs["prior_ks6a_cumulative"] = {
+                (f"{s}::{code}" if s and rng.random() < 0.5 else code): Decimal(rng.randint(0, 6000))
+                for s, code, _ in rng.sample(refs, min(len(refs), rng.randint(0, 5)))
+            }
+        if rng.random() < 0.3:
+            kwargs["known_prior_act_ids"] = {f"R-{c}-0"}
+        if rng.random() < 0.3:
+            kwargs["vat_rate_pct"] = Decimal(rng.choice(["20", "22", "5"]))
+        packages.append(("случайный пакет", estimate, acts, kwargs))
+    return packages, parser_inputs
+
+
+def corpus(quick: bool = False) -> dict[str, Any]:
+    packages, parser_inputs = bench_calls()
+    more, inputs = example_inputs(40 if quick else 250)
+    packages += more + scale_inputs(quick)
+    parser_inputs += inputs
+    more, inputs = random_inputs(300 if quick else 2500)
+    return {"packages": packages + more, "parser_inputs": parser_inputs + inputs}
+
+
+# --- the comparison ---------------------------------------------------------------------------------
+
+
+def outcomes(tree: Path, corpus_file: Path) -> list[str]:
+    out = subprocess.run(  # nosec B603
+        [sys.executable, "-S", "-c", _CHILD, str(tree), str(corpus_file)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return list(json.loads(out))
+
+
+def compare(base: str, quick: bool = False) -> dict[str, Any]:
+    data = corpus(quick)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        corpus_file = folder / "corpus.pickle"
+        corpus_file.write_bytes(pickle.dumps(data))
+        old = folder / "base"
+        subprocess.run(  # nosec B603 B607
+            ["git", "-C", str(ROOT), "worktree", "add", "--detach", "--quiet", str(old), base], check=True
+        )
+        try:
+            before, after = outcomes(old, corpus_file), outcomes(ROOT, corpus_file)
+        finally:
+            subprocess.run(  # nosec B603 B607
+                ["git", "-C", str(ROOT), "worktree", "remove", "--force", str(old)], check=False
+            )
+    names = {"estimate": "разбор сметы", "act": "разбор акта"}
+    labels = [p[0] for p in data["packages"]] + [names[kind] for kind, _ in data["parser_inputs"]]
+    differ = [labels[i] for i, (a, b) in enumerate(zip(before, after, strict=True)) if a != b]
+    by_label: dict[str, int] = {}
+    for label in labels:
+        by_label[label] = by_label.get(label, 0) + 1
+    return {
+        "schema": "provero.differential.v1",
+        "base": base,
+        "packages": len(data["packages"]),
+        "parser_inputs": len(data["parser_inputs"]),
+        "by_kind": by_label,
+        "differences": len(differ),
+        "first_differences": differ[:20],
+    }
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    rows = "\n".join(f"| {kind} | {count} |" for kind, count in sorted(report["by_kind"].items()))
+    verdict = (
+        "Все результаты и все ошибки совпали байт в байт."
+        if report["differences"] == 0
+        else f"Расхождений: {report['differences']}. Первые: {', '.join(report['first_differences'])}."
+    )
+    return (
+        "# Сверка с прежней версией кода\n\n"
+        "Отчёт собирает `python -m reliability_lab.differential --base "
+        f"{report['base']}`. Одни и те же входы проходят через эту версию и через ревизию "
+        f"`{report['base']}`, каждая в своём процессе. Сравниваются полный результат проверки — все "
+        "находки, суммы и проверенные акты, без времени — или тип и текст ошибки, и отдельно результат "
+        "разбора каждой сметы и каждого акта.\n\n"
+        f"Пакетов: {report['packages']}, входов разборщиков: {report['parser_inputs']}. {verdict}\n\n"
+        "| Входы | Сколько |\n| --- | ---: |\n"
+        f"{rows}\n"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Compare every outcome with an earlier revision.")
+    parser.add_argument("--base", required=True, help="the earlier git revision")
+    parser.add_argument("--quick", action="store_true", help="a smaller corpus; no report is written")
+    parser.add_argument("--out-dir", type=Path, default=REPORTS)
+    args = parser.parse_args(argv)
+    report = compare(args.base, args.quick)
+    text = render_markdown(report)
+    if not args.quick:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        (args.out_dir / "latest_differential.json").write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        (args.out_dir / "DIFFERENTIAL_REPORT.md").write_text(text, encoding="utf-8")
+    print(text)
+    return 1 if report["differences"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

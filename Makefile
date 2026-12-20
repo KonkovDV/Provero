@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: astra-check scale install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
+.PHONY: astra-check scale speed differential install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
 	site site-check examples deck submission docker-smoke hooks clean
 
 # Tools only from hash-pinned locks, the package itself on top without dependencies (requirements/README.md).
@@ -37,6 +37,16 @@ bench:
 # Time on large acts and on a year's archive of one object: reliability_lab/reports/SCALE_REPORT.md.
 scale:
 	$(PYTHON) -m reliability_lab.scale
+
+# Where the time of a call from 1C goes, the Rust probe (with Cargo) and Amdahl's bound:
+# reliability_lab/reports/SPEED_REPORT.md. SPEED_BASE=<revision> also compares with that version.
+speed:
+	$(PYTHON) -m reliability_lab.speed $(if $(SPEED_BASE),--base $(SPEED_BASE))
+
+# Every result and error of this tree against an earlier revision, on one corpus of inputs:
+# reliability_lab/reports/DIFFERENTIAL_REPORT.md. Usage: make differential BASE=<revision>.
+differential:
+	$(PYTHON) -m reliability_lab.differential --base $(BASE)
 
 # Rewrites reliability_lab/reports/: the p95 the texts quote changes with it (make evidence shows where).
 lab-report:
