@@ -29,7 +29,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -49,6 +49,15 @@ SITE_URL = "https://konkovdv.github.io/Provero/"
 DEMO_KEY = b"provero-public-demo-key"
 DEMO_PROTOCOL_ID = "00000000-0000-4000-8000-000000000001"
 DEMO_TIME = "2026-12-19T00:00:00Z"
+# The team's public contacts, the same on every page and in both decks.
+CONTACT_NAME = "Дмитрий Коньков"
+CONTACT_EMAIL = "konkov-dmitrij@yandex.ru"
+CONTACT_PHONE = "+7 915 452-88-64"
+CONTACT_MAILTO = f"mailto:{CONTACT_EMAIL}?subject={quote('Проверо.Строй')}"
+TEAM = (
+    ("Дмитрий Коньков", "Руководитель проекта, архитектор"),
+    ("Елена Конькова", "Системный инженер"),
+)
 # One policy for every page: scripts, styles, fonts and pictures only from the site itself, nothing inline.
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
@@ -158,7 +167,7 @@ def svg_ai_risks(ai: dict[str, Any]) -> str:
     """The two risks of the provero_ai plan on the test half: the share with its 95 % interval and the limit."""
     rows = [
         ("Позиция есть, предложение неверное", ai["wrong_of_present"], ai["limits"]["wrong_of_present"]),
-        ("Позиции нет, предложение есть", ai["absent_proposed"], ai["limits"]["absent_proposed"]),
+        ("Позиция вне сметы, предложение есть", ai["absent_proposed"], ai["limits"]["absent_proposed"]),
     ]
     # The axis ends at the next 5 % above the highest interval or limit, with room for the limit's label.
     step = 0.05
@@ -182,7 +191,7 @@ def svg_ai_risks(ai: dict[str, Any]) -> str:
             f'<line x1="{hi:.1f}" y1="{y + 23}" x2="{hi:.1f}" y2="{y + 31}" stroke="#0f172a" stroke-width="2"/>',
             f'<line x1="{lim:.1f}" y1="{y + 16}" x2="{lim:.1f}" y2="{y + 38}" stroke="#b91c1c" stroke-width="2.5"/>',
             f'<text x="{lim:.1f}" y="{y + 51}" font-size="11.5" font-weight="700" fill="#b91c1c" '
-            f'text-anchor="middle">предел {ru_share(limit)}</text>',
+            f'text-anchor="middle">допуск {ru_share(limit)}</text>',
         ]
     ticks = round(top / step)
     for t in range(ticks + 1):
@@ -238,6 +247,11 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
     return {
         "repo": REPO,
         "version": __version__,
+        "contact_name": CONTACT_NAME,
+        "contact_email": CONTACT_EMAIL,
+        "contact_phone": CONTACT_PHONE.replace(" ", NBSP),
+        "contact_tel": "tel:" + "".join(ch for ch in CONTACT_PHONE if ch.isdigit() or ch == "+"),
+        "contact_mailto": CONTACT_MAILTO,
         "tests": str(tests),
         "tests_word": ru_plural(tests, "автотест", "автотеста", "автотестов"),
         "modules": str(evidence["package_module_count"]),
@@ -293,6 +307,7 @@ def ai_values(ai: dict[str, Any]) -> dict[str, str]:
         "ai_rates": f"{ai['rates']}{NBSP}{ru_plural(ai['rates'], 'расценка', 'расценки', 'расценок')}",
         "ai_tables": ru_of(ai["tables"], "таблицы", "таблиц"),
         "ai_decision": "включено" if ai["proposal_on"] else "выключено",
+        "ai_first_own": k_of_lines(own["first_right"]),
         "ai_in_three_own": k_of_lines(own["in_three"]),
         "ai_in_three_dist": k_of_lines(dist["in_three"]),
         "ai_tri_model": lines(trigram["only_model"]),
@@ -474,7 +489,13 @@ def jsonld(evidence: dict[str, Any]) -> str:
         "version": __version__,
         "inLanguage": "ru",
         "license": f"{REPO}/blob/main/LICENSE",
-        "author": {"@type": "Person", "name": "Дмитрий Коньков", "url": "https://github.com/KonkovDV"},
+        "author": {"@type": "Person", "name": CONTACT_NAME, "url": "https://github.com/KonkovDV"},
+        "publisher": {
+            "@type": "Organization",
+            "name": "Команда «Проверо.Строй»",
+            "email": CONTACT_EMAIL,
+            "member": [{"@type": "Person", "name": name, "jobTitle": role} for name, role in TEAM],
+        },
     }
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     # A data block cannot be closed early by a string inside it.
@@ -522,6 +543,7 @@ def footer(root: str, info: dict[str, str]) -> str:
       <p>Проверка акта КС-2 до оплаты в 1С. Версия {{{{version}}}}.</p>
       <p>Демо и образец отчёта построены на модельных данных и не являются юридическим или аудиторским заключением.</p>
       <p>«1С», «Гранд-Смета» и названия других программ — обозначения их правообладателей. «Проверо.Строй» с ними не связано.</p>
+      <p>Связаться: <a href="{CONTACT_MAILTO}">{CONTACT_EMAIL}</a></p>
     </div>
     <nav aria-label="Карта сайта">
       <p class="footer-title">Страницы</p>

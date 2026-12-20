@@ -1022,7 +1022,8 @@ main dd a:not(.btn) {
 }
 
 .list-yes,
-.list-no {
+.list-no,
+.list-next {
   display: grid;
   gap: 8px;
   margin: 12px 0 0;
@@ -1031,13 +1032,15 @@ main dd a:not(.btn) {
 }
 
 .list-yes li,
-.list-no li {
+.list-no li,
+.list-next li {
   position: relative;
   padding-left: 26px;
 }
 
 .list-yes li::before,
-.list-no li::before {
+.list-no li::before,
+.list-next li::before {
   position: absolute;
   left: 0;
   font-weight: 700;
@@ -1055,6 +1058,76 @@ main dd a:not(.btn) {
 .list-no li::before {
   content: "—";
   color: var(--muted);
+}
+
+.list-next li::before {
+  content: "→";
+  color: var(--accent-text);
+}
+
+/* Команда и контакты на главной */
+.person-card {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.person-photo {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  display: block;
+}
+
+.person-card .person-role {
+  margin: 2px 0 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.team-note {
+  margin: 20px 0 0;
+  max-width: 72ch;
+  color: var(--ink-2);
+}
+
+.contact-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 1.1rem;
+}
+
+.contact-list li {
+  display: grid;
+  grid-template-columns: minmax(9rem, max-content) minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+}
+
+.contact-list span {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+@media (max-width: 520px) {
+  .person-card {
+    grid-template-columns: 1fr;
+  }
+
+  .contact-list li {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
 }
 
 .calc-form {

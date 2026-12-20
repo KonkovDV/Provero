@@ -1,7 +1,7 @@
 # Style allowlist: one exact line per entry, right after its reason (see scripts/lint_style.py).
 
 # reason: the speaker notes list the words a speaker must not say, so the banned word stands here on purpose
-academy/1-presentation/speaker-notes.md:| «внедрено», «у нас клиенты» | пилотов, клиентов и выручки пока нет | «продукт готов к первым аудитам архива» |
+academy/1-presentation/speaker-notes.md:| «внедрено», «у нас клиенты» | стадия — MVP, первые аудиты впереди | «продукт готов к первым аудитам архива» |
 
 # reason: the pilot page answers the customer's IT department, which needs the exact name of the container runtime to prepare a server
 site/pilot.html:          <li>Сервер или виртуальная машина с Docker либо ноутбук службы безопасности.</li>
