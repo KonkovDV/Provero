@@ -1,0 +1,157 @@
+{
+  "format": "provero.model-matches.v1",
+  "made_by": "provero_ai 0.2.0.dev0",
+  "model": {
+    "module": "provero_ai 0.2.0.dev0",
+    "scorer": "model",
+    "name": "multilingual-e5-small",
+    "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+    "licence": "MIT",
+    "files_sha256": {
+      "onnx/model.onnx": "ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665",
+      "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"
+    }
+  },
+  "estimate_sha256": "5d5bf4901d3f43861d6dbe1ac53240153dff813ee3b8aaed50dfe179a982609c",
+  "acts": [
+    {
+      "act_id": "KS2-09-BEZ-SHIFROV",
+      "sha256": "c6de012e3b567e3b2309511006b9e8e0abada532d4ec592142b03093cf0a27a1",
+      "lines": [
+        {
+          "line_index": 1,
+          "line_no": 1,
+          "code": "--",
+          "name": "Бетонирование плит перекрытия, бетон В25",
+          "unit": "м3",
+          "proposal": null,
+          "reason": "низкое сходство",
+          "score": "0.9701",
+          "margin": "0.0235",
+          "top": [
+            {
+              "estimate_key": "2::ГЭСН06-01-001-01",
+              "name": "Устройство плит перекрытий из бетона В25",
+              "unit": "100 м3",
+              "score": "0.9701",
+              "numbers_agree": true
+            },
+            {
+              "estimate_key": "1::ГЭСН06-01-001-01",
+              "name": "Устройство фундаментных плит из бетона В25",
+              "unit": "100 м3",
+              "score": "0.9466",
+              "numbers_agree": true
+            },
+            {
+              "estimate_key": "2::04.1.02.05-0045",
+              "name": "Смесь бетонная тяжёлого бетона, класс В25",
+              "unit": "м3",
+              "score": "0.9329",
+              "numbers_agree": true
+            }
+          ],
+          "confirmed": "2::ГЭСН06-01-001-01",
+          "confirmed_by": "сметчик (пример)",
+          "confirmed_at": "2026-12-20T14:37:31+00:00"
+        },
+        {
+          "line_index": 2,
+          "line_no": 2,
+          "code": "ГЭСН06-01-001-01",
+          "name": "Фундаментная плита, бетонирование В25",
+          "unit": "м3",
+          "proposal": null,
+          "reason": "низкое сходство",
+          "score": "0.9705",
+          "margin": "0.0297",
+          "top": [
+            {
+              "estimate_key": "1::ГЭСН06-01-001-01",
+              "name": "Устройство фундаментных плит из бетона В25",
+              "unit": "100 м3",
+              "score": "0.9705",
+              "numbers_agree": true
+            },
+            {
+              "estimate_key": "2::ГЭСН06-01-001-01",
+              "name": "Устройство плит перекрытий из бетона В25",
+              "unit": "100 м3",
+              "score": "0.9409",
+              "numbers_agree": true
+            },
+            {
+              "estimate_key": "2::04.1.02.05-0045",
+              "name": "Смесь бетонная тяжёлого бетона, класс В25",
+              "unit": "м3",
+              "score": "0.9321",
+              "numbers_agree": true
+            }
+          ],
+          "confirmed": "1::ГЭСН06-01-001-01",
+          "confirmed_by": "сметчик (пример)",
+          "confirmed_at": "2026-12-20T14:37:31+00:00"
+        },
+        {
+          "line_index": 3,
+          "line_no": 3,
+          "code": "--",
+          "name": "Кладка стен из газобетона D500",
+          "unit": "м3",
+          "proposal": "2::ГЭСН08-02-001-01",
+          "reason": "предложена",
+          "score": "0.9864",
+          "margin": "0.9864",
+          "top": [
+            {
+              "estimate_key": "2::ГЭСН08-02-001-01",
+              "name": "Кладка стен из газобетонных блоков D500",
+              "unit": "м3",
+              "score": "0.9864",
+              "numbers_agree": true
+            },
+            {
+              "estimate_key": "1::ГЭСН06-01-001-01",
+              "name": "Устройство фундаментных плит из бетона В25",
+              "unit": "100 м3",
+              "score": "0.8711",
+              "numbers_agree": false
+            },
+            {
+              "estimate_key": "2::ГЭСН06-01-001-01",
+              "name": "Устройство плит перекрытий из бетона В25",
+              "unit": "100 м3",
+              "score": "0.8665",
+              "numbers_agree": false
+            }
+          ],
+          "confirmed": "2::ГЭСН08-02-001-01",
+          "confirmed_by": "сметчик (пример)",
+          "confirmed_at": "2026-12-20T14:37:31+00:00"
+        },
+        {
+          "line_index": 4,
+          "line_no": 4,
+          "code": "--",
+          "name": "Монтаж металлических конструкций каркаса",
+          "unit": "т",
+          "proposal": null,
+          "reason": "низкое сходство",
+          "score": "0.8610",
+          "margin": "0.8610",
+          "top": [
+            {
+              "estimate_key": "1::ГЭСН06-01-019-01",
+              "name": "Армирование фундаментных плит, арматура А500С",
+              "unit": "т",
+              "score": "0.8610",
+              "numbers_agree": true
+            }
+          ],
+          "confirmed": null
+        }
+      ]
+    }
+  ],
+  "signature": "297adf237d4692cc5bfa7a23490204edbd92b4c103cd5da2048f81594bbb9bdd"
+}

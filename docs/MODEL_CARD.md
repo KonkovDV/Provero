@@ -25,6 +25,32 @@ Python, и суммы по-прежнему считает по правилам
   например rubert-mini-frida и BERTA (лицензия MIT). Готового файла ONNX у них нет. Сравнить их на
   том же наборе — план следующей версии.
 
+## Как попробовать
+
+Учебный акт [examples/ks2_codes_missing.xml](../examples/ks2_codes_missing.xml) к смете
+[examples/lsr_bim_1_09.gge](../examples/lsr_bim_1_09.gge): в трёх строках нет шифра, в одной стоит
+шифр, который в смете есть в двух разделах (фундаменты и перекрытия). Без модуля программа
+останавливает оплату по всем четырём строкам.
+
+```bash
+pip install -e .[ai]
+python -m provero_ai fetch
+python -m provero_ai match --gge examples/lsr_bim_1_09.gge --ks2 examples/ks2_codes_missing.xml \
+  --out matches.json --review matches.md
+python -m provero_ai confirm matches.json --line KS2-09-BEZ-SHIFROV:1=1 --line KS2-09-BEZ-SHIFROV:3 --by "сметчик"
+provero audit --gge examples/lsr_bim_1_09.gge --ks2 examples/ks2_codes_missing.xml --no-prior-acts \
+  --model-matches matches.json
+```
+
+Что получилось у нас, записано в [examples/ai_demo_review.md](../examples/ai_demo_review.md) и в
+[examples/ai_demo_matches.json](../examples/ai_demo_matches.json) (сметчик подтвердил три строки,
+файл подписан учебным ключом `demo-key`). В строках 1 и 2 модель первой поставила верную позицию,
+но сама не предложила: сходство ниже порога, выбирает человек. В строке 3 она предложила верную
+позицию. Работы из строки 4 в смете нет, и модель промолчала. После подтверждения программа
+проверила строки 1–3 по выбранным позициям, а строка 4 по-прежнему останавливает оплату. Тест
+`tests/test_model_matches.py::test_the_committed_ai_demo_works_without_the_model` повторяет это без
+модели.
+
 ## Как измерено
 
 План замера записан и закоммичен до прогона проверочной половины:

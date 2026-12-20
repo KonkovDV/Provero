@@ -255,3 +255,55 @@ def test_cli_refuses_an_oversized_file_before_reading_it(
     capsys.readouterr()
     assert cli_main([*args, "--model-matches", str(big)]) == 1
     assert "8 MiB" in json.loads(capsys.readouterr().out)["error_en"]
+
+
+def test_the_independent_check_wants_named_acts_before_payment() -> None:
+    from provero.notary import verify_1c_protocol_independently
+    from provero.onec_bridge import _canonical_bytes
+
+    act = _act()
+    report = _kernel_run(act, _matches(act, "ГЭСН 06-01-001-01"))
+    from provero.onec_bridge import to_1c_protocol
+
+    protocol = to_1c_protocol(report)
+    assert protocol["ЗапретОплаты"] is False and protocol["ПроверенныеАкты"]
+    assert verify_1c_protocol_independently(json.dumps(protocol, ensure_ascii=False)).ok
+    # The same protocol with its acts removed and the seal recomputed: payment for no named act.
+    import hashlib
+
+    bare = {
+        k: v for k, v in protocol.items() if k not in {"КонтрольнаяСуммаПротоколаSHA256", "ПодписьHMACSHA256"}
+    }
+    bare["ПроверенныеАкты"] = []
+    bare["КонтрольнаяСуммаПротоколаSHA256"] = hashlib.sha256(_canonical_bytes(bare)).hexdigest()
+    result = verify_1c_protocol_independently(json.dumps(bare, ensure_ascii=False))
+    assert not result.ok
+    assert any("names no checked act" in v for v in result.violations)
+
+
+def test_the_committed_ai_demo_works_without_the_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """examples/ai_demo_matches.json: the module's proposals for examples/ks2_codes_missing.xml, three
+    lines confirmed by an estimator and signed with the demo key; the core needs no model to use it."""
+    root = Path(__file__).resolve().parent.parent / "examples"
+    args = [
+        "audit",
+        "--gge",
+        str(root / "lsr_bim_1_09.gge"),
+        "--ks2",
+        str(root / "ks2_codes_missing.xml"),
+        "--no-prior-acts",
+    ]
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", "demo-key")
+    capsys.readouterr()
+    assert cli_main(args) == 2
+    bare = json.loads(capsys.readouterr().out)
+    assert {f["line_no"] for f in bare["audit"]["findings"]} == {1, 2, 3, 4}
+    assert cli_main([*args, "--model-matches", str(root / "ai_demo_matches.json")]) == 2
+    report = json.loads(capsys.readouterr().out)
+    assert [(f["line_no"], f["finding_type"]) for f in report["audit"]["findings"]] == [(4, "UNKNOWN_CODE")]
+    assert [m["line_no"] for m in report["audit"]["model_matches"]] == [1, 2, 3]
+    assert report["model_matches"]["signed"] is True
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", "another-key")
+    assert cli_main([*args, "--model-matches", str(root / "ai_demo_matches.json")]) == 1

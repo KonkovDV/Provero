@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: install install-site check lint types security test bench lab-report evidence evidence-update claims \
+.PHONY: install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
 	site site-check examples deck submission docker-smoke hooks clean
 
 # Tools only from hash-pinned locks, the package itself on top without dependencies (requirements/README.md).
@@ -41,6 +41,14 @@ lab-report:
 # evidence.json against the code, and every test count, module count and p95 in the texts against evidence.json.
 evidence:
 	$(PYTHON) scripts/build_evidence.py --verify
+
+# The module's proposals for the training act, made again with the model (needs pip install -e .[ai]
+# and python -m provero_ai fetch). The committed examples/ai_demo_matches.json also holds an estimator's
+# confirmations; this target writes fresh, unconfirmed proposals to var/.
+ai-demo:
+	mkdir -p var
+	$(PYTHON) -m provero_ai match --gge examples/lsr_bim_1_09.gge --ks2 examples/ks2_codes_missing.xml \
+		--out var/ai_demo_matches.json --review var/ai_demo_review.md
 
 # The AI module's report recomputed from the stored shortlists, without the model (about a minute).
 ai-replay:

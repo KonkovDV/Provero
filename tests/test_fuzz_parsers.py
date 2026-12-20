@@ -298,3 +298,69 @@ def test_cli_input_errors_are_in_russian_with_the_original_kept(tmp_path: Path, 
         assert "строка 1, позиция" in message, message
         reason = message.removeprefix("файл JSON повреждён: ")
         assert not re.search(r"[A-Za-z]{3,}", reason), message  # no English left untranslated
+
+
+def test_a_damaged_model_matches_file_answers_with_valueerror() -> None:
+    """The matches file comes from the customer's side, but it is still a file: any damage, any wrong
+    type in any field, must end in ValueError (the CLI's message), never in another exception."""
+    from provero.gge_parser import text_sha256
+    from provero.model_matches import FORMAT, load_model_matches
+
+    estimate = (
+        '<GgeEstimate objectId="F"><Item code="ГЭСН 06-01-001-01" name="Бетонная подготовка" unit="м3" '
+        'qty="10" unitPrice="5000.00"/></GgeEstimate>'
+    )
+    act = (
+        '<KS2Act actId="A"><Line lineNo="1" code="--" name="Бетонная подготовка" unit="м3" qty="1" '
+        'unitPrice="5000.00" total="5000.00"/></KS2Act>'
+    )
+    good = {
+        "format": FORMAT,
+        "model": {"name": "m"},
+        "estimate_sha256": text_sha256(estimate),
+        "acts": [
+            {
+                "act_id": "A",
+                "sha256": text_sha256(act),
+                "lines": [
+                    {
+                        "line_index": 1,
+                        "line_no": 1,
+                        "proposal": "ГЭСН 06-01-001-01",
+                        "top": [{"estimate_key": "ГЭСН 06-01-001-01", "name": "n", "score": "0.9"}],
+                        "confirmed": "ГЭСН 06-01-001-01",
+                        "confirmed_by": "x",
+                    }
+                ],
+            }
+        ],
+    }
+    raw = json.dumps(good, ensure_ascii=False).encode("utf-8")
+    assert load_model_matches(raw.decode("utf-8"), estimate, [act]).confirmed
+    rng = random.Random(SEED + 7)
+    for blob in mutations(raw, rng):
+        answers_with_valueerror(load_model_matches, blob.decode("utf-8", errors="replace"), estimate, [act])
+        answers_with_valueerror(
+            load_model_matches, blob.decode("utf-8", errors="replace"), estimate, [act], b"k"
+        )
+
+    odd: list[Any] = [None, True, 0, -1, 2**60, 1.5, "", "x" * 5000, [], {}, [1, "a"], {"k": []}]
+    paths: list[tuple[Any, ...]] = [
+        ("format",),
+        ("model",),
+        ("estimate_sha256",),
+        ("acts",),
+        ("acts", 0),
+        ("acts", 0, "sha256"),
+        ("acts", 0, "lines"),
+        ("acts", 0, "lines", 0),
+        *[("acts", 0, "lines", 0, key) for key in good["acts"][0]["lines"][0]],
+    ]
+    for path in paths:
+        for value in odd:
+            doc = json.loads(raw)
+            node = doc
+            for step in path[:-1]:
+                node = node[step]
+            node[path[-1]] = value
+            answers_with_valueerror(load_model_matches, json.dumps(doc), estimate, [act])
