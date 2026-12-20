@@ -135,6 +135,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Ставка НДС подрядчика, если смета её не указывает (в XML Минстроя её нет): 22, 20, 10, 7, 5 или 0",
     )
     p_audit.add_argument(
+        "--no-prior-acts",
+        action="store_true",
+        help="Прошлых актов по объекту нет, журнал КС-6а не нужен. Без журнала и без этого ключа "
+        "программа не скажет «можно платить»: повторное предъявление оплаченных работ не проверить",
+    )
+    p_audit.add_argument(
         "--approval-limit",
         default=None,
         help="Сумма к оплате в рублях, выше которой протокол требует подписи контролёра (по умолчанию 5000000)",
@@ -332,6 +338,10 @@ def main(argv: list[str] | None = None) -> int:
                     ks2_list.append(decode_xml_bytes(p.read_bytes(), p.name))
 
             prior_ks6a: dict[str, Decimal] | None = None
+            if args.no_prior_acts and args.ks6a:
+                raise ValueError("--no-prior-acts and --ks6a exclude each other")
+            if args.no_prior_acts:
+                prior_ks6a = {}  # stated by the customer: no earlier acts, nothing billed before
             if args.ks6a:
                 if args.ks6a.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
                     prior_ks6a = load_tabular_ks6a(args.ks6a)

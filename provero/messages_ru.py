@@ -79,6 +79,11 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Марка материала не совпадает со сметой: в акте {billed}, в смете {approved} (резерв риска — {pct} % стоимости строки, оценка)",
         ),
         (
+            rf"^Material grade above the estimate: billed (?P<billed>{_Q}) vs approved \.gge (?P<approved>{_Q}) "
+            r"\(no overpayment; the designer approves the change\)$",
+            "Марка материала выше сметной: в акте {billed}, в смете {approved}. Переплаты нет, замену согласует проектировщик",
+        ),
+        (
             rf"^Scaled unit price (?P<price>{_NUM}) / (?P<unit>.+?) exceeds approved estimate "
             rf"(?P<ref>{_NUM}) / (?P=unit)$",
             "Цена за единицу после пересчёта единиц {price} ₽ за {unit} выше сметной {ref} ₽ за {unit}",
@@ -281,6 +286,10 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         ),
         (r"^Missing decimal value for (?P<field>\S+)$", "не заполнено числовое поле {field}"),
         (r"^Invalid decimal for (?P<field>\S+): (?P<raw>.+)$", "некорректное число в {field}: {raw}"),
+        (
+            r"^--no-prior-acts and --ks6a exclude each other$",
+            "укажите либо журнал КС-6а (--ks6a), либо что прошлых актов нет (--no-prior-acts)",
+        ),
         (
             r"^--approval-limit must be a positive amount of roubles$",
             "--approval-limit: укажите сумму в рублях больше нуля",

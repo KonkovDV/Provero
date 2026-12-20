@@ -139,6 +139,23 @@ def billed_grade(line: KS2Line, approved: str) -> str | None:
     return from_name
 
 
+# Kinds of grade where a larger number is a better material: concrete class B, rebar class A, mark M,
+# frost F and water W resistance. Density D (D500, D600) has no better direction.
+_ORDERED_GRADE_KINDS = frozenset("BAMFW")
+_GRADE_NUMBER = re.compile(r"^([A-Z])(\d+(?:\.\d+)?)")
+
+
+def grade_above(billed: str, approved: str) -> bool:
+    """True when the billed grade is the approved kind with a larger number: B30 for B25, A500C for A400."""
+    b, a = _GRADE_NUMBER.match(grade_key(billed)), _GRADE_NUMBER.match(grade_key(approved))
+    return bool(
+        b
+        and a
+        and b.group(1) == a.group(1) in _ORDERED_GRADE_KINDS
+        and Decimal(b.group(2)) > Decimal(a.group(2))
+    )
+
+
 def price_rounding_slack(scale: Decimal) -> Decimal:
     """How far a price, in estimate units, may exceed the estimate's price: a kopeck of the
     estimate's rounding plus a kopeck of the act's, carried into estimate units (an act priced
@@ -268,6 +285,9 @@ class ConstructionAuditResult:
     total_claimed_gross_rub: Decimal | None = None
     storno_adjustments_applied: int = 0
     estimate_format: str = "gge"
+    # False when no KS-6a journal was given: the volumes of earlier acts are unknown, so a repeated
+    # bill for work already paid could not be checked (an empty journal says «no earlier acts»).
+    prior_volumes_known: bool = True
     llm_calls: int = 0
     elapsed_ms: float = 0.0
 
@@ -283,6 +303,7 @@ class ConstructionAuditResult:
             "confirmed_overpayment_rub": str(self.confirmed_overpayment_rub),
             "estimated_material_risk_rub": str(self.estimated_material_risk_rub),
             "storno_adjustments_applied": self.storno_adjustments_applied,
+            "prior_volumes_known": self.prior_volumes_known,
             "llm_calls": self.llm_calls,
             "elapsed_ms": round(self.elapsed_ms, 3),
             "findings": [
@@ -1142,7 +1163,30 @@ def audit_construction_package(
 
             # 3. Material grade substitution check (VAL-2; tracked transparently as risk reserve)
             stated = billed_grade(line, ref.material_grade) if ref.material_grade else None
-            if stated is not None and grade_key(stated) != grade_key(ref.material_grade):
+            if (
+                stated is not None
+                and grade_key(stated) != grade_key(ref.material_grade)
+                and grade_above(stated, ref.material_grade)
+            ):
+                # A better grade of the same kind at the estimate's price costs the customer nothing,
+                # but it is not what the design says: the designer agrees to the change before payment.
+                _record_finding(
+                    AuditFinding(
+                        finding_type="GRADE_ABOVE_ESTIMATE",
+                        act_id=act_id,
+                        line_no=line.line_no,
+                        gge_code=line.code,
+                        overpayment_rub=Decimal("0.00"),
+                        detail=(
+                            f"Material grade above the estimate: billed {stated!r} vs approved .gge "
+                            f"{ref.material_grade!r} (no overpayment; the designer approves the change)"
+                        ),
+                        val_level="VAL-2",
+                    ),
+                    seq_idx=seq_idx,
+                    cap=Decimal("0.00"),
+                )
+            elif stated is not None and grade_key(stated) != grade_key(ref.material_grade):
                 sub_impact = (qty_in_ref_units * ref.unit_price * material_substitution_risk_ratio).quantize(
                     Decimal("0.01")
                 )
@@ -1354,6 +1398,7 @@ def audit_construction_package(
         total_claimed_vat_rub=vat_rub,
         total_claimed_gross_rub=gross_rub,
         storno_adjustments_applied=storno_count,
+        prior_volumes_known=prior_ks6a_cumulative is not None,
         llm_calls=0,
         elapsed_ms=elapsed,
     )

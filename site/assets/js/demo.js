@@ -91,6 +91,7 @@
         PRICE_OVERCHARGE: "цена выше сметной",
         ARITHMETIC_MISMATCH: "ошибка арифметики",
         ACT_TOTAL_MISMATCH: "итог акта не сходится со строками",
+        GRADE_ABOVE_ESTIMATE: "марка выше сметной, переплаты нет",
         UNKNOWN_CODE: "позиции нет в смете",
         MALFORMED_XML: "файл не прочитан"
       };
@@ -135,6 +136,13 @@
       function gradeKey(g) {
         return String(g || "").toUpperCase().replace(/\s+/g, "")
           .replace(/[АВСЕКМНОРТХУД]/g, function (ch) { return GRADE_LOOKALIKES[ch]; }).replace(",", ".");
+      }
+
+      // A better grade of the same kind (B30 for B25) is no overpayment (provero/gge_parser.py: grade_above).
+      function gradeAbove(billed, approved) {
+        const b = /^([A-Z])(\d+(?:\.\d+)?)/.exec(gradeKey(billed));
+        const a = /^([A-Z])(\d+(?:\.\d+)?)/.exec(gradeKey(approved));
+        return !!(b && a && b[1] === a[1] && "BAMFW".indexOf(b[1]) >= 0 && Number(b[2]) > Number(a[2]));
       }
 
       // The grade a line states (provero/gge_parser.py: billed_grade). A grade column, even an empty
@@ -621,7 +629,9 @@
             const qtyRef = billedQty * scale;
             const priceRef = unitPrice / scale;
             const stated = ref.grade ? billedGrade(grade, ln.hasAttribute("grade"), workName, ref.grade) : null;
-            if (stated !== null && gradeKey(stated) !== gradeKey(ref.grade)) {
+            if (stated !== null && gradeKey(stated) !== gradeKey(ref.grade) && gradeAbove(stated, ref.grade)) {
+              findings.push({ type: "GRADE_ABOVE_ESTIMATE", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: 0, detail: ref.name + ": марка «" + stated + "» выше сметной «" + ref.grade + "». Переплаты нет, замену согласует проектировщик", val: "VAL-2" });
+            } else if (stated !== null && gradeKey(stated) !== gradeKey(ref.grade)) {
               const subKop = Math.round(qtyRef * ref.unitPrice * 0.15 * 100);
               findings.push({ type: "MATERIAL_SUBSTITUTION", act_id: actId, line_no: lineNo, gge_code: code, overpayment_kop: subKop, detail: ref.name + ": марка «" + stated + "» вместо утверждённой в смете «" + ref.grade + "» (оценка риска — 15 % стоимости строки)", val: "VAL-2" });
             }

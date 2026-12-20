@@ -1041,6 +1041,7 @@ def test_cli_grand_smeta_csv_1c_protocol_smoke(tmp_path: Path, monkeypatch: pyte
             "1c-json",
             "--approval-limit",  # with VAT the act is above 5 million; the limit is tested elsewhere
             "10000000",
+            "--no-prior-acts",
             "--out",
             str(out_1c),
         ]
@@ -1339,6 +1340,7 @@ def test_n07_cli_signing_key_file_removes_cli_secret_and_strict_bool_mandat(tmp_
             str(key_file),
             "--approval-limit",
             "10000000",
+            "--no-prior-acts",
             "--out",
             str(out_1c),
         ]

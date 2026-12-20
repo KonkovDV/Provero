@@ -52,6 +52,7 @@ claims:
 	$(PYTHON) scripts/check_links.py
 	$(PYTHON) scripts/check_repo.py
 	$(PYTHON) scripts/check_application.py
+	$(PYTHON) scripts/check_nda.py
 
 # The site from the templates in site/: numbers from evidence.json, the demo from the kernel of this commit.
 site:

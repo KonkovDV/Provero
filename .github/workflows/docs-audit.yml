@@ -90,6 +90,7 @@ jobs:
             --gge examples/grand_smeta_export.xml \
             --ks2 examples/ks2_from_1c.csv \
             --approval-limit 10000000 \
+            --no-prior-acts \
             --format 1c-json \
             --out /tmp/cli_gs.json
           EXIT_GS=$?
@@ -138,7 +139,7 @@ jobs:
           run anonymize --gge examples/grand_smeta_export.xml --ks2 examples/ks2_from_1c.xlsx \
             --out-dir /flow/anon --shift-days 90 --price-scale 0.8 > "$flow/anonymize.json"
           run audit --gge /flow/anon/anon_grand_smeta_export.xml --ks2 /flow/anon/anon_ks2_from_1c.csv \
-            --format 1c-json --out /flow/anon_protocol.json
+            --no-prior-acts --format 1c-json --out /flow/anon_protocol.json
           run verify-protocol --protocol /flow/anon_protocol.json --require-hmac --max-age-seconds 300 \
             > "$flow/notary.json"
           python3 - "$flow" <<'PY'

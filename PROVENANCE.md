@@ -25,6 +25,10 @@
 | [sbom.cdx.json](sbom.cdx.json) | Формат CycloneDX 1.5 из `KonkovDV/SynAPS-ProgramPlan`. |
 | [.gitleaks.toml](.gitleaks.toml), [.github/workflows/secret-scan.yml](.github/workflows/secret-scan.yml) | SHA-256-закреплённое сканирование секретов по всей истории git из `KonkovDV/Mandat`. |
 | [requirements/](requirements/) (`*.lock` с хешами), [.github/workflows/security.yml](.github/workflows/security.yml) | Установка инструментов CI только по хешам (`pip install --require-hashes`) и `pip-audit` по каждому lock-файлу — из `KonkovDV/Mandat` и `KonkovDV/SynAPS-ProgramPlan`. |
+| [scripts/check_nda.py](scripts/check_nda.py) | Идея из `KonkovDV/AeroBIM` (`scripts/scan_nda_gate_patterns.py`): список имён под NDA лежит вне git, проверка печатает только место. Код новый. |
+| [docs/interview_protocol.md](docs/interview_protocol.md), [docs/field_pilot_runbook.md](docs/field_pilot_runbook.md) | Протоколы интервью и замера «до и после» из `KonkovDV/AeroBIM` и порядок работы с данными из `KonkovDV/Kontur` (идеи, текст новый). |
+| [provero/kernel.py](provero/kernel.py) (подпись контролёра без журнала КС-6а), [provero/gge_parser.py](provero/gge_parser.py) (`grade_above`) | Правило «нет данных — нет вывода «в порядке»» из `KonkovDV/AeroBIM` и `KonkovDV/Kontur`; направление замены марки — из правила KR-055 `KonkovDV/Kontur`. Код новый. |
+| [reliability_lab/runner.py](reliability_lab/runner.py) (`wilson_upper`), [scripts/lint_claims.py](scripts/lint_claims.py) (`ACCURACY`) | Интервал Уилсона из `KonkovDV/AeroBIM` (`study_design.py`), общий запрет заявлений о точности из `KonkovDV/Kontur` (`check_claims.py`). Код новый. |
 | `scripts/check_links.py`, `scripts/check_repo.py`, `scripts/check_application.py`, `scripts/check_site.py` | Проверки ссылок, обязательных файлов, числа знаков в текстах заявки и сайта на 8 ширинах экрана — из `KonkovDV/SynAPS-ProgramPlan` и `KonkovDV/Synergy`. |
 
 ## 3. Данные и фикстуры

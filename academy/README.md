@@ -62,4 +62,7 @@ make deck
 По желанию:
 
 - [ ] Видео на 90 секунд по [сценарию](../docs/video_script_90s.md).
+- [ ] Интервью вести по [протоколу](../docs/interview_protocol.md): шифры вместо ФИО, записи — в `nda/`, перед коммитом `python scripts/check_nda.py`.
+- [ ] Где искать эксперта: реестр и канал Союза инженеров-сметчиков ([souzsmeta.ru](https://www.souzsmeta.ru/), [t.me/souz_smetchikov](https://t.me/souz_smetchikov)), курсы Smeta.ru с 11 января ([education.smeta.ru](https://education.smeta.ru/courses)), онлайн-встреча ЕРЗ 21 января ([profi.erzrf.ru/events](https://profi.erzrf.ru/events/)).
+- [ ] Где искать пилот и письмо: площадки «Строительство и ЖКХ» на [i.moscow/pilot](https://i.moscow/pilot) (грант требует регистрации программы и компании старше 12 месяцев), «Витрина заказчиков» [i.moscow/b2b](https://i.moscow/b2b) (только для компаний, зарегистрированных в Москве).
 - [ ] Уточнить у поддержки, открыт ли набор в «Лабораторию идей» до 25 января.

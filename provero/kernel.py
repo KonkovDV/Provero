@@ -132,6 +132,10 @@ class ProveroKernel:
                 candidates.append("ESCALATED_HITL")
             else:
                 candidates.append(f"BLOCKED_SECURITY:{policy_decision.reason_code}")
+        # No journal, no «fine to pay»: without the KS-6a journal the volumes of earlier acts are
+        # unknown, so work already paid could be billed again unseen. A person signs off instead.
+        if not audit.prior_volumes_known:
+            candidates.append("ESCALATED_HITL")
 
         final_verdict = _combine_verdicts(*candidates)
 

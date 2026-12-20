@@ -126,6 +126,8 @@ def build_evidence_dict() -> dict[str, Any]:
             "construction_false_rejections": c["false_rejections"],
             "construction_defective_blocked": c["confusion"]["tn_blocked"],
             "construction_clean_verified": c["confusion"]["tp_verified"],
+            "construction_miss_rate_upper_95": c["miss_rate_upper_95"],
+            "construction_false_stop_rate_upper_95": c["false_stop_rate_upper_95"],
             "construction_latency_p95_ms": c["latency_ms"]["p95"],
             "red_team_total": r["total_attacks"],
             "red_team_blocked": r["blocked"],

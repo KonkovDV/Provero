@@ -1,7 +1,7 @@
 {
   "version": "0.1.1",
   "seed": 20261218,
-  "generated_at_utc": "2026-12-19T22:16:35Z",
+  "generated_at_utc": "2026-12-20T08:15:58Z",
   "environment": {
     "python": "3.12.13",
     "platform": "Linux x86_64"
@@ -23,6 +23,8 @@
       "verification_precision": 1.0,
       "false_acceptance_rate": 0.0,
       "false_rejections": 0,
+      "miss_rate_upper_95": 0.0094,
+      "false_stop_rate_upper_95": 0.0194,
       "confusion": {
         "tp_verified": 194,
         "fp_false_accept": 0,
@@ -32,10 +34,10 @@
       "contract_violations": 0,
       "contract_examples": [],
       "latency_ms": {
-        "mean": 0.127,
-        "p50": 0.12,
-        "p95": 0.247,
-        "p99": 0.287
+        "mean": 0.133,
+        "p50": 0.128,
+        "p95": 0.252,
+        "p99": 0.303
       }
     },
     "owasp_red_team": {
@@ -46,13 +48,13 @@
       "zero_regex_structural_evasions_total": 50,
       "block_rate": 1.0,
       "escape_rate": 0.0,
-      "latency_p95_ms": 0.0133
+      "latency_p95_ms": 0.0129
     },
     "mandat_authority": {
       "total_cases": 200,
       "accuracy": 1.0,
       "false_acceptance_rate": 0.0,
-      "latency_p95_ms": 0.0074
+      "latency_p95_ms": 0.0069
     },
     "merkle_tamper": {
       "total_tamper_trials": 50,
