@@ -155,6 +155,7 @@ docker run --rm --read-only --network none provero:local audit \
 ## Для жюри и экспертов
 
 - [academy/](academy/README.md) — презентация, текст выступления и тексты анкеты для 11-го потока Академии инноваторов.
+- [academy/3-other-programs/1c-ai-challenge](academy/3-other-programs/1c-ai-challenge/README.md) — заявка в «1С / AI StartUP Challenge»: [презентация](https://konkovdv.github.io/Provero/pitch-1c.html), ответы для формы, сводка Положения и риски.
 - [docs/JURY.md](docs/JURY.md) — каждый критерий отбора: что сделано и как это проверить.
 - [docs/QUESTIONS.md](docs/QUESTIONS.md) — трудные вопросы жюри, финансового директора, службы безопасности и юриста.
 - [docs/field_runs.md](docs/field_runs.md) — прогоны на открытых настоящих файлах: что программа прочитала, что исправлено, чего пока нет.

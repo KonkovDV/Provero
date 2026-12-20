@@ -9,10 +9,10 @@
 | Программа | Срок | Что подаём |
 |---|---|---|
 | Академия инноваторов, 11-й поток | приём до 25 января 2027; отправить 22–23 января, с запасом на сбои формы | `1-presentation/provero-academy-pitch.pdf` и тексты из `2-academy-application/application-texts.md` |
-| «1С: ИИ Вызов» | до 24 января 2027 | `3-other-programs/provero-1c-ai-challenge-pitch.pdf`; черновик текстов — [archive/startup/11](../archive/startup/11_1c_ai_challenge_and_skolkovo_application.md) |
-| МТС StartUp Hub | приём открыт | `3-other-programs/provero-mts-startup-hub-pitch.pdf`; черновик текстов — [archive/startup/12](../archive/startup/12_mts_startup_hub_and_buildup_application.md) |
+| «1С / AI StartUP Challenge» | приём до 24 января 2027, 23:59 | папка [3-other-programs/1c-ai-challenge](3-other-programs/1c-ai-challenge/README.md): своя презентация, ответы для формы, сводка Положения и риски |
+| МТС StartUp Hub | приём открыт | `3-other-programs/provero-mts-startup-hub-pitch.pdf`; тексты — из `2-academy-application/application-texts.md` |
 
-Сроки записаны на 19 декабря 2026 года: перед отправкой сверьте их с официальными страницами программ. Черновики для 1С и МТС писались раньше, чем этот пакет, поэтому перед отправкой их нужно сверить с README и [LIMITS.md](../LIMITS.md).
+Сроки записаны на 20 декабря 2026 года: перед отправкой сверьте их с официальными страницами программ. Тексты для МТС берите из анкеты Академии и сверяйте с README и [LIMITS.md](../LIMITS.md).
 
 ## Что внутри
 
@@ -24,9 +24,10 @@
 | | `academy-fit.md` | Самооценка по требованиям и критериям Положения. Внутренний документ, в заявку не прикладывать |
 | | `letter-of-intent-request.md` | Как попросить письмо о намерениях и черновик письма. Срок — 20 января |
 | | `commercial-offers.md` | Коммерческие предложения застройщику, техническому заказчику и банку; цены — гипотезы |
-| `3-other-programs` | `provero-1c-ai-challenge-pitch.pdf`, `provero-mts-startup-hub-pitch.pdf` | Та же презентация с последним слайдом под запрос программы |
+| `3-other-programs` | `1c-ai-challenge/` | Пакет для «1С / AI StartUP Challenge»: презентация на 11 слайдов по разделам Положения, ответы для формы, сводка Положения и риски |
+| | `provero-mts-startup-hub-pitch.pdf` | Презентация Академии с последним слайдом для корпоративных программ |
 
-Все три PDF печатаются из одного шаблона, [site/pitch.html](../site/pitch.html), поэтому веб-версия и файлы не расходятся. Пересборка и проверка (11 страниц, 16:9, встроенные шрифты, до 10 МБ):
+Презентации Академии и МТС печатаются из [site/pitch.html](../site/pitch.html), презентация для «1С / AI StartUP Challenge» — из [site/pitch-1c.html](../site/pitch-1c.html), поэтому веб-версии и файлы не расходятся. Пересборка и проверка: по странице на слайд, 16:9, встроенные шрифты, до 10 МБ для Академии и до 20 МБ для «1С / AI StartUP Challenge», ни один текст не обрезан:
 
 ```bash
 make deck

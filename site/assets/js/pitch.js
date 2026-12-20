@@ -31,17 +31,6 @@
           c3p: "Партнёр по продажам и отраслевой эксперт, чтобы к концу 2027 года выйти на 3–5 годовых контрактов.",
           foot: "Проверо.Строй · пилоты у заказчиков"
         },
-        "1c_skolkovo": {
-          kicker: "«1С: ИИ Вызов» · Сколково и фирма «1С» · 2027",
-          title: "Сделаем расширение для 1С:УСО и 1С:ERP, которое принимает протокол проверки и придерживает оплату до решения человека",
-          c1t: "1. Расширение для 1С:УСО и 1С:ERP",
-          c1p: "Протокол с контрольным кодом уже есть. Расширение будет проверять код и придержит оплату акта с расхождениями до решения ответственного.",
-          c2t: "2. Дополняем 1С:РПД",
-          c2p: "1С:РПД вводит первичку, «Проверо.Строй» сверяет акт КС-2 со сметой и с КС-6а до оплаты.",
-          c3t: "3. Пилоты у 2–3 строительных клиентов 1С",
-          c3p: "Вход через аудит архива за 48 часов без изменений в рабочей базе 1С, регистрация в Роспатенте и в реестре российского ПО.",
-          foot: "Проверо.Строй · «1С: ИИ Вызов» и Сколково"
-        },
         buildup: {
           kicker: "Build UP · Сколково и ДОМ.РФ · 2027",
           title: "Проверим акты КС-2 до выдачи транша: 48 часов, без подключения к 1С",
@@ -66,7 +55,14 @@
         }
       };
 
+      // Only the Academy deck has the request slide; the deck for «1С / AI StartUP Challenge»
+      // (pitch-1c.html) shares the slide machinery below and has no request to swap.
+      const hasRequest = Boolean(document.getElementById("s12-kicker"));
+
       function applyTarget(key) {
+        if (!hasRequest) {
+          return;
+        }
         const cfg = TARGETS[key] || TARGETS.mik;
         document.getElementById("s12-kicker").textContent = cfg.kicker;
         document.getElementById("s12-title").textContent = cfg.title;

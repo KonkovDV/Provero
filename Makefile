@@ -86,12 +86,13 @@ examples:
 		--report-md examples/sample_shadow_audit_report.md \
 		--report-html var/sample_report.html || test $$? -eq 2
 
-# The 11-slide Academy deck and the decks for the other programs: PDF printed from site/pitch.html
-# (one source for the web deck and the files), checked for page count, 16:9, embedded fonts, size.
+# The 11-slide Academy deck and its МТС StartUp Hub variant (site/pitch.html), and the 11-slide deck for
+# «1С / AI StartUP Challenge» (site/pitch-1c.html): one source for the web deck and the files, each PDF checked
+# for page count, 16:9, embedded fonts, size and, in print layout, nothing cut off.
 deck: site
 	$(PYTHON) scripts/export_pitch_pdf.py
-	$(PYTHON) scripts/export_pitch_pdf.py --target 1c_skolkovo --out academy/3-other-programs/provero-1c-ai-challenge-pitch.pdf
 	$(PYTHON) scripts/export_pitch_pdf.py --target corp --out academy/3-other-programs/provero-mts-startup-hub-pitch.pdf
+	$(PYTHON) scripts/export_pitch_pdf.py --deck 1c
 
 submission: examples deck evidence claims
 

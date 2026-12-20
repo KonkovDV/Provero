@@ -7,3 +7,6 @@ academy/1-presentation/speaker-notes.md:| «внедрено», «у нас кл
 site/pilot.html:          <li>Сервер или виртуальная машина с Docker либо ноутбук службы безопасности.</li>
 # reason: the security answer links the Dockerfile itself, so the file name has to stay as it is in the repository
 site/pilot.html:      <div class="card"><h3>Что внутри образа?</h3><p>Исходный код открыт для проверки, внешних библиотек при работе {{deps}}, состав зафиксирован в SBOM, а <a href="{{repo}}/blob/main/Dockerfile">Dockerfile</a> лежит в репозитории.</p></div>
+
+# reason: the summary of the 1C regulations names the expert criterion «Возможности синергии с решениями 1С» as the regulations word it
+academy/3-other-programs/1c-ai-challenge/README.md:| Предметная экспертиза, 1С | технологическая и архитектурная экспертиза; интеграция с платформой и продуктами 1С; возможности синергии с решениями 1С; включение в экосистему; безопасность, данные, качество, масштабируемость и промышленная готовность | от 1 до 5 за каждый |

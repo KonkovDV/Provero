@@ -335,7 +335,11 @@ def check_files(site: Path, info: dict[str, Any]) -> list[str]:
             rel = url.removeprefix(SITE_URL).removeprefix(BASE_PATH)
             if not (site / rel).is_file() or _digest(site / rel) != version:
                 problems.append(f"{name}: {url}?v={version} is not the hash of the file")
-        if name not in {"404.html", "pitch.html"} and text.count('aria-current="page"') != 1:
+        # A deck (pitch.html, pitch-1c.html) has no site menu; every other page marks itself in the menu.
+        if (
+            name not in {"404.html", *info.get("decks", ["pitch.html"])}
+            and text.count('aria-current="page"') != 1
+        ):
             problems.append(f"{name}: the menu must mark exactly one current page")
     sitemap = re.findall(r"<loc>([^<]+)</loc>", (site / "sitemap.xml").read_text(encoding="utf-8"))
     canonical = [SITE_URL + ("" if n == "index.html" else n) for n in info["pages"]]
