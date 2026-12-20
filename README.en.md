@@ -30,7 +30,7 @@
 
 # Provero.Stroy
 
-**Checks construction work acts (KS-2) against the approved estimate before they are paid in 1C.** It compares each line of a contractor's act with the estimate and with the volumes already paid, and shows in roubles where a volume or a price is over the estimate, a material grade was swapped, or the arithmetic is wrong. It runs on the customer's machine without network access, on the Python standard library alone. The money is computed by fixed rules, with no neural network involved.
+**Checks construction work acts (KS-2) against the approved estimate before they are paid in 1C.** It compares each line of a contractor's act with the estimate and with the volumes already paid, and shows in roubles where a volume or a price is over the estimate, a material grade was swapped, or the arithmetic is wrong. It runs on the customer's machine without network access, on the Python standard library alone. The money is computed by fixed rules, with no neural network involved. An optional module with a local model proposes the estimate position for an act line without a rate code; a person confirms it, and an unconfirmed proposal changes neither the verdict nor any amount ([model card, in Russian](docs/MODEL_CARD.md)).
 
 > [!NOTE]
 > Version 0.1, an MVP. The program has not yet been run on a real customer archive, and there are no customers and no revenue. The Russian documents are the primary ones; [LIMITS.md](LIMITS.md) is the source of truth on what the program does and does not do.
