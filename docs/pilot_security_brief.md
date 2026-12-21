@@ -28,7 +28,7 @@ docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-
 
 ## Ключ HMAC
 
-Ключ HMAC создаёт и хранит заказчик; в контейнер он передаётся переменной `PROVERO_SIGNING_KEY` или файлом (`--signing-key-file`), в протокол и журнал не попадает. Без ключа протокол остаётся без кода HMAC, и `verify-protocol --require-hmac` его отклонит.
+Ключ HMAC создаёт и хранит заказчик: 32 случайных байта или длиннее, например `python -c "import secrets; print(secrets.token_hex(32))"`; короче программа не примет. В контейнер ключ передаётся переменной `PROVERO_SIGNING_KEY` или файлом (`--signing-key-file`), в протокол и журнал не попадает: протокол называет ключ только отпечатком `ОтпечатокКлючаHMAC`. Без ключа протокол остаётся без кода HMAC, и `verify-protocol --require-hmac` его отклонит. Как сменить ключ — в [SECURITY.md](../SECURITY.md#ключ-подписи-протокола).
 
 ## Границы версии 0.1
 
