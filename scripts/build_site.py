@@ -283,7 +283,18 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
         **ai_values(evidence["ai_matching"]),
         **scale_values(evidence["scale"]),
         **growth_values(evidence["scale_growth"]),
+        "rules_last": rules_last(),
     }
+
+
+def rules_last() -> str:
+    """The last rule number of docs/RULES.md («R-20»): the decks name the range without counting by hand."""
+    numbers = re.findall(
+        r"^\| (R-\d\d) \|", (ROOT / "docs" / "RULES.md").read_text(encoding="utf-8"), re.MULTILINE
+    )
+    if not numbers:
+        raise ValueError("docs/RULES.md lists no rules")
+    return max(numbers)
 
 
 def demo_values(protocol: dict[str, Any]) -> dict[str, str]:
