@@ -172,6 +172,13 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Сторно {qty} {uq} к акту {ref} больше ранее предъявленного объёма {prev} {uq}",
         ),
         (
+            rf"^KS-6a volume (?P<qty>{_NUM}) of work code (?P<code>{_Q}) matches no estimate position "
+            r"of that code \((?P<keys>.+)\)$",
+            "В журнале КС-6а объём {qty} по шифру {code} не относится ни к одной позиции сметы с этим "
+            "шифром ({keys}): прошлый объём не учесть, повторное предъявление не проверить. Нужен журнал "
+            "по разделам сметы",
+        ),
+        (
             r"^No KS-2 acts supplied; empty package cannot be marked VERIFIED$",
             "Не передано ни одного акта КС-2: пустой пакет не может получить статус VERIFIED",
         ),
@@ -223,6 +230,11 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"^(?P<name>.+): unknown XML encoding (?P<enc>.+)$", "{name}: неизвестная кодировка XML {enc}"),
         (r"^(?P<name>.+): not readable as (?P<enc>.+)$", "{name}: файл не читается в кодировке {enc}"),
         (r"^Tabular file exceeds size limit \((?P<n>\d+) bytes\)$", "таблица больше допустимых {n} байт"),
+        (
+            rf"^XLSX workbook holds two parts named (?P<part>{_Q})$",
+            "в книге Excel две части с одним именем {part}: Excel может показать одну, а программа "
+            "прочитала бы другую. Сохраните книгу в Excel заново и загрузите снова",
+        ),
         (
             r"^Uncached Excel formula cell (?P<ref>\S+) has no <v> value; "
             r"re-save workbook with calculated values before verification$",
@@ -388,6 +400,16 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (
             r"^Quarantined LLM has empty capability set and cannot invoke tools\.$",
             "Изолированная языковая модель не имеет прав и не может вызывать инструменты",
+        ),
+        (
+            r"^Evidence ledger (?P<path>.+) fails its own check: (?P<reason>.+)$",
+            "Журнал проверок {path} не проходит собственную проверку ({reason}). Новую запись программа в "
+            "него не добавит: восстановите журнал из копии",
+        ),
+        (
+            r"^Evidence ledger (?P<path>.+) changed on disk since it was opened$",
+            "Журнал проверок {path} изменился, пока шла проверка: другая проверка записала в него. "
+            "Запустите проверку снова",
         ),
         (
             r"^Evidence ledger is append-only; deletion is forbidden\.$",

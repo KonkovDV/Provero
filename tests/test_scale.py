@@ -115,7 +115,10 @@ def test_the_differential_report_names_every_kind_of_input() -> None:
     assert "| разбор акта | 2 |" in text
     rule = {**report, "expect": ["STORNO_EXCEEDS_REF_ACT"], "differences": 4, "explained": 4}
     text = render_markdown(rule)
-    assert "на 4 входах, и в каждом из них новая версия нашла `STORNO_EXCEEDS_REF_ACT`" in text
+    assert (
+        "на 4 входах, и в каждом из них `STORNO_EXCEEDS_REF_ACT` есть в новой версии или был в прежней"
+        in text
+    )
     assert "--expect STORNO_EXCEEDS_REF_ACT`" in text
     assert "других строк изменения не коснулись" in text
     stray = {**rule, "explained": 3, "unexplained": 1, "first_unexplained": ["стенд"]}
@@ -130,7 +133,9 @@ def test_the_differential_report_names_every_kind_of_input() -> None:
     assert "а в 1 изменились и другие строки — их нужно посмотреть глазами." in text
     assert "- стенд: A строка 2: нет → DOUBLE_BILLING" in text
     two = {**rule, "expect": ["STORNO_EXCEEDS_REF_ACT", "UNIT_MISMATCH"]}
-    assert "нашла одну из находок `STORNO_EXCEEDS_REF_ACT`, `UNIT_MISMATCH`;" in render_markdown(two)
+    assert "одна из находок `STORNO_EXCEEDS_REF_ACT`, `UNIT_MISMATCH` есть в новой версии" in render_markdown(
+        two
+    )
     assert "Только строки с этими находками изменились в 4" in render_markdown(two)
 
 
@@ -163,5 +168,13 @@ def test_the_differential_sorts_changes_by_the_lines_they_touch() -> None:
     )
     assert report["mixed_examples"] == ["c: A строка 2: InvalidOperation → DOUBLE_BILLING"]
     assert report["first_unexplained"] == ["d"] and report["base_errors_fixed"] == 1
+    # A false finding that the newer version no longer gives is explained too.
+    gone = classify(
+        [["h7", ["UNVERIFIED_STORNO_REF"], {"S|0": ["q", ["UNVERIFIED_STORNO_REF"]]}, ""]],
+        [["h8", [], {}, ""]],
+        ["f"],
+        ["UNVERIFIED_STORNO_REF"],
+    )
+    assert (gone["explained"], gone["unexplained"]) == (1, 0)
     # Without --expect every change is unexplained.
     assert classify(before, after, ["a", "b", "c", "d", "e"], None)["unexplained"] == 4

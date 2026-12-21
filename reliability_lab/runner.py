@@ -39,7 +39,10 @@ from provero.camel_guard import AutonomyLevel, CaMeLGuard, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
 from provero.gge_parser import (
     ConstructionAuditResult,
+    ParsedKS2Act,
     audit_construction_package,
+    code_key,
+    corrections_after_their_acts,
     estimate_code_index,
     estimate_position_index,
     find_estimate_item,
@@ -222,8 +225,8 @@ def storno_violations(gge: str, acts: list[str], res: ConstructionAuditResult) -
     no more than the act it names billed in the same package (corrections of one act added up).
 
     Worked out again from the parsed documents and the findings, not from the audit's own counters.
-    The acts are read one by one as the audit reads them: an unreadable act and a repeated number are
-    skipped, a correction to an act outside the accepted list (R-12) is not read, and a line counts
+    The acts are read one by one as the audit reads them, a correction after the act it corrects: an
+    unreadable act and a repeated number are skipped, a correction to an act outside the accepted list (R-12) is not read, and a line counts
     unless a finding stops it. An act from an earlier package is bounded by the KS-6a journal, which
     R-13 checks.
     """
@@ -241,10 +244,15 @@ def storno_violations(gge: str, acts: list[str], res: ConstructionAuditResult) -
     in_package: set[str] = set()
     seen: set[str] = set()
     found: list[str] = []
-    for text in acts:
+    entries: list[tuple[int, str, ParsedKS2Act | Exception]] = []
+    for place, text in enumerate(acts, start=1):
         try:
-            act = parse_ks2_act_full(text)
-        except ValueError:  # MALFORMED_XML: the audit goes on with the other acts
+            entries.append((place, text, parse_ks2_act_full(text)))
+        except ValueError as exc:  # MALFORMED_XML: the audit goes on with the other acts
+            entries.append((place, text, exc))
+    # In the order the audit reads them: a correction after the act it corrects.
+    for _, _, act in corrections_after_their_acts(entries):
+        if not isinstance(act, ParsedKS2Act):
             continue
         if act.act_id in seen:  # R-11: a repeated number is not read at all
             continue
@@ -268,6 +276,126 @@ def storno_violations(gge: str, acts: list[str], res: ConstructionAuditResult) -
                 reversed_[key] = reversed_.get(key, Decimal("0")) - qty
                 if reversed_[key] > billed.get(key, Decimal("0")):
                     found.append(f"a correction reverses more of {ref.key} than act {act.ref_act_id} billed")
+    return found
+
+
+def journal_violations(
+    gge: str, acts: list[str], res: ConstructionAuditResult, prior_ks6a: dict[str, Decimal] | None
+) -> list[str]:
+    """R-21 from the outside: a package that bills a code whose KS-6a volume no estimate position of
+    that code takes is stopped with KS6A_UNPLACED_VOLUME for that code, and no other code is.
+
+    The volume the check reads for a position is its «section::code» entry, or, for a code in one
+    position, the bare code. The volume the journal states for the code is the larger of its bare
+    code and the sum of its sections. A line counts as billing the code unless the audit did not read
+    it: an unreadable act, a repeated number, a correction to an act outside the list (R-12), or a
+    line the audit stopped before its volume (R-09, R-10, R-03).
+    """
+    from provero.unit_normalizer import conversion_factor
+
+    try:
+        estimate = parse_estimate_full(gge).items
+    except ValueError:
+        return []
+    journal: dict[str, Decimal] = {}
+    for raw_key, qty in (prior_ks6a or {}).items():
+        section, sep, code = str(raw_key).rpartition("::")
+        journal[f"{section}::{code_key(code)}" if sep else code_key(str(raw_key))] = Decimal(qty)
+    by_code, by_position = estimate_code_index(estimate), estimate_position_index(estimate)
+    unread_acts = {f.act_id for f in res.findings if f.finding_type == "UNVERIFIED_STORNO_REF"}
+    stopped = {
+        (f.act_id, f.line_no)
+        for f in res.findings
+        if f.finding_type in {"UNKNOWN_CODE", "AMBIGUOUS_SECTION_CODE", "UNIT_MISMATCH"}
+    }
+    billed: set[str] = set()
+    seen: set[str] = set()
+    for text in acts:
+        try:
+            act = parse_ks2_act_full(text)
+        except ValueError:
+            continue
+        if act.act_id in seen:
+            continue
+        seen.add(act.act_id)
+        if act.is_storno and act.act_id in unread_acts:
+            continue
+        for line in act.lines:
+            ref = find_estimate_item(estimate, by_code, line, by_position)
+            factor = conversion_factor(line.unit, ref.unit) if ref is not None else None
+            if ref is None or factor is None or factor <= 0 or (act.act_id, line.line_no) in stopped:
+                continue
+            billed.add(code_key(ref.code))
+    expected: set[str] = set()
+    for code in billed:
+        positions = by_code.get(code, [])
+        keys = []
+        for item in positions:
+            section, sep, item_code = item.key.rpartition("::")
+            keys.append(f"{section}::{code_key(item_code)}" if sep else code_key(item.key))
+        whole = journal.get(code)
+        stated = max(
+            whole if whole is not None else Decimal("0"),
+            sum((q for k, q in journal.items() if "::" in k and k.rpartition("::")[2] == code), Decimal("0")),
+        )
+        if len(keys) == 1:
+            read = journal.get(keys[0], whole if whole is not None else Decimal("0"))
+        else:
+            read = sum((journal.get(k, Decimal("0")) for k in keys), Decimal("0"))
+        if stated > read:
+            expected.add(code)
+    reported = {code_key(f.gge_code) for f in res.findings if f.finding_type == "KS6A_UNPLACED_VOLUME"}
+    found: list[str] = []
+    for code in sorted(expected - reported):
+        found.append(f"the journal holds volume of {code} that no estimate position takes, and no R-21")
+    for code in sorted(reported - expected):
+        found.append(f"R-21 on {code}, though every unit of its journal volume has a position")
+    return found
+
+
+def conservation_violations(
+    gge: str, acts: list[str], res: ConstructionAuditResult, prior_ks6a: dict[str, Decimal] | None
+) -> list[str]:
+    """«Fine to pay» never pays beyond the estimate: when the audit says VERIFIED, for every estimate
+    position the volume of the KS-6a journal plus every line of the package that names it,
+    corrections taken off, is at most the approved quantity.
+
+    Worked out from the documents alone: lines are placed as the audit places them and counted in
+    the position's unit; a VERIFIED package has no finding, so every line counts.
+    """
+    if res.verdict != "VERIFIED":
+        return []
+    from provero.unit_normalizer import conversion_factor
+
+    estimate = parse_estimate_full(gge).items
+    by_code, by_position = estimate_code_index(estimate), estimate_position_index(estimate)
+    journal: dict[str, Decimal] = {}
+    for raw_key, qty in (prior_ks6a or {}).items():
+        section, sep, code = str(raw_key).rpartition("::")
+        journal[f"{section}::{code_key(code)}" if sep else code_key(str(raw_key))] = Decimal(qty)
+    billed: dict[str, Decimal] = {}
+    for text in acts:
+        act = parse_ks2_act_full(text)
+        for line in act.lines:
+            ref = find_estimate_item(estimate, by_code, line, by_position)
+            factor = conversion_factor(line.unit, ref.unit) if ref is not None else None
+            if ref is None or factor is None:
+                return [f"VERIFIED with a line that names no position: {act.act_id} line {line.line_no}"]
+            billed[ref.key] = billed.get(ref.key, Decimal("0")) + line.billed_qty * factor
+    found = []
+    for key, qty in billed.items():
+        item = estimate[key]
+        section, sep, code = key.rpartition("::")
+        own = f"{section}::{code_key(code)}" if sep else code_key(key)
+        bare = code_key(item.code)
+        if own in journal:
+            paid = journal[own]
+        elif len(by_code.get(bare, [])) == 1:
+            paid = journal.get(bare, Decimal("0"))
+        else:
+            paid = Decimal("0")
+        if paid + qty > item.approved_qty:
+            found.append(f"VERIFIED pays {paid + qty} of {key}, the estimate approves {item.approved_qty}")
     return found
 
 
@@ -546,6 +674,8 @@ def run_construction_suite(rng: random.Random) -> dict:
         problems = (
             contract_violations(res, rerun, len(acts))
             + storno_violations(gge, acts, res)
+            + journal_violations(gge, acts, res, prior_ks6a)
+            + conservation_violations(gge, acts, res, prior_ks6a)
             + model_match_violations(gge, acts, res, prior_ks6a, known_prior_acts)
         )
         for problem in problems:

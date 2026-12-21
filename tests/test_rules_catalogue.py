@@ -183,6 +183,67 @@ def test_a_correction_reverses_only_what_its_act_billed() -> None:
         ]
 
 
+def test_the_order_of_files_does_not_decide_a_correction() -> None:
+    # An archive lists files in any order. A correction met before the act it corrects is checked
+    # after that act, so the answer is the same in every order: no false R-12.
+    gge = '<GgeEstimate objectId="OBJ-O"><Item code="GESN-01" unit="м3" qty="1000" unitPrice="100.00"/></GgeEstimate>'
+
+    def act(act_id: str, qty: int, head: str = "") -> str:
+        line = f'<Line lineNo="1" code="GESN-01" unit="м3" qty="{qty}" unitPrice="100.00" total="{qty * 100}.00"/>'
+        return f'<KS2Act actId="{act_id}" {head}>{line}</KS2Act>'
+
+    base = act("KS2-1", 10)
+    for back, expected in ((4, []), (12, [("ST-1", "STORNO_EXCEEDS_REF_ACT")])):
+        storno = act("ST-1", -back, 'actType="STORNO" refActId="KS2-1"')
+        answers = []
+        for acts in ([base, storno], [storno, base]):
+            res = audit_construction_package(gge, acts, prior_ks6a_cumulative={})
+            answers.append(([(f.act_id, f.finding_type) for f in res.findings], res.verdict))
+        assert answers[0] == answers[1] == (expected, "VERIFIED" if not expected else "BLOCKED_OVERPAYMENT")
+    # A correction of an act from outside the package and the accepted list is still refused.
+    stray = act("ST-2", -1, 'actType="STORNO" refActId="KS2-404"')
+    res = audit_construction_package(gge, [stray, base], prior_ks6a_cumulative={})
+    assert [(f.act_id, f.finding_type) for f in res.findings] == [("ST-2", "UNVERIFIED_STORNO_REF")]
+
+
+def test_journal_volume_that_no_estimate_position_takes_stops_the_package() -> None:
+    # The estimate holds GESN-01 in two sections. A journal that gives its volume by code alone, or
+    # under a section the estimate does not have, leaves the paid volume out of the check: all 200 m3
+    # already billed, and 10 more pass as fine to pay. R-21 stops the package instead.
+    gge = (
+        '<GgeEstimate objectId="OBJ-S">'
+        '<Section Number="1"><Item code="GESN-01" name="Бетон" unit="м3" qty="100" unitPrice="100.00"/></Section>'
+        '<Section Number="2"><Item code="GESN-01" name="Бетон" unit="м3" qty="100" unitPrice="100.00"/></Section>'
+        "</GgeEstimate>"
+    )
+
+    def act(section: str, qty: int) -> str:
+        line = f'<Line lineNo="1" section="{section}" code="GESN-01" unit="м3" qty="{qty}" unitPrice="100.00" total="{qty * 100}.00"/>'
+        return f'<KS2Act actId="KS2-9">{line}</KS2Act>'
+
+    def findings(journal: dict[str, int], section: str = "2", qty: int = 10) -> list[tuple[str, str]]:
+        ks6a = {key: Decimal(value) for key, value in journal.items()}
+        result = audit_construction_package(gge, [act(section, qty)], prior_ks6a_cumulative=ks6a)
+        return [(f.act_id, f.finding_type) for f in result.findings]
+
+    unplaced = [("KS6A", "KS6A_UNPLACED_VOLUME")]
+    assert findings({"GESN-01": 200}) == unplaced
+    assert findings({"Раздел 1::GESN-01": 100, "GESN-01": 100}, section="1") == unplaced
+    assert findings({"1::GESN-01": 100, "GESN-01": 150}) == unplaced  # 50 m3 in no section
+    # The official form: the sections and their sum by code. Every cubic metre has its place.
+    assert findings({"1::GESN-01": 100, "2::GESN-01": 50, "GESN-01": 150}) == []
+    assert findings({"1::GESN-01": 100, "2::GESN-01": 100, "GESN-01": 200}) == [("KS2-9", "DOUBLE_BILLING")]
+    assert findings({"GESN-01": 0}) == []  # nothing to place
+    # A code in one position takes the volume by code alone, as before.
+    single = audit_construction_package(
+        GGE, [act("", 10).replace(' section=""', "")], prior_ks6a_cumulative={"GESN-01": Decimal(95)}
+    )
+    assert [f.finding_type for f in single.findings] == ["DOUBLE_BILLING"]
+    # Quantities stay in their section: 150 m3 in section 1 over its 100 is an overpayment.
+    split = audit_construction_package(gge, [act("1", 150)], prior_ks6a_cumulative={})
+    assert [f.finding_type for f in split.findings] == ["DOUBLE_BILLING"]
+
+
 def test_the_tolerances_add_up_to_the_stated_bound_and_no_more() -> None:
     # docs/RULES.md: an act passes if it exceeds the estimate by at most
     # sum(q * (0.01 + 0.01 / k)) + 1.00 + max(0.02, 0.005 * L). Build an act that takes every tolerance
@@ -217,3 +278,58 @@ def test_the_tolerances_add_up_to_the_stated_bound_and_no_more() -> None:
     assert findings(act.replace(first, dearer_line)) == ["PRICE_OVERCHARGE"]
     higher_total = act.replace(f'actTotal="{printed}"', f'actTotal="{printed + Decimal("0.01")}"')
     assert findings(higher_total) == ["ACT_TOTAL_MISMATCH"]
+
+
+def test_a_journal_finding_does_not_make_the_act_unclean() -> None:
+    # R-21 is about the journal. It is recorded while the first act that bills the code is read,
+    # but the act itself is clean: it stays accepted, and a correction of it is checked, not refused.
+    gge = (
+        '<GgeEstimate objectId="OBJ-S">'
+        '<Section Number="1"><Item code="GESN-01" unit="м3" qty="100" unitPrice="100.00"/></Section>'
+        '<Section Number="2"><Item code="GESN-01" unit="м3" qty="100" unitPrice="100.00"/></Section>'
+        "</GgeEstimate>"
+    )
+    act = (
+        '<KS2Act actId="KS2-1"><Line lineNo="1" section="1" code="GESN-01" unit="м3" qty="10" '
+        'unitPrice="100.00" total="1000.00"/></KS2Act>'
+    )
+    storno = (
+        '<KS2Act actId="ST-1" actType="STORNO" refActId="KS2-1"><Line lineNo="1" section="1" code="GESN-01" '
+        'unit="м3" qty="-4" unitPrice="100.00" total="-400.00"/></KS2Act>'
+    )
+    res = audit_construction_package(gge, [act, storno], prior_ks6a_cumulative={"GESN-01": Decimal(50)})
+    assert [(f.act_id, f.finding_type) for f in res.findings] == [("KS6A", "KS6A_UNPLACED_VOLUME")]
+    assert res.acts_clean == 2
+
+
+def test_the_report_names_each_rule_by_its_catalogue_number() -> None:
+    from provero.report_generator import RULE_IDS
+
+    assert RULE_IDS == {ftype: number for number, ftype, _, _ in RULES}
+
+
+def test_the_report_groups_findings_by_rule_before_listing_lines() -> None:
+    # A hundred lines of one kind are one decision about one sum: the summary comes first.
+    from provero.kernel import ProveroKernel
+    from provero.report_generator import render_shadow_audit_markdown
+    from provero.wdl import VerificationLevel, WDLContract
+
+    lines = "".join(
+        f'<Line lineNo="{n}" code="GESN-01" unit="м3" grade="B15" qty="1" unitPrice="3250.00" total="3250.00"/>'
+        for n in range(1, 41)
+    )
+    contract = WDLContract(
+        contract_id="urn:provero:test:summary",
+        intent="Audit KS-2",
+        executor_id="intake",
+        verifier_id="provero_core",
+        min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
+        autonomy_level="A3",
+        hard_ruin_limit_rub=Decimal("5000000"),
+    )
+    report = ProveroKernel().run_construction_audit(
+        contract, GGE, [f'<KS2Act actId="KS2-S">{lines}</KS2Act>'], prior_ks6a_cumulative={}
+    )
+    text = render_shadow_audit_markdown(report, generated_at_utc="2026-12-21T10:00:00Z")
+    assert "| R-04 | Марка материала не совпадает со сметой | 40 | 19 500,00 ₽ |" in text
+    assert text.index("Сводка по правилам") < text.index("| `KS2-S` | 1 |")

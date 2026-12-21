@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import functools
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -134,7 +135,45 @@ _BASE_ALIASES: dict[str, tuple[str, str, Decimal]] = {
     "комплект": ("COUNT_SET", "компл", Decimal("1")),
     "комплектов": ("COUNT_SET", "компл", Decimal("1")),
     "set": ("COUNT_SET", "компл", Decimal("1")),
+    # Units of ГЭСН resource lines and of utilities: labour, machines, heat, power, haulage. Each is a
+    # measure of its own; before they were compared letter by letter, and «маш.-ч» did not meet «маш-ч».
+    "чел-ч": ("LABOUR_HOURS", "чел-ч", Decimal("1")),
+    "чел.-ч": ("LABOUR_HOURS", "чел-ч", Decimal("1")),
+    "чел.ч": ("LABOUR_HOURS", "чел-ч", Decimal("1")),
+    "чел.ч.": ("LABOUR_HOURS", "чел-ч", Decimal("1")),
+    "чел-час": ("LABOUR_HOURS", "чел-ч", Decimal("1")),
+    "чел.-час": ("LABOUR_HOURS", "чел-ч", Decimal("1")),
+    "чел.час": ("LABOUR_HOURS", "чел-ч", Decimal("1")),
+    "человеко-час": ("LABOUR_HOURS", "чел-ч", Decimal("1")),
+    "маш-ч": ("MACHINE_HOURS", "маш-ч", Decimal("1")),
+    "маш.-ч": ("MACHINE_HOURS", "маш-ч", Decimal("1")),
+    "маш.ч": ("MACHINE_HOURS", "маш-ч", Decimal("1")),
+    "маш.ч.": ("MACHINE_HOURS", "маш-ч", Decimal("1")),
+    "маш-час": ("MACHINE_HOURS", "маш-ч", Decimal("1")),
+    "маш.-час": ("MACHINE_HOURS", "маш-ч", Decimal("1")),
+    "маш.час": ("MACHINE_HOURS", "маш-ч", Decimal("1")),
+    "машино-час": ("MACHINE_HOURS", "маш-ч", Decimal("1")),
+    "гкал": ("HEAT_GCAL", "гкал", Decimal("1")),
+    "квт-ч": ("ENERGY_KWH", "квт-ч", Decimal("1")),
+    "квт.ч": ("ENERGY_KWH", "квт-ч", Decimal("1")),
+    "квт·ч": ("ENERGY_KWH", "квт-ч", Decimal("1")),
+    "квт*ч": ("ENERGY_KWH", "квт-ч", Decimal("1")),
+    "квтч": ("ENERGY_KWH", "квт-ч", Decimal("1")),
+    "т-км": ("FREIGHT_TKM", "т-км", Decimal("1")),
+    "т.км": ("FREIGHT_TKM", "т-км", Decimal("1")),
+    "т·км": ("FREIGHT_TKM", "т-км", Decimal("1")),
+    "т*км": ("FREIGHT_TKM", "т-км", Decimal("1")),
+    "ткм": ("FREIGHT_TKM", "т-км", Decimal("1")),
+    "%": ("PERCENT", "%", Decimal("1")),
+    # A litre is a thousandth of a cubic metre, a hectare ten thousand square metres.
+    "л": ("VOLUME_M3", "м3", Decimal("0.001")),
+    "л.": ("VOLUME_M3", "м3", Decimal("0.001")),
+    "литр": ("VOLUME_M3", "м3", Decimal("0.001")),
+    "га": ("AREA_M2", "м2", Decimal("10000")),
 }
+
+# «1 000 м3»: a multiplier with its thousands set apart by spaces, as 1C and Excel print it.
+_GROUPED_PREFIX = re.compile(r"^\d{1,3}(?: \d{3})+(?!\d)")
 
 _SCALE_PREFIX_RE = re.compile(r"^([+-]?\d+(?:[.,]\d+)?)\s*(.+)$")
 
@@ -144,8 +183,9 @@ _SCALE_PREFIX_RE = re.compile(r"^([+-]?\d+(?:[.,]\d+)?)\s*(.+)$")
 @short_text_cache(maxsize=4096)
 def parse_unit(raw_unit: str) -> CanonicalUnit:
     """Parse a Russian construction unit (with optional positive numeric multiplier like '100 м3')."""
+    # NFKC first: «㎥», a superscript «³» and full-width digits are the characters they stand for.
     cleaned = (
-        " ".join((raw_unit or "").strip().lower().split())
+        " ".join(unicodedata.normalize("NFKC", raw_unit or "").strip().lower().split())
         .replace("³", "3")
         .replace("²", "2")
         .replace("куб. м", "куб.м")
@@ -156,6 +196,7 @@ def parse_unit(raw_unit: str) -> CanonicalUnit:
     )
     if not cleaned:
         return CanonicalUnit("RAW", "", Decimal("1"), raw_unit or "")
+    cleaned = _GROUPED_PREFIX.sub(lambda m: m.group(0).replace(" ", ""), cleaned)
 
     prefix_mult = Decimal("1")
     token = cleaned

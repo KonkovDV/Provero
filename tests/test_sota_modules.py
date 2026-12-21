@@ -258,3 +258,103 @@ def test_schemas_and_cyclonedx_sbom_are_valid() -> None:
     sbom = loads_strict((ROOT / "sbom.cdx.json").read_text(encoding="utf-8"))
     assert sbom["bomFormat"] == "CycloneDX"
     assert sbom["components"] == []
+
+
+# --- RFC 9162 conformance against verifiers written from the RFC text, not from this code ---------
+
+
+def _rfc_node(left: str, right: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(b"\x01" + bytes.fromhex(left) + bytes.fromhex(right)).hexdigest()
+
+
+def _rfc9162_inclusion(index: int, size: int, path: list[str], root: str, leaf: str) -> bool:
+    """RFC 9162 section 2.1.3.2, step by step."""
+    if index >= size:
+        return False
+    fn, sn, r = index, size - 1, leaf
+    for p in path:
+        if sn == 0:
+            return False
+        if fn & 1 or fn == sn:
+            r = _rfc_node(p, r)
+            while not fn & 1 and fn != 0:
+                fn, sn = fn >> 1, sn >> 1
+        else:
+            r = _rfc_node(r, p)
+        fn, sn = fn >> 1, sn >> 1
+    return sn == 0 and r == root
+
+
+def _rfc9162_consistency(first: int, second: int, first_hash: str, second_hash: str, path: list[str]) -> bool:
+    """RFC 9162 section 2.1.4.2, step by step; equal sizes need an empty proof and equal roots."""
+    if first == second:
+        return not path and first_hash == second_hash
+    if not path:
+        return False
+    if first & (first - 1) == 0:
+        path = [first_hash, *path]
+    fn, sn = first - 1, second - 1
+    while fn & 1:
+        fn, sn = fn >> 1, sn >> 1
+    fr = sr = path[0]
+    for c in path[1:]:
+        if sn == 0:
+            return False
+        if fn & 1 or fn == sn:
+            fr, sr = _rfc_node(c, fr), _rfc_node(c, sr)
+            while not fn & 1 and fn != 0:
+                fn, sn = fn >> 1, sn >> 1
+        else:
+            sr = _rfc_node(sr, c)
+        fn, sn = fn >> 1, sn >> 1
+    return fr == first_hash and sr == second_hash and sn == 0
+
+
+def test_the_ledger_proofs_agree_with_rfc9162_on_every_small_tree() -> None:
+    # A review read the verifiers as shifting inside the branches only. Whatever the reading, the
+    # property is checked here: for every tree of 1 to 32 entries and every index and pair, the
+    # ledger's proofs pass the RFC verifiers, the ledger's verifiers pass proofs the RFC way, and a
+    # proof with one sibling changed is refused by both.
+    from provero.evidence_ledger import MerkleEvidenceLedger, _rfc6962_mth
+
+    size_max = 32
+    ledger = MerkleEvidenceLedger()
+    for i in range(size_max):
+        ledger.append("urn:rfc", "actor", "verifier", "VERIFIED", {"i": i})
+    hashes = [e.entry_hash for e in ledger.entries]
+
+    def rfc_path(m: int, leaves: list[str]) -> list[str]:  # RFC 9162 2.1.3.1 PATH(m, D[n])
+        if len(leaves) == 1:
+            return []
+        k = 1 << ((len(leaves) - 1).bit_length() - 1)
+        if m < k:
+            return [*rfc_path(m, leaves[:k]), _rfc6962_mth(leaves[k:])]
+        return [*rfc_path(m - k, leaves[k:]), _rfc6962_mth(leaves[:k])]
+
+    for size in range(1, size_max + 1):
+        root = _rfc6962_mth(hashes[:size])
+        for index in range(size):
+            path = rfc_path(index, hashes[:size])
+            assert MerkleEvidenceLedger.verify_compact_inclusion(hashes[index], index, size, path, root)
+            assert _rfc9162_inclusion(index, size, path, root, hashes[index])
+            if path:
+                forged = [*path[:-1], "0" * 64]
+                assert not MerkleEvidenceLedger.verify_compact_inclusion(
+                    hashes[index], index, size, forged, root
+                )
+                assert not _rfc9162_inclusion(index, size, forged, root, hashes[index])
+        own = ledger.compact_inclusion_proof(size - 1) if size == size_max else None
+        if own is not None:
+            assert _rfc9162_inclusion(size - 1, size, own, root, hashes[size - 1])
+    for first in range(1, size_max + 1):
+        for second in range(first, size_max + 1):
+            proof = ledger.consistency_proof(first, second)
+            h1, h2 = _rfc6962_mth(hashes[:first]), _rfc6962_mth(hashes[:second])
+            assert _rfc9162_consistency(first, second, h1, h2, proof), (first, second)
+            assert MerkleEvidenceLedger.verify_consistency_proof(first, second, h1, h2, proof)
+            if proof:
+                forged = [*proof[:-1], "0" * 64]
+                assert not _rfc9162_consistency(first, second, h1, h2, forged)
+                assert not MerkleEvidenceLedger.verify_consistency_proof(first, second, h1, h2, forged)

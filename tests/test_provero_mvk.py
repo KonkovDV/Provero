@@ -347,7 +347,10 @@ def test_kernel_end_to_end_and_cli_execution(tmp_path: Path) -> None:
             check_date=date(2026, 12, 18),
         ),
     )
-    assert mres["final_verdict"] == "APPROVE"
+    # The rules approve, but the facts are the package's own: ЕГРЮЛ and the МЧД register are not
+    # queried, so the check reaches VAL-1 and a contract asking VAL-2 sends the tranche to a person.
+    assert mres["mandat"]["verdict"] == "APPROVE"
+    assert mres["final_verdict"] == "ESCALATED_HITL"
     assert kernel.ledger.verify_integrity() == (True, "OK")
 
 
@@ -559,6 +562,63 @@ def test_f03_camel_default_deny_role_nan_negative_and_a0_zero() -> None:
     assert not d_act.allowed and d_act.reason_code == "DENY_UNKNOWN_ACTION"
 
 
+def test_a_ledger_read_from_disk_is_checked_and_two_writers_cannot_fork_it(tmp_path: Path) -> None:
+    import json as _json
+
+    path = tmp_path / "journal.jsonl"
+    first = MerkleEvidenceLedger(storage_path=path)
+    for i in range(3):
+        first.append("urn:provero:test:ledger", "actor", "verifier", "VERIFIED", {"i": i})
+    # Two checks open the same ledger; the second to write finds the file moved on and stops, so the
+    # chain never gets two entries with one number.
+    second = MerkleEvidenceLedger(storage_path=path)
+    first.append("urn:provero:test:ledger", "actor", "verifier", "VERIFIED", {"i": 3})
+    with pytest.raises(ValueError, match="changed on disk since it was opened"):
+        second.append("urn:provero:test:ledger", "actor", "verifier", "VERIFIED", {"i": "late"})
+    assert MerkleEvidenceLedger(storage_path=path).verify_integrity() == (True, "OK")
+    # A changed verdict in the file is found when the ledger is opened, before anything is added.
+    rows = path.read_text(encoding="utf-8").splitlines()
+    row = _json.loads(rows[1])
+    row["verdict"] = "BLOCKED_OVERPAYMENT"
+    rows[1] = _json.dumps(row, ensure_ascii=False)
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="fails its own check"):
+        MerkleEvidenceLedger(storage_path=path)
+
+
+def test_the_ledger_tree_gives_the_rfc6962_reference_roots() -> None:
+    # The test vectors of the Certificate Transparency reference implementation: eight leaves and the
+    # root of each prefix of them. Leaves are hashed with 0x00 in front and nodes with 0x01, so a
+    # node cannot pass for a leaf (a second preimage of the root).
+    from provero.evidence_ledger import _hash_leaf, _hash_node
+
+    leaves = [
+        "",
+        "00",
+        "10",
+        "2021",
+        "3031",
+        "40414243",
+        "5051525354555657",
+        "606162636465666768696a6b6c6d6e6f",
+    ]
+    roots = [
+        "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+        "fac54203e7cc696cf0dfcb42c92a1d9dbaf70ad9e621f4bd8d98662f00e3c125",
+        "aeb6bcfe274b70a14fb067a5e5578264db0fa9b51af5e0ba159158f329e06e77",
+        "d37ee418976dd95753c1c73862b9398fa2a2cf9b4ff0fdfe8b30cd95209614b7",
+        "4e3bbb1f7b478dcfe71fb631631519a3bca12c9aefca1612bfce4c13a86264d4",
+        "76e67dadbcdf1e10e1b74ddc608abd2f98dfb16fbce75277b5232a127f2087ef",
+        "ddb89be403809e325750d3d263cd78929c2942b7942a34b77e122c9594a74c8c",
+        "5dc9da79a70659a9ad559cb701ded9a2ab9d823aad2f4960cfe370eff4604328",
+    ]
+    hashed = [_hash_leaf(bytes.fromhex(leaf)) for leaf in leaves]
+    assert [_rfc6962_mth(hashed[:n]) for n in range(1, 9)] == roots
+    # Two leaves joined into one leaf do not give their parent: the prefixes keep the domains apart.
+    left, right = hashed[0], hashed[1]
+    assert _hash_leaf(bytes.fromhex(left + right)) != _hash_node(left, right) == roots[1]
+
+
 def test_f04_true_rfc6962_odd_tree_non_malleability_and_persistence(tmp_path: Path) -> None:
     # Exact RFC 6962: MTH([a, b, c]) != MTH([a, b, c, c]) (no odd-node duplication!)
     a, b, c = "11" * 32, "22" * 32, "33" * 32
@@ -666,10 +726,39 @@ def test_f10_f15_f16_dedup_duplicate_code_empty_package_and_salami() -> None:
     assert any(f.finding_type == "ACT_ARITHMETIC_DRIFT" for f in res_salami.findings)
 
 
+def test_a_contract_that_asks_more_than_the_check_reaches_goes_to_a_person() -> None:
+    gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+    clean = (
+        '<KS2Act actId="KS2-C"><Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" '
+        'qty="1" unitPrice="3250.00" total="3250.00"/></KS2Act>'
+    )
+    answers = {}
+    for level in (VerificationLevel.VAL_2_SOURCE_REGISTRY, VerificationLevel.VAL_4_EXPERT_SIGNOFF):
+        contract = WDLContract(
+            contract_id="urn:provero:test:level",
+            intent="Audit KS-2",
+            executor_id="intake",
+            verifier_id="provero_core",
+            min_val=level,
+            autonomy_level="A3",
+            hard_ruin_limit_rub=Decimal("5000000"),
+        )
+        report = ProveroKernel().run_construction_audit(contract, gge, [clean], prior_ks6a_cumulative={})
+        answers[level] = (report["final_verdict"], report["assurance"])
+    assert answers[VerificationLevel.VAL_2_SOURCE_REGISTRY] == (
+        "VERIFIED",
+        {"required": "VAL-2", "reached": "VAL-2"},
+    )
+    assert answers[VerificationLevel.VAL_4_EXPERT_SIGNOFF] == (
+        "ESCALATED_HITL",
+        {"required": "VAL-4", "reached": "VAL-2"},
+    )
+
+
 def test_f11_1c_distinct_statuses_and_tamper_detection() -> None:
     base_report = {
         "contract_id": "urn:provero:test:1c",
-        "final_verdict": "BLOCKED_SECURITY:DENY_UNTRUSTED_TAINT_FLOW",
+        "final_verdict": "BLOCKED_SECURITY_TAINT",
         "audit": {
             "object_id": "OBJ-1",
             "acts_checked": 1,
@@ -682,7 +771,7 @@ def test_f11_1c_distinct_statuses_and_tamper_detection() -> None:
         "evidence": {"index": 0, "entry_hash": "a" * 64, "merkle_root": "b" * 64, "tree_size": 1},
     }
     proto = to_1c_protocol(base_report, signing_key=b"secret-1c")
-    assert proto["СтатусВерификации"] == "БлокировкаБезопасностиИИ"
+    assert proto["СтатусВерификации"] == "БлокировкаБезопасности"
     assert proto["ЗапретОплаты"] is True
     assert verify_1c_protocol(proto, signing_key=b"secret-1c") == (True, "OK")
 
@@ -786,9 +875,10 @@ def test_f18_f22_f23_cli_mandat_and_graceful_error(tmp_path: Path) -> None:
     )
     out_m = tmp_path / "mandat_out.json"
     code = cli_main(["mandat", "--package", str(pkg_file), "--out", str(out_m)])
-    assert code == 0
+    assert code == 2  # the rules approve; a person confirms facts the register was not asked about
     mdata = json.loads(out_m.read_text(encoding="utf-8"))
-    assert mdata["final_verdict"] == "APPROVE"
+    assert mdata["mandat"]["verdict"] == "APPROVE"
+    assert mdata["final_verdict"] == "ESCALATED_HITL"
     assert mdata["security_guard_invoked"] is True
 
     # F-23: missing file returns exit code 1 gracefully (no unhandled traceback)
@@ -1168,6 +1258,41 @@ def test_n02_unit_normalizer_rejects_zero_and_negative_scale_no_crash() -> None:
     res = audit_construction_package(gge, [zero_unit_act])
     assert res.verdict == "BLOCKED_OVERPAYMENT"
     assert res.findings[0].finding_type == "UNIT_MISMATCH"
+
+
+@pytest.mark.parametrize(
+    "billed, approved, factor",
+    [
+        ("1 000 м3", "1000 м3", "1"),  # thousands set apart by a space, as 1C prints them
+        ("1\u00a0000 м3 грунта", "м3", "1000"),
+        ("10 000 шт", "шт", "10000"),
+        ("чел.-ч", "чел-ч", "1"),
+        ("маш.-ч", "маш-ч", "1"),
+        ("кВт·ч", "квт-ч", "1"),
+        ("т·км", "ткм", "1"),
+        ("Гкал", "гкал", "1"),
+        ("л", "м3", "0.001"),
+        ("га", "м2", "10000"),
+        ("㎥", "м3", "1"),  # one character for «m3»
+        ("１００ м３", "100 м3", "1"),  # full-width digits
+    ],
+)
+def test_units_as_estimates_and_1c_write_them(billed: str, approved: str, factor: str) -> None:
+    assert conversion_factor(billed, approved) == Decimal(factor)
+
+
+def test_different_measures_still_do_not_convert() -> None:
+    assert conversion_factor("чел-ч", "маш-ч") is None
+    assert conversion_factor("квт-ч", "гкал") is None
+    assert conversion_factor("л", "т") is None
+    assert conversion_factor("%", "шт") is None
+
+
+def test_codes_and_grades_are_compared_in_one_unicode_form() -> None:
+    from provero.gge_parser import code_key, grade_key
+
+    assert code_key("ГЭСН ０６-０１-００１-０１") == code_key("ГЭСН 06-01-001-01")
+    assert grade_key("Ｂ２５") == grade_key("B25") == grade_key("В25")
 
 
 def test_the_normalizer_caches_keep_only_short_strings() -> None:

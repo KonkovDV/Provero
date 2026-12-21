@@ -141,6 +141,22 @@ def test_a_unit_that_carries_a_line_out_of_range_stops_the_line(unit: str, qty: 
     assert res.findings[0].overpayment_rub == Decimal(qty) * Decimal(price)
 
 
+@pytest.mark.parametrize("day", ["2026-02-30", "2026-06-31", "0000-00-00", "31.12.2025 23:30"])
+def test_a_date_no_calendar_has_is_an_input_error(day: str) -> None:
+    # Dates are calendar days, read without a time or a time zone: an impossible one is a broken file.
+    act = _act(_line(1, "GESN-01", "м3", "10", "3250.00")).replace(
+        '<KS2Act actId="RT-1">', f'<KS2Act actId="RT-1" date="{day}">'
+    )
+    assert audit_construction_package(GGE, [act]).verdict == "BLOCKED_MALFORMED"
+
+
+def test_a_leap_day_is_a_date() -> None:
+    act = _act(_line(1, "GESN-01", "м3", "10", "3250.00")).replace(
+        '<KS2Act actId="RT-1">', '<KS2Act actId="RT-1" date="2028-02-29">'
+    )
+    assert audit_construction_package(GGE, [act], prior_ks6a_cumulative={}).verdict != "BLOCKED_MALFORMED"
+
+
 # A grade the name gives away --------------------------------------------------------------------
 
 
@@ -348,6 +364,27 @@ def test_hidden_rows_and_columns_are_not_read(tmp_path: Path) -> None:
     xml = tabular_ks2_to_xml(book)
     assert 'unitPrice="4250"' in xml and 'actTotal="42500"' in xml
     assert _types(audit_construction_package(GGE, [xml])) == {"PRICE_OVERCHARGE"}
+
+
+def test_a_workbook_with_two_parts_of_one_name_is_refused(tmp_path: Path) -> None:
+    # A ZIP may hold two entries of one name. Excel may show the first sheet, while a reader that
+    # opens a part by name gets the last: what is checked would not be what a person sees.
+    import warnings
+
+    from provero.tabular_io import read_xlsx_sheets
+
+    source = EXAMPLES / "ks2_from_1c.xlsx"
+    forged = tmp_path / "forged.xlsx"
+    with zipfile.ZipFile(source) as zin, zipfile.ZipFile(forged, "w", zipfile.ZIP_DEFLATED) as zout:
+        for info in zin.infolist():
+            zout.writestr(info, zin.read(info))
+        sheet = next(n for n in zin.namelist() if n.startswith("xl/worksheets/sheet"))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # zipfile warns about the duplicate name; that is the attack
+            zout.writestr(sheet.upper(), zin.read(sheet))
+    with pytest.raises(ValueError, match="two parts named"):
+        read_xlsx_sheets(forged)
+    assert read_xlsx_sheets(source)  # the workbook as Excel saved it still reads
 
 
 def test_a_workbook_with_two_acts_is_refused(tmp_path: Path) -> None:
