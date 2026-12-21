@@ -264,6 +264,10 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
         "lab_far": f"{lab['construction_false_acceptance_rate'] * 100:.1f}".replace(".", ","),
         "lab_p95": f"{lab['construction_latency_p95_ms']:.2f}".replace(".", ","),
         "red_team": f"{lab['red_team_blocked']}/{lab['red_team_total']}",
+        "red_blocked": str(lab["red_team_blocked"]),
+        "red_total": str(lab["red_team_total"]),
+        "merkle_detected": str(lab["merkle_tamper_detected"]),
+        "merkle_trials": str(lab["merkle_tamper_trials"]),
         "zero_regex": f"{lab['zero_regex_structural_evasions_blocked']}/{lab['zero_regex_structural_evasions_total']}",
         "merkle": f"{lab['merkle_tamper_detected']}/{lab['merkle_tamper_trials']}",
         "seed": str(lab["seed"]),
@@ -277,7 +281,20 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
         "lab_miss_upper": ru_share(lab["construction_miss_rate_upper_95"], 2),
         "lab_false_stop_upper": ru_share(lab["construction_false_stop_rate_upper_95"], 2),
         **ai_values(evidence["ai_matching"]),
+        **scale_values(evidence["scale"]),
+        **growth_values(evidence["scale_growth"]),
+        "rules_last": rules_last(),
     }
+
+
+def rules_last() -> str:
+    """The last rule number of docs/RULES.md («R-20»): the decks name the range without counting by hand."""
+    numbers = re.findall(
+        r"^\| (R-\d\d) \|", (ROOT / "docs" / "RULES.md").read_text(encoding="utf-8"), re.MULTILINE
+    )
+    if not numbers:
+        raise ValueError("docs/RULES.md lists no rules")
+    return max(numbers)
 
 
 def demo_values(protocol: dict[str, Any]) -> dict[str, str]:
@@ -288,6 +305,34 @@ def demo_values(protocol: dict[str, Any]) -> dict[str, str]:
         "demo_bar": svg_demo_bar(protocol),
         "demo_reason_volume": html.escape(reasons["DOUBLE_BILLING"], quote=False),
         "demo_reason_grade": html.escape(reasons["MATERIAL_SUBSTITUTION"], quote=False),
+    }
+
+
+def scale_values(scale: list[dict[str, Any]]) -> dict[str, str]:
+    """Time on large packages (evidence.json, block scale): a 1 000-line act and a year's archive."""
+    coded = [r for r in scale if r.get("kind", "coded") == "coded"]
+    act = next(r for r in coded if r["acts"] == 1 and r["lines_per_act"] == 1000)
+    year = max(coded, key=lambda r: r["acts"] * r["lines_per_act"])
+
+    def seconds(value: float) -> str:
+        return f"{value:.2f}".replace(".", ",")
+
+    return {
+        "scale_act_seconds": seconds(act["seconds_median"]),
+        "scale_year_seconds": seconds(year["seconds_median"]),
+        "scale_year_acts": str(year["acts"]),
+        "scale_year_lines": ru_int(year["lines_per_act"]),
+        "scale_year_positions": ru_int(year["estimate_positions"]),
+    }
+
+
+def growth_values(growth: dict[str, Any]) -> dict[str, str]:
+    """The largest package of the growth check (evidence.json, block scale_growth): time grows in
+    proportion to size up to it, for acts with rate codes and for acts that cite position numbers."""
+    largest = growth["cited"]["largest"]
+    return {
+        "scale_growth_lines": ru_int(largest["lines"]),
+        "scale_growth_positions": ru_int(largest["positions"]),
     }
 
 
@@ -320,6 +365,10 @@ def ai_values(ai: dict[str, Any]) -> dict[str, str]:
         "ai_lines": ru_of(round(ai["lines_per_act"]), "строки", "строк"),
         "ai_positions": ru_of(ai["positions_per_estimate"], "позиции", "позиций"),
         "ai_risk_chart": svg_ai_risks(ai),
+        "ai_wrong": k_of_lines(ai["wrong_of_present"]),
+        "ai_extra": k_of_lines(ai["absent_proposed"]),
+        "ai_wrong_limit": ru_share(ai["limits"]["wrong_of_present"]),
+        "ai_extra_limit": ru_share(ai["limits"]["absent_proposed"]),
     }
 
 
@@ -411,6 +460,7 @@ PAGES = [
 # the deck for one program, printed to its own PDF by scripts/export_pitch_pdf.py --deck 1c.
 UNLISTED = [
     ("pitch-1c.html", "Слайды для «1С / AI StartUP Challenge»"),
+    ("pitch-1c-tech.html", "Техническое приложение для экспертов 1С"),
 ]
 FRONT = re.compile(r"\A<!--page\n(.*?)\n-->\n", re.S)
 FRONT_KEYS = {"title", "description", "layout", "styles", "scripts", "jsonld", "robots"}

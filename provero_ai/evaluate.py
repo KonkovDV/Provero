@@ -777,16 +777,25 @@ def data_digest(paths: Sequence[Path] = (DATA / "gesn_names.csv", DATA / "act_li
 
 
 def speed(embedder: Any, rates: Sequence[Rate], count: int = 8) -> dict[str, Any]:
-    """Seconds to place the lines of one act against one estimate, vectors computed afresh."""
+    """Seconds to place the lines of one act against one estimate, vectors computed afresh, on the
+    embedder's threads and on one thread. Every similarity on several threads must equal the one-thread
+    one bit for bit: `threads_identical` records it."""
     import resource
 
     from provero_ai.matcher import vector_scorer
+    from provero_ai.model import OnnxEmbedder
 
     estimates, lines = build_sets(rates, load_llm_lines())
     by_code = {r.code: r for r in rates}
     scorer = vector_scorer(embedder.embed)
-    times = []
-    repeat_same = True
+    single = (
+        embedder
+        if embedder.threads == 1
+        else OnnxEmbedder(embedder.directory, check=False, prefixes=embedder.prefixes, threads=1)
+    )
+    one_scorer = vector_scorer(single.embed)
+    times, one_times = [], []
+    repeat_same = threads_same = True
     chosen = sorted(e for e in estimates if e.startswith("test"))[:count]
     for estimate_id in chosen:
         texts = [x.text for x in lines if x.estimate == estimate_id]
@@ -794,14 +803,21 @@ def speed(embedder: Any, rates: Sequence[Rate], count: int = 8) -> dict[str, Any
         started = time.perf_counter()
         matrix = scorer(texts, names)
         times.append(time.perf_counter() - started)
+        started = time.perf_counter()
+        one_matrix = one_scorer(texts, names)
+        one_times.append(time.perf_counter() - started)
+        threads_same = threads_same and one_matrix == matrix
         if estimate_id == chosen[0]:
             repeat_same = scorer(texts, names) == matrix
     return {
         "acts_timed": len(times),
         "lines_per_act": round(statistics.mean(sum(x.estimate == e for x in lines) for e in chosen), 1),
         "positions_per_estimate": round(statistics.mean(len(estimates[e]) for e in chosen), 1),
+        "threads": embedder.threads,
         "seconds_median": round(statistics.median(times), 3),
         "seconds_max": round(max(times), 3),
+        "seconds_median_one_thread": round(statistics.median(one_times), 3),
+        "threads_identical": threads_same,
         "repeat_identical": repeat_same,
         "peak_memory_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
     }
@@ -821,6 +837,11 @@ def _plural(n: int, one: str, few: str, many: str) -> str:
     if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
         return f"{n} {few}"
     return f"{n} {many}"
+
+
+def _on_threads(n: int) -> str:
+    """«на 4 потоках», «на 21 потоке»."""
+    return f"{n} потоке" if n % 10 == 1 and n % 100 != 11 else f"{n} потоках"
 
 
 def _num(value: float, digits: int = 3) -> str:
@@ -1077,11 +1098,23 @@ def render_markdown(report: dict[str, Any]) -> str:
             "",
             f"- {run['model']['name']}, ревизия `{run['model']['revision'][:12]}`, лицензия {run['model']['licence']}. "
             "Файлы проверены по SHA-256 из `provero_ai/model.json`.",
-            f"- onnxruntime {run['versions']['onnxruntime']}, numpy {run['versions']['numpy']}, один поток "
-            "процессора, без сети.",
+            f"- onnxruntime {run['versions']['onnxruntime']}, numpy {run['versions']['numpy']}, "
+            + (
+                "один поток процессора"
+                if sp.get("threads", 1) == 1
+                else _plural(sp["threads"], "поток", "потока", "потоков") + " процессора"
+            )
+            + ", без сети.",
             f"- Акт из {round(sp.get('lines_per_act', 0))} строк против сметы из {round(sp.get('positions_per_estimate', 0))} "
             f"позиций, векторы считаются заново: медиана {_num(sp.get('seconds_median', 0), 1)} с, наибольшее время "
-            f"{_num(sp.get('seconds_max', 0), 1)} с, {_plural(sp.get('acts_timed', 0), 'акт', 'акта', 'актов')}.",
+            f"{_num(sp.get('seconds_max', 0), 1)} с, {_plural(sp.get('acts_timed', 0), 'акт', 'акта', 'актов')}."
+            + (
+                f" На одном потоке — {_num(sp['seconds_median_one_thread'], 1)} с; сходства на "
+                f"{_on_threads(sp['threads'])} и на одном совпали бит в бит: "
+                f"{'да' if sp.get('threads_identical') else 'нет'}."
+                if sp.get("threads", 1) != 1 and "seconds_median_one_thread" in sp
+                else ""
+            ),
             f"- Повторный расчёт дал те же числа: {'да' if sp.get('repeat_identical') else 'нет'}.",
             f"- Процессор: {run.get('cpu', 'не указан')}.",
         ]

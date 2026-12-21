@@ -18,6 +18,7 @@ from typing import Any
 
 from provero.gge_parser import (
     estimate_code_index,
+    estimate_position_index,
     find_estimate_item,
     parse_estimate_full,
     parse_ks2_act_full,
@@ -42,6 +43,7 @@ def build(
     """Proposals for every act line the estimate cannot place by the line's own code."""
     estimate = parse_estimate_full(estimate_xml)
     by_code = estimate_code_index(estimate.items)
+    by_position = estimate_position_index(estimate.items)
     acts: list[dict[str, Any]] = []
     queries: list[LineQuery] = []
     places: list[tuple[dict[str, Any], int, str]] = []
@@ -49,7 +51,7 @@ def build(
         act = parse_ks2_act_full(text)
         entry: dict[str, Any] = {"act_id": act.act_id, "sha256": text_sha256(text), "lines": []}
         for index, line in enumerate(act.lines, start=1):
-            if line.name.strip() and find_estimate_item(estimate.items, by_code, line) is None:
+            if line.name.strip() and find_estimate_item(estimate.items, by_code, line, by_position) is None:
                 queries.append(LineQuery(act.act_id, line.line_no, line.code, line.name, line.unit))
                 places.append((entry, index, line.unit))
         acts.append(entry)

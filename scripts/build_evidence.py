@@ -69,6 +69,10 @@ MODULE_PATTERNS = [
 ]
 # "p95 0,20 мс" in technical texts, "95 % пакетов проверяются быстрее 0,20 мс" in plain ones.
 P95_PATTERN = re.compile(r"(?:p95|95\s?%\s+пакетов)[^0-9\n]{0,40}?(\d+[.,]\d+)\s*(?:мс|ms)\b")
+# «12 актов по 1 000 строк … меньше чем за секунду»: true only while the slowest run stays under a second.
+YEAR_UNDER_SECOND = re.compile(r"12 актов по 1 000 строк[^\n]{0,160}?меньше чем за секунду")
+# Time that grows faster than this with the size of a package means some line scans the estimate.
+MAX_GROWTH_EXPONENT = 1.4
 
 
 def _sha256_file(path: Path) -> str:
@@ -86,7 +90,13 @@ def collected_tests() -> int:
         text=True,
         check=False,
     )
-    match = re.search(r"(\d+) tests? collected", proc.stdout + proc.stderr)
+    # The summary is a line of its own, near the end. Matching at the start of each line keeps the
+    # search linear: a test name may hold a long run of digits.
+    match = None
+    for line in reversed((proc.stdout + proc.stderr).splitlines()):
+        match = re.match(r"(\d+) tests? collected", line.strip())
+        if match is not None:
+            break
     if proc.returncode != 0 or match is None:
         raise SystemExit(f"pytest --collect-only failed:\n{proc.stdout}\n{proc.stderr}")
     return int(match.group(1))
@@ -156,6 +166,9 @@ def build_evidence_dict() -> dict[str, Any]:
     package_files = sorted(p.name for p in (ROOT / "provero").glob("*.py"))
     kernel_modules = [name for name in package_files if name != "__init__.py"]
 
+    scale = json.loads(
+        (ROOT / "reliability_lab" / "reports" / "latest_scale.json").read_text(encoding="utf-8")
+    )
     c = bench["suites"]["construction_audit"]
     r = bench["suites"]["owasp_red_team"]
     m = bench["suites"]["mandat_authority"]
@@ -195,6 +208,27 @@ def build_evidence_dict() -> dict[str, Any]:
             "merkle_tamper_trials": k["total_tamper_trials"],
         },
         "ai_matching": ai_matching_block(),
+        # Time on large packages (reliability_lab/scale.py): one entry per size, median and slowest run.
+        "scale": [
+            {
+                key: r[key]
+                for key in (
+                    "label",
+                    "kind",
+                    "estimate_positions",
+                    "acts",
+                    "lines_per_act",
+                    "seconds_median",
+                    "seconds_max",
+                )
+            }
+            for r in scale["results"]
+        ],
+        # How time grows when a package is doubled: the fitted exponent, 1 for linear growth.
+        "scale_growth": {
+            kind: {"exponent": g["exponent"], "largest": g["steps"][-1]}
+            for kind, g in scale["growth"].items()
+        },
         "example_fixtures_sha256": {rel: _sha256_file(ROOT / rel) for rel in FIXTURE_FILES},
         "scope_note": (
             "Все числа в этом файле получены версией 0.1 на автотестах и синтетическом тест-стенде "
@@ -214,10 +248,13 @@ def _texts() -> Iterator[Path]:
 
 
 def text_gaps(evidence: dict[str, Any]) -> list[str]:
-    """Every quoted test count, module count and p95 latency that differs from evidence.json."""
+    """Every quoted test count, module count and p95 latency that differs from evidence.json, a
+    «меньше чем за секунду» for the year's archive that the scale report no longer supports, and a
+    growth of time with package size faster than MAX_GROWTH_EXPONENT."""
     tests = evidence["pytest_tests"]
     modules = evidence["package_module_count"]
     p95 = f"{evidence['reliability_lab']['construction_latency_p95_ms']:.2f}"
+    year = max(evidence["scale"], key=lambda r: r["acts"] * r["lines_per_act"])
     gaps: list[str] = []
     for path in _texts():
         rel = path.relative_to(ROOT).as_posix()
@@ -242,6 +279,17 @@ def text_gaps(evidence: dict[str, Any]) -> list[str]:
                     gaps.append(
                         f"{rel}:{lineno}: p95 {match.group(1)} ms quoted, the benchmark says {p95} ms"
                     )
+            if YEAR_UNDER_SECOND.search(plain) and year["seconds_max"] >= 1.0:
+                gaps.append(
+                    f"{rel}:{lineno}: «меньше чем за секунду» quoted, the slowest run of the year's "
+                    f"archive took {year['seconds_max']} s"
+                )
+    for kind, growth in evidence["scale_growth"].items():
+        if growth["exponent"] > MAX_GROWTH_EXPONENT:
+            gaps.append(
+                f"reliability_lab/reports/latest_scale.json: time grows as size^{growth['exponent']} on "
+                f"{kind} acts, above {MAX_GROWTH_EXPONENT}: a line scans the estimate again"
+            )
     return gaps
 
 

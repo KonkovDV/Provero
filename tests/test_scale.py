@@ -1,0 +1,167 @@
+"""The scale benchmark builds honest packages: one finding per act, and a report in Russian numbers."""
+
+from __future__ import annotations
+
+from reliability_lab import scale
+
+
+def test_the_scale_packages_hold_exactly_one_overrun_per_act() -> None:
+    # 100 positions and 3 acts of 25 lines: the acts bill different positions, so only the first
+    # line of each act goes over the estimate.
+    estimate = scale.make_estimate(100)
+    acts = [scale.make_act(n, 25, 100) for n in range(3)]
+    _, protocol = scale.run_once(estimate, acts)
+    assert protocol["ЗапретОплаты"] is True
+    assert len(protocol["СтрокиРасхождений"]) == 3
+    assert {row["НомерСтроки"] for row in protocol["СтрокиРасхождений"]} == {1}
+
+
+def test_the_scale_report_writes_numbers_as_russian_texts_do() -> None:
+    report = {
+        "repeats": 5,
+        "python": "3.11.2",
+        "machine": "x86_64",
+        "cpu_count": 4,
+        "results": [
+            {
+                "label": "архив объекта за год: 12 актов по 1 000 строк",
+                "estimate_positions": 5000,
+                "lines_total": 12000,
+                "findings": 12,
+                "seconds_median": 0.534,
+                "seconds_max": 0.559,
+            }
+        ],
+    }
+    text = scale.render_markdown(report)
+    assert "| 5\u00a0000 | 12\u00a0000 | 12 | 0,53 с | 0,56 с |" in text
+
+
+def test_the_scale_report_shows_how_time_grows_with_size() -> None:
+    step = {"lines": 1000, "positions": 5000, "seconds_min": 0.054}
+    report = {
+        "repeats": 5,
+        "python": "3.11.2",
+        "machine": "x86_64",
+        "cpu_count": 4,
+        "results": [],
+        "growth": {
+            "coded": {"steps": [step, {**step, "seconds_min": 0.11}], "exponent": 1.09},
+            "cited": {"steps": [step, {**step, "seconds_min": 0.12}], "exponent": 1.06},
+        },
+    }
+    text = scale.render_markdown(report)
+    assert "| с шифрами расценок | 54\u00a0мс | 110\u00a0мс | 1,09 |" in text
+    assert "| без шифров, по номерам позиций | 54\u00a0мс | 120\u00a0мс | 1,06 |" in text
+
+
+def test_amdahl_bounds_what_a_faster_part_gives_the_whole() -> None:
+    from reliability_lab.speed import amdahl
+
+    assert amdahl(0.0, 100.0) == 1.0
+    assert amdahl(1.0, 8.0) == 8.0
+    assert round(amdahl(0.24, 7.6), 2) == 1.26
+
+
+def test_the_speed_report_states_the_bound_in_russian_numbers() -> None:
+    from reliability_lab.speed import render_markdown
+
+    report = {
+        "python": "3.11.2",
+        "machine": "x86_64",
+        "core_runs": 5,
+        "cli_runs": 21,
+        "base": "9e73f60",
+        "rust": True,
+        "packages": [
+            {"key": "act", "label": "акт на 1 000 строк", "base_ms": 47.0, "python_ms": 23.0, "rust_ms": 3.0}
+        ],
+        "cli": {
+            "ms": 97.0,
+            "base_ms": 134.0,
+            "check_share": 0.24,
+            "rust_check_speedup": 7.6,
+            "call_speedup_bound": 1.27,
+        },
+    }
+    text = render_markdown(report)
+    assert (
+        "| акт на 1 000 строк | 47\u00a0мс | 23\u00a0мс, в 2,0 раза быстрее | 3,0\u00a0мс, в 7,7 раза быстрее Python |"
+        in text
+    )
+    assert "p = 0,24, r = 7,6: вызов стал бы быстрее не больше чем в 1,3 раза" in text
+    assert "медиана из 21 запуска" in text
+
+
+def test_the_differential_report_names_every_kind_of_input() -> None:
+    from reliability_lab.differential import render_markdown
+
+    report = {
+        "base": "9e73f60",
+        "head": "0a1a2dc",
+        "expect": None,
+        "packages": 3,
+        "parser_inputs": 2,
+        "by_kind": {"стенд": 2, "пример": 1, "разбор акта": 2},
+        "differences": 0,
+        "explained": 0,
+        "unexplained": 0,
+        "first_unexplained": [],
+    }
+    text = render_markdown(report)
+    assert "# Сверка версий кода: 9e73f60 и 0a1a2dc" in text
+    assert "--base 9e73f60 --head 0a1a2dc`" in text
+    assert "Пакетов: 3, входов разборщиков: 2. Все результаты и все ошибки совпали байт в байт." in text
+    assert "| разбор акта | 2 |" in text
+    rule = {**report, "expect": ["STORNO_EXCEEDS_REF_ACT"], "differences": 4, "explained": 4}
+    text = render_markdown(rule)
+    assert "на 4 входах, и в каждом из них новая версия нашла `STORNO_EXCEEDS_REF_ACT`" in text
+    assert "--expect STORNO_EXCEEDS_REF_ACT`" in text
+    assert "других строк изменения не коснулись" in text
+    stray = {**rule, "explained": 3, "unexplained": 1, "first_unexplained": ["стенд"]}
+    assert "без находки `STORNO_EXCEEDS_REF_ACT` — 1: стенд." in render_markdown(stray)
+    mixed = {
+        **rule,
+        "explained": 3,
+        "mixed": 1,
+        "mixed_examples": ["стенд: A строка 2: нет → DOUBLE_BILLING"],
+    }
+    text = render_markdown(mixed)
+    assert "а в 1 изменились и другие строки — их нужно посмотреть глазами." in text
+    assert "- стенд: A строка 2: нет → DOUBLE_BILLING" in text
+    two = {**rule, "expect": ["STORNO_EXCEEDS_REF_ACT", "UNIT_MISMATCH"]}
+    assert "нашла одну из находок `STORNO_EXCEEDS_REF_ACT`, `UNIT_MISMATCH`;" in render_markdown(two)
+    assert "Только строки с этими находками изменились в 4" in render_markdown(two)
+
+
+def test_the_differential_sorts_changes_by_the_lines_they_touch() -> None:
+    from reliability_lab.differential import classify
+
+    rule = ["h1", ["STORNO_EXCEEDS_REF_ACT"], {"ST|1": ["x", ["STORNO_EXCEEDS_REF_ACT"]]}, ""]
+    same = ["h0", [], {}, ""]
+    # R-20 instead of R-13 on the same line is the new rule; a new finding on another line is not.
+    before = [
+        same,
+        ["h2", ["EXCESSIVE_STORNO"], {"ST|1": ["y", ["EXCESSIVE_STORNO"]]}, ""],
+        ["h3", [], {}, "InvalidOperation"],
+        same,
+        same,
+    ]
+    after = [
+        same,
+        rule,
+        ["h4", ["STORNO_EXCEEDS_REF_ACT"], {**rule[2], "A|2": ["z", ["DOUBLE_BILLING"]]}, ""],
+        ["h5", ["PRICE_OVERCHARGE"], {"A|1": ["w", ["PRICE_OVERCHARGE"]]}, ""],
+        rule,
+    ]
+    report = classify(before, after, ["a", "b", "c", "d", "e"], ["STORNO_EXCEEDS_REF_ACT"])
+    assert (report["differences"], report["explained"], report["mixed"], report["unexplained"]) == (
+        4,
+        2,
+        1,
+        1,
+    )
+    assert report["mixed_examples"] == ["c: A строка 2: InvalidOperation → DOUBLE_BILLING"]
+    assert report["first_unexplained"] == ["d"] and report["base_errors_fixed"] == 1
+    # Without --expect every change is unexplained.
+    assert classify(before, after, ["a", "b", "c", "d", "e"], None)["unexplained"] == 4

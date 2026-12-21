@@ -1,0 +1,774 @@
+"""The same inputs through two versions of the code: every result and every error must match byte for byte.
+
+A speed-up, a refactoring or a cleanup must not change what the check finds. This builds one corpus
+of inputs, writes it once and runs it through this working tree and through an earlier revision (a git
+worktree), each in its own `python -S` process, and compares the canonical form of every outcome:
+
+- the calls the 600-package bench makes, as it makes them;
+- every example in examples/, alone, with the KS-6a journal and with a VAT rate, and damaged copies of
+  them the way tests/test_fuzz_parsers.py damages them;
+- the packages of the scale benchmark, the year's archive included;
+- random packages built to hit the corners: attribute names in any case, the same name twice, blank
+  values, sections, storno acts, grades in work names, scaled units, cited positions, KS-6a journals;
+- packages at the edges of what the check counts: units that carry a line past ten trillion, unit
+  multipliers beyond a million either way, a correction to an act whose lines all stopped.
+
+An outcome is the full audit result (every finding, sum and checked act, timing left out) or the type
+and text of the error; the estimate and act parsers are compared on their own as well.
+
+A change meant to keep every answer (a speed-up, a refactoring) must show no difference. A new rule
+changes some answers on purpose: with `--expect TYPE` (repeatable) every package that changed must
+carry a finding of that type in the newer version, and any other difference fails. A package that
+carries it is also compared line by line: if lines without the expected finding changed too, the
+package is counted apart, as a mixed change, and the report shows how each such line changed.
+
+    python -m reliability_lab.differential --base 9e73f60 --head 0a1a2dc
+    python -m reliability_lab.differential --base 0a1a2dc --expect STORNO_EXCEEDS_REF_ACT
+    python -m reliability_lab.differential --base 9e73f60 --quick   # a smaller corpus, no report
+
+The report goes to reliability_lab/reports/differential/<base>..<head>.md, with a .json beside it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pickle  # nosec B403 - the corpus is written and read by this module only
+import random
+import subprocess  # nosec B404 - runs this repository's code and git, never input text
+import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+REPORTS = ROOT / "reliability_lab" / "reports"
+EXAMPLES = ROOT / "examples"
+
+Package = tuple[str, str, list[str], dict[str, Any]]  # label, estimate, acts, keyword arguments
+
+# Runs in a fresh `python -S` with one tree on the path: prints one SHA-256 per outcome.
+_CHILD = r"""
+import dataclasses, hashlib, json, pickle, sys
+from decimal import Decimal
+sys.path.insert(0, sys.argv[1])
+import provero.gge_parser as g
+
+def canon(obj):
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        out = {"__type__": type(obj).__name__}
+        for f in dataclasses.fields(obj):
+            if f.name != "elapsed_ms":
+                out[f.name] = canon(getattr(obj, f.name))
+        return out
+    if isinstance(obj, Decimal):
+        return "D:" + repr(obj)
+    if isinstance(obj, dict):
+        return {repr(k): canon(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [canon(v) for v in obj]
+    if isinstance(obj, (set, frozenset)):
+        return sorted(repr(v) for v in obj)
+    if hasattr(obj, "isoformat"):
+        return "T:" + obj.isoformat()
+    return obj
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+def outcome(fn, *args, **kwargs):
+    # [digest of the outcome, finding types, {"act|line": [digest, types]} of the findings, error type]
+    kinds, lines, error = [], {}, ""
+    try:
+        result = fn(*args, **kwargs)
+        value = canon(result)
+        found = getattr(result, "findings", [])
+        kinds = sorted({f.finding_type for f in found})
+        by_line = {}
+        for f in found:
+            by_line.setdefault(f"{f.act_id}|{f.line_no}", []).append(canon(f))
+        lines = {k: [digest(v)[:16], sorted({x["finding_type"] for x in v})] for k, v in by_line.items()}
+    except Exception as exc:
+        value = {"error": type(exc).__name__, "message": str(exc)}
+        error = type(exc).__name__
+    return [digest(value), kinds, lines, error]
+
+with open(sys.argv[2], "rb") as handle:
+    corpus = pickle.load(handle)
+hashes = [outcome(g.audit_construction_package, e, a, **k) for _, e, a, k in corpus["packages"]]
+for kind, text in corpus["parser_inputs"]:
+    hashes.append(outcome(g.parse_estimate_full if kind == "estimate" else g.parse_ks2_act_full, text))
+print(json.dumps(hashes))
+"""
+
+
+# --- the corpus -------------------------------------------------------------------------------------
+
+
+def bench_calls() -> tuple[list[Package], list[tuple[str, str]]]:
+    """The calls the bench makes, recorded as it runs (its own seed)."""
+    import reliability_lab.runner as runner
+
+    packages: list[Package] = []
+    parser_inputs: list[tuple[str, str]] = []
+    names = (
+        "prior_ks6a_cumulative",
+        "material_substitution_risk_ratio",
+        "known_prior_act_ids",
+        "vat_rate_pct",
+        "confirmed_matches",
+    )
+    originals = {
+        name: getattr(runner, name)
+        for name in ("audit_construction_package", "parse_estimate_full", "parse_ks2_act_full")
+    }
+
+    def audit(gge_xml: str, ks2_acts_xml: list[str], *args: Any, **kwargs: Any) -> Any:
+        packages.append(
+            ("стенд", gge_xml, list(ks2_acts_xml), {**dict(zip(names, args, strict=False)), **kwargs})
+        )
+        return originals["audit_construction_package"](gge_xml, ks2_acts_xml, *args, **kwargs)
+
+    def estimate(text: str) -> Any:
+        parser_inputs.append(("estimate", text))
+        return originals["parse_estimate_full"](text)
+
+    def act(text: str) -> Any:
+        parser_inputs.append(("act", text))
+        return originals["parse_ks2_act_full"](text)
+
+    spies = {"audit_construction_package": audit, "parse_estimate_full": estimate, "parse_ks2_act_full": act}
+    for name, spy in spies.items():
+        setattr(runner, name, spy)
+    try:
+        rng = random.Random(20261218)
+        runner.run_construction_suite(rng)
+        runner.run_red_team_suite(rng)
+    finally:
+        for name, original in originals.items():
+            setattr(runner, name, original)
+    return packages, parser_inputs
+
+
+def _mutations(data: bytes, rng: random.Random, rounds: int) -> list[bytes]:
+    """Damaged copies, as tests/test_fuzz_parsers.py makes them."""
+    out = []
+    for _ in range(rounds):
+        buf = bytearray(data)
+        for _ in range(rng.randint(1, 4)):
+            if not buf:
+                break
+            kind, i = rng.randrange(5), rng.randrange(len(buf))
+            if kind == 0:
+                buf[i] = rng.randrange(256)
+            elif kind == 1:
+                del buf[i : i + rng.randint(1, 64)]
+            elif kind == 2:
+                buf[i:i] = buf[i : min(len(buf), i + rng.randint(1, 64))]
+            elif kind == 3:
+                buf[i:i] = bytes(rng.randrange(256) for _ in range(rng.randint(1, 16)))
+            else:
+                del buf[i:]
+        out.append(bytes(buf))
+    return out
+
+
+def example_inputs(rounds: int) -> tuple[list[Package], list[tuple[str, str]]]:
+    from provero.gge_parser import decode_xml_bytes
+    from provero.tabular_io import tabular_ks2_to_xml
+
+    estimates = [
+        decode_xml_bytes(p.read_bytes(), p.name)
+        for p in sorted(EXAMPLES.iterdir())
+        if p.suffix in (".xml", ".gge") and "ks2" not in p.name
+    ]
+    acts = [decode_xml_bytes(p.read_bytes(), p.name) for p in sorted(EXAMPLES.glob("ks2*.xml"))]
+    acts += [
+        tabular_ks2_to_xml(p) for p in sorted(EXAMPLES.glob("ks2*.csv")) + sorted(EXAMPLES.glob("ks2*.xlsx"))
+    ]
+    raw = json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8"))
+    prior = {k: Decimal(str(v)) for k, v in raw.items()} if isinstance(raw, dict) else {}
+    packages: list[Package] = []
+    parser_inputs = [("estimate", e) for e in estimates] + [("act", a) for a in acts]
+    for e in estimates:
+        for a in acts:
+            packages.append(("пример", e, [a], {}))
+            packages.append(("пример с КС-6а", e, [a], {"prior_ks6a_cumulative": prior}))
+            packages.append(
+                ("пример с НДС", e, [a], {"vat_rate_pct": Decimal("20"), "prior_ks6a_cumulative": {}})
+            )
+        packages.append(("все акты примера", e, acts, {"prior_ks6a_cumulative": {}}))
+    rng = random.Random(20261219)
+    for e in estimates[:4]:
+        for m in _mutations(e.encode("utf-8"), rng, rounds):
+            text = m.decode("utf-8", "replace")
+            parser_inputs.append(("estimate", text))
+            packages.append(("испорченная смета", text, [acts[0]], {}))
+    for a in acts:
+        for m in _mutations(a.encode("utf-8"), rng, rounds):
+            text = m.decode("utf-8", "replace")
+            parser_inputs.append(("act", text))
+            packages.append(("испорченный акт", estimates[0], [text], {}))
+    return packages, parser_inputs
+
+
+def scale_inputs(quick: bool) -> list[Package]:
+    from reliability_lab import scale
+
+    sizes = scale.SIZES[:2] if quick else scale.SIZES
+    out: list[Package] = []
+    for label, positions, acts, lines, kind in sizes:
+        estimate, texts = scale.package(positions, acts, lines, kind)
+        out.append((label, estimate, texts, {"prior_ks6a_cumulative": {}}))
+    return out
+
+
+_CASES: tuple[Callable[[str], str], ...] = (str, str.lower, str.upper, lambda s: s[:1].upper() + s[1:])
+_UNITS = (
+    "м3",
+    "м³",
+    "куб.м",
+    "100 м3",
+    "1000 м3 грунта",
+    "т",
+    "тн",
+    "кг",
+    "м2",
+    "кв. м",
+    "шт",
+    "шт.",
+    "компл",
+)
+_UNITS_ANY = (
+    *_UNITS,
+    "1 т конструкций",
+    "м",
+    "п.м.",
+    "100 м",
+    "10 шт",
+    "пог. м",
+    "0 м3",
+    "-5 м3",
+    "abc",
+    "",
+    " ",
+)
+_GRADES = ("B25", "В25", "B 25", "B30", "B15", "A500C", "А500С", "A240", "D500", "M300", "B7,5", "", " ")
+_NAMES = (
+    "Бетон B25 для фундамента",
+    "Бетон В30",
+    "Арматура A500C",
+    "Кладка D500 и D600",
+    "Работа",
+    "",
+    "Бетон B15, B25",
+)
+
+
+def _attr(rng: random.Random, name: str, value: str) -> str:
+    """An attribute in a random case, now and then after another case of the same name."""
+    key = rng.choice(_CASES)(name)
+    parts = []
+    if rng.random() < 0.08:
+        other = rng.choice(_CASES)(name)
+        if other != key:
+            parts.append(f'{other}="{rng.choice(["", " ", value + "9"])}"')
+    parts.append(f'{key}="{value}"')
+    return " ".join(parts)
+
+
+@dataclass(frozen=True)
+class _Ref:
+    """An estimate position as the generator wrote it: what a clean line has to repeat."""
+
+    section: str
+    code: str
+    unit: str
+    price: str | None  # the unit price, when the position states one directly
+    approved: int
+    grade: str | None
+
+
+def _estimate(rng: random.Random, n: int) -> tuple[str, list[_Ref]]:
+    sections = [""] if rng.random() < 0.5 else ["1", "2", "3"]
+    codes = [f"ГЭСН 06-01-{rng.randint(1, max(2, n // 2)):03d}-0{rng.randint(1, 3)}" for _ in range(n)]
+    seen: set[tuple[str, str]] = set()
+    by_section: dict[str, list[str]] = {s: [] for s in sections}
+    refs = []
+    for i in range(n):
+        section, code = rng.choice(sections), codes[i]
+        if (section, code) in seen:
+            continue
+        seen.add((section, code))
+        unit = rng.choice(_UNITS)
+        approved = rng.randint(0, 5000)
+        attrs = [
+            _attr(rng, "code", code),
+            _attr(rng, "name", rng.choice(_NAMES)),
+            _attr(rng, "unit", unit),
+            _attr(rng, "qty", str(approved)),
+        ]
+        price: str | None = None
+        grade: str | None = None
+        r = rng.random()
+        if r < 0.7:
+            price = f"{rng.randint(1, 99999)}.{rng.randint(0, 99):02d}"
+            attrs.append(_attr(rng, rng.choice(["unitPrice", "price", "priceCurr"]), price))
+        elif r < 0.85:
+            attrs.append(
+                _attr(
+                    rng, rng.choice(["basePrice", "pz"]), f"{rng.randint(1, 9999)}.{rng.randint(0, 99):02d}"
+                )
+            )
+            if rng.random() < 0.5:
+                attrs.append(_attr(rng, "index", f"{rng.randint(1, 15)}.{rng.randint(0, 99):02d}"))
+        if rng.random() < 0.6:
+            grade = rng.choice(_GRADES)
+            attrs.append(_attr(rng, rng.choice(["grade", "materialGrade"]), grade))
+        if rng.random() < 0.7:
+            attrs.append(_attr(rng, rng.choice(["number", "num"]), str(rng.randint(1, max(2, n)))))
+        rng.shuffle(attrs)
+        tag = rng.choice(["Item", "Item", "Position", "item"])
+        body = ""
+        if r >= 0.85:
+            body = (
+                f"<Cost>{rng.randint(1, 999999)}.{rng.randint(0, 99):02d}</Cost>"
+                if rng.random() < 0.8
+                else "<Total>7</Total>"
+            )
+        by_section[section].append(
+            f"<{tag} {' '.join(attrs)}>{body}</{tag}>" if body else f"<{tag} {' '.join(attrs)}/>"
+        )
+        refs.append(_Ref(section, code, unit, price, approved, grade))
+    root = [_attr(rng, "objectId", f"OBJ-{rng.randint(1, 99)}")]
+    if rng.random() < 0.5:
+        root.append(
+            _attr(rng, "vatRate", rng.choice(["20", "22", "0", "5"]) if rng.random() < 0.95 else "120")
+        )
+    if rng.random() < 0.3:
+        root.append(_attr(rng, "index", rng.choice(["1.5", "8,12", "2"]) if rng.random() < 0.9 else "0"))
+    if sections == [""]:
+        body = "\n".join(by_section[""])
+    else:
+        body = "\n".join(
+            f"<Section {_attr(rng, rng.choice(['number', 'code', 'caption']), s)}>{''.join(by_section[s])}</Section>"
+            for s in sections
+        )
+    return f"<GgeEstimate {' '.join(root)}>{body}</GgeEstimate>", refs
+
+
+def _act(rng: random.Random, act_id: str, refs: list[_Ref], lines: int, storno: str | None) -> str:
+    rows = []
+    for k in range(lines):
+        ref = rng.choice(refs) if refs else _Ref("", "X", "м3", None, 0, None)
+        section, code, unit = ref.section, ref.code, ref.unit
+        r = rng.random()
+        if r < 0.08:
+            code = rng.choice(["--", "—", "", " - "])
+        elif r < 0.12:
+            code = code.lower().replace(" ", "")
+        elif r < 0.15:
+            code = "ГЭСН 99-99-999-99"
+        qty, price = rng.randint(1, 300), rng.randint(1, 99999)
+        if storno:
+            qty = -qty
+        total = qty * price + (rng.choice([1, -1, 1000]) if rng.random() < 0.05 else 0)
+        attrs = [
+            _attr(rng, "code", code),
+            _attr(rng, "qty", str(qty)),
+            _attr(rng, "unitPrice", f"{price}.00"),
+            _attr(rng, "total", f"{total}.00"),
+            _attr(rng, "unit", rng.choice([unit, unit, rng.choice(_UNITS_ANY)])),
+        ]
+        if rng.random() < 0.9:
+            attrs.append(_attr(rng, "lineNo", str(k + 1 if rng.random() < 0.998 else 1)))
+        if section and rng.random() < 0.7:
+            attrs.append(_attr(rng, "section", section))
+        if rng.random() < 0.5:
+            attrs.append(_attr(rng, rng.choice(["grade", "materialGrade"]), rng.choice(_GRADES)))
+        if rng.random() < 0.5:
+            attrs.append(_attr(rng, "name", rng.choice(_NAMES)))
+        if rng.random() < 0.3:
+            attrs.append(_attr(rng, rng.choice(["estimatePosition", "position"]), str(rng.randint(1, 60))))
+        rng.shuffle(attrs)
+        rows.append(f"<Line {' '.join(attrs)}/>")
+    head = [_attr(rng, "actId", act_id)]
+    if storno:
+        head += [_attr(rng, "actType", "STORNO"), _attr(rng, "refActId", storno)]
+    if rng.random() < 0.4:
+        head.append(
+            _attr(
+                rng,
+                "date",
+                rng.choice(["2025-12-31", "2026-01-15", "15.03.2026", "31.12.2025", "2026-13-01"]),
+            )
+        )
+    if rng.random() < 0.3:
+        head.append(_attr(rng, "vatTotal", str(rng.randint(0, 99999))))
+    if rng.random() < 0.2:
+        head.append(_attr(rng, "actTotal", str(rng.randint(0, 999999))))
+    if rng.random() < 0.1:
+        head.append(_attr(rng, "actTotalWithVat", str(rng.randint(0, 999999))))
+    return f"<KS2Act {' '.join(head)}>{''.join(rows)}</KS2Act>"
+
+
+def _clean_line(rng: random.Random, n: int, ref: _Ref, qty: int) -> str:
+    """A line that repeats its position: the code, section, unit, grade and price of the estimate."""
+    price = ref.price or "0.00"
+    total = (Decimal(price) * qty).quantize(Decimal("0.01"))
+    attrs = [
+        f'lineNo="{n}"',
+        f'code="{ref.code}"',
+        f'unit="{ref.unit}"',
+        f'qty="{qty}"',
+        f'unitPrice="{price}"',
+        f'total="{total}"',
+    ]
+    if ref.section:
+        attrs.append(f'section="{ref.section}"')
+    if ref.grade and ref.grade.strip():
+        attrs.append(f'grade="{ref.grade}"')
+    return f"<Line {' '.join(attrs)}/>"
+
+
+def _clean_act(
+    rng: random.Random, act_id: str, priced: list[_Ref], lines: int
+) -> tuple[str, list[tuple[_Ref, int]]]:
+    """An act whose lines repeat their positions, with small volumes: it should pass."""
+    billed = [
+        (ref, rng.randint(1, max(1, ref.approved // 20)))
+        for ref in rng.sample(priced, min(lines, len(priced)))
+    ]
+    rows = "".join(_clean_line(rng, n, ref, qty) for n, (ref, qty) in enumerate(billed, start=1))
+    return f'<KS2Act actId="{act_id}">{rows}</KS2Act>', billed
+
+
+def _correction(
+    rng: random.Random, act_id: str, ref_act: str, billed: list[tuple[_Ref, int]], priced: list[_Ref]
+) -> str:
+    """A storno of the first act: within its lines, past one of them, or of a position it did not bill."""
+    rows = []
+    for n, (ref, qty) in enumerate(rng.sample(billed, rng.randint(1, len(billed))), start=1):
+        mode = rng.random()
+        if mode < 0.6:
+            back = rng.randint(1, qty)  # within what the act billed
+        elif mode < 0.8:
+            back = qty + rng.randint(1, 5)  # more than it billed
+        else:
+            ref, back = rng.choice(priced), rng.randint(1, 5)  # perhaps a position it did not bill
+        rows.append(_clean_line(rng, n, ref, -back))
+    head = f'actId="{act_id}" actType="STORNO" refActId="{ref_act}"'
+    return f"<KS2Act {head}>{''.join(rows)}</KS2Act>"
+
+
+def random_inputs(cases: int) -> tuple[list[Package], list[tuple[str, str]]]:
+    rng = random.Random(4242)
+    packages: list[Package] = []
+    parser_inputs: list[tuple[str, str]] = []
+    for c in range(cases):
+        estimate, refs = _estimate(rng, rng.randint(1, 60))
+        parser_inputs.append(("estimate", estimate))
+        priced = [r for r in refs if r.price is not None and r.approved >= 20]
+        acts = []
+        first: list[tuple[_Ref, int]] = []
+        for a in range(rng.randint(1, 4)):
+            act_id = f"R-{c}-{a if rng.random() < 0.95 else 0}"
+            if a == 0 and priced and rng.random() < 0.5:
+                act, first = _clean_act(rng, act_id, priced, rng.randint(1, 15))
+            elif a > 0 and first and rng.random() < 0.4:
+                act = _correction(rng, act_id, f"R-{c}-0", first, priced)
+            else:
+                storno = f"R-{c}-0" if a > 0 and rng.random() < 0.25 else None
+                act = _act(rng, act_id, refs, rng.randint(1, 40), storno)
+            acts.append(act)
+            parser_inputs.append(("act", act))
+        kwargs: dict[str, Any] = {}
+        if rng.random() < 0.5:
+            kwargs["prior_ks6a_cumulative"] = {
+                (f"{s}::{code}" if s and rng.random() < 0.5 else code): Decimal(rng.randint(0, 6000))
+                for s, code in (
+                    (r.section, r.code) for r in rng.sample(refs, min(len(refs), rng.randint(0, 5)))
+                )
+            }
+        if rng.random() < 0.3:
+            kwargs["known_prior_act_ids"] = {f"R-{c}-0"}
+        if rng.random() < 0.3:
+            kwargs["vat_rate_pct"] = Decimal(rng.choice(["20", "22", "5"]))
+        packages.append(("случайный пакет", estimate, acts, kwargs))
+    return packages, parser_inputs
+
+
+# (estimate unit, act unit): a multiplier, a multiplier beyond a million either way, a smaller unit.
+_EDGE_UNITS = (
+    ("м3", "1000 м3"),
+    ("м3", "100 м3"),
+    ("кг", "т"),
+    ("т", "кг"),
+    ("шт", "1000 шт"),
+    ("м3", "0,000001 м3"),
+    ("м3", "10000000 м3"),
+    ("м3", "0,0000001 м3"),
+    ("м3", "1" + "0" * 2000 + " м3"),
+)
+
+
+def edge_inputs(count: int) -> list[Package]:
+    """Packages at the edges of what the check counts, on a seed of their own (the random packages
+    stay as they were): lines whose units carry the quantity or the price past ten trillion, unit
+    multipliers beyond a million either way, and a correction to an act whose lines all stopped."""
+    rng = random.Random(7777)
+    packages: list[Package] = []
+    for n in range(count):
+        est_unit, act_unit = rng.choice(_EDGE_UNITS)
+        estimate = (
+            f'<GgeEstimate objectId="EDGE-{n}"><Item code="GESN-01" unit="{est_unit}" '
+            f'qty="{rng.choice([1000, 10**12])}" unitPrice="{rng.choice(["100.00", "9999999.00"])}"/></GgeEstimate>'
+        )
+        rows = []
+        for k in range(1, rng.randint(1, 3) + 1):
+            qty = rng.choice([rng.randint(1, 50), 10 ** rng.randint(9, 12) - 1])
+            price = rng.choice([1, 100, 9_999_999])
+            unit = act_unit if rng.random() < 0.7 else est_unit
+            rows.append(
+                f'<Line lineNo="{k}" code="GESN-01" unit="{unit}" qty="{qty}" '
+                f'unitPrice="{price}.00" total="{qty * price}.00"/>'
+            )
+        acts = [f'<KS2Act actId="E-{n}">{"".join(rows)}</KS2Act>']
+        kwargs: dict[str, Any] = {"prior_ks6a_cumulative": {"GESN-01": Decimal(rng.randint(0, 100))}}
+        packages.append(("край диапазона", estimate, acts, kwargs))
+    for n in range(count // 2):
+        # The named act is in the package and in the accepted list, and none of its lines finds a
+        # position: R-20 bounds the correction by what it billed, which is nothing.
+        estimate = '<GgeEstimate objectId="EDGE-R"><Item code="GESN-01" unit="м3" qty="1000" unitPrice="100.00"/></GgeEstimate>'
+        lines = rng.randint(1, 3)
+        unplaced = "".join(
+            f'<Line lineNo="{k}" code="GESN-9{k}" unit="м3" qty="10" unitPrice="100.00" total="1000.00"/>'
+            for k in range(1, lines + 1)
+        )
+        back = rng.randint(1, 5)
+        acts = [
+            f'<KS2Act actId="K-{n}">{unplaced}</KS2Act>',
+            f'<KS2Act actId="S-{n}" actType="STORNO" refActId="K-{n}">'
+            f'<Line lineNo="1" code="GESN-01" unit="м3" qty="-{back}" unitPrice="100.00" total="-{back * 100}.00"/>'
+            "</KS2Act>",
+        ]
+        kwargs = {"known_prior_act_ids": {f"K-{n}"}, "prior_ks6a_cumulative": {"GESN-01": Decimal(100)}}
+        packages.append(("сторно к акту без позиций", estimate, acts, kwargs))
+    return packages
+
+
+def corpus(quick: bool = False) -> dict[str, Any]:
+    packages, parser_inputs = bench_calls()
+    more, inputs = example_inputs(40 if quick else 250)
+    packages += more + scale_inputs(quick)
+    parser_inputs += inputs
+    more, inputs = random_inputs(300 if quick else 2500)
+    # The edge packages go last: every input before them stays where earlier reports had it.
+    return {
+        "packages": packages + more + edge_inputs(20 if quick else 120),
+        "parser_inputs": parser_inputs + inputs,
+    }
+
+
+# --- the comparison ---------------------------------------------------------------------------------
+
+
+def outcomes(tree: Path, corpus_file: Path) -> list[list[Any]]:
+    out = subprocess.run(  # nosec B603
+        [sys.executable, "-S", "-c", _CHILD, str(tree), str(corpus_file)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return list(json.loads(out))
+
+
+def _revision(rev: str) -> str:
+    out = subprocess.run(  # nosec B603 B607
+        ["git", "-C", str(ROOT), "rev-parse", "--short", rev], capture_output=True, text=True, check=True
+    )
+    return out.stdout.strip()
+
+
+def _working_copy() -> str:
+    """This tree as a revision name: the commit, or the commit with the changes made since."""
+    dirty = subprocess.run(  # nosec B603 B607
+        ["git", "-C", str(ROOT), "status", "--porcelain", "--", "provero"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    return _revision("HEAD") + ("+изменения" if dirty else "")
+
+
+def _line_change(before: list[Any], after: list[Any], key: str) -> str:
+    """«R-1-0 строка 3: DOUBLE_BILLING → нет» — how the findings of one act line changed."""
+    act, _, line = key.rpartition("|")
+    was = ", ".join(before[2][key][1]) if key in before[2] else (before[3] or "нет")
+    now = ", ".join(after[2][key][1]) if key in after[2] else "нет"
+    if act == "PACKAGE":
+        where = "пакет целиком"
+    else:
+        where = f"{act} строка {line}" if int(line) > 0 else f"{act}, акт целиком"
+    return f"{where}: {was} → {now}"
+
+
+def classify(
+    before: list[list[Any]], after: list[list[Any]], labels: list[str], expect: list[str] | None
+) -> dict[str, Any]:
+    """Sorts the changed outcomes: explained by the expected findings alone, mixed with changes on
+    other lines, or unexplained (no expected finding in the newer version)."""
+    wanted = set(expect or ())
+    changed = [i for i, (a, b) in enumerate(zip(before, after, strict=True)) if a[0] != b[0]]
+    explained: list[int] = []
+    mixed: list[tuple[int, list[str]]] = []
+    unexplained: list[int] = []
+    for i in changed:
+        a, b = before[i], after[i]
+        if not wanted & set(b[1]):
+            unexplained.append(i)
+            continue
+        rule_lines = {k for side in (a, b) for k, (_, types) in side[2].items() if wanted & set(types)}
+        other = sorted(
+            k
+            for k in set(a[2]) | set(b[2])
+            if k not in rule_lines and a[2].get(k, [None])[0] != b[2].get(k, [None])[0]
+        )
+        if other:
+            mixed.append((i, other))
+        else:
+            explained.append(i)
+    return {
+        "differences": len(changed),
+        "explained": len(explained),
+        "mixed": len(mixed),
+        "mixed_examples": [
+            f"{labels[i]}: "
+            + "; ".join(_line_change(before[i], after[i], k) for k in other[:3])
+            + (f" и ещё {len(other) - 3}" if len(other) > 3 else "")
+            for i, other in mixed[:10]
+        ],
+        "base_errors_fixed": sum(1 for i in changed if before[i][3] and not after[i][3]),
+        "unexplained": len(unexplained),
+        "first_unexplained": [labels[i] for i in unexplained[:20]],
+    }
+
+
+def compare(
+    base: str, head: str | None = None, quick: bool = False, expect: list[str] | None = None
+) -> dict[str, Any]:
+    data = corpus(quick)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        corpus_file = folder / "corpus.pickle"
+        corpus_file.write_bytes(pickle.dumps(data))
+        trees = {}
+        for name, rev in (("base", base), ("head", head)):
+            if rev is None:
+                continue
+            trees[name] = folder / name
+            subprocess.run(  # nosec B603 B607
+                ["git", "-C", str(ROOT), "worktree", "add", "--detach", "--quiet", str(trees[name]), rev],
+                check=True,
+            )
+        try:
+            before = outcomes(trees["base"], corpus_file)
+            after = outcomes(trees.get("head", ROOT), corpus_file)
+        finally:
+            for tree in trees.values():
+                subprocess.run(  # nosec B603 B607
+                    ["git", "-C", str(ROOT), "worktree", "remove", "--force", str(tree)], check=False
+                )
+    names = {"estimate": "разбор сметы", "act": "разбор акта"}
+    labels = [p[0] for p in data["packages"]] + [names[kind] for kind, _ in data["parser_inputs"]]
+    by_label: dict[str, int] = {}
+    for label in labels:
+        by_label[label] = by_label.get(label, 0) + 1
+    return {
+        "schema": "provero.differential.v3",
+        "base": _revision(base),
+        "head": _revision(head) if head is not None else _working_copy(),
+        "expect": sorted(expect) if expect else None,
+        "packages": len(data["packages"]),
+        "parser_inputs": len(data["parser_inputs"]),
+        "by_kind": by_label,
+        **classify(before, after, labels, expect),
+    }
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    rows = "\n".join(f"| {kind} | {count} |" for kind, count in sorted(report["by_kind"].items()))
+    expect = report["expect"] or []
+    types = ", ".join(f"`{t}`" for t in expect)
+    # One type: «нашла `R`»; several: «нашла одну из находок `A`, `B`».
+    found = types if len(expect) < 2 else f"одну из находок {types}"
+    without = f"находки {types}" if len(expect) < 2 else f"находок {types}"
+    these = "с этой находкой" if len(expect) < 2 else "с этими находками"
+    mixed, examples = report.get("mixed", 0), report.get("mixed_examples", [])
+    if report["differences"] == 0:
+        verdict = "Все результаты и все ошибки совпали байт в байт."
+    elif report["unexplained"] == 0:
+        verdict = (
+            f"Изменились ответы на {report['differences']} входах, и в каждом из них новая версия нашла "
+            f"{found}; остальные результаты и ошибки совпали байт в байт."
+        )
+    else:
+        verdict = (
+            f"Изменились ответы на {report['differences']} входах, из них без {without} — "
+            f"{report['unexplained']}: {', '.join(report['first_unexplained'])}."
+            if expect
+            else f"Расхождений: {report['differences']}. Первые: {', '.join(report['first_unexplained'])}."
+        )
+    if expect and report["differences"]:
+        verdict += f" Только строки {these} изменились в {report['explained']}" + (
+            f", а в {mixed} изменились и другие строки — их нужно посмотреть глазами."
+            if mixed
+            else "; других строк изменения не коснулись."
+        )
+    fixed = report.get("base_errors_fixed", 0)
+    if fixed:
+        verdict += f" Прежняя версия падала на {fixed} из этих входов, новая их проверяет."
+    command = f"python -m reliability_lab.differential --base {report['base']} --head {report['head']}"
+    command += "".join(f" --expect {t}" for t in expect)
+    text = (
+        f"# Сверка версий кода: {report['base']} и {report['head']}\n\n"
+        f"Отчёт собирает `{command}`. Одни и те же входы проходят через обе версии, каждая в своём "
+        "процессе. Сравниваются полный результат проверки — все находки, суммы и проверенные акты, без "
+        "времени — или тип и текст ошибки, и отдельно результат разбора каждой сметы и каждого акта.\n\n"
+        f"Пакетов: {report['packages']}, входов разборщиков: {report['parser_inputs']}. {verdict}\n\n"
+        "| Входы | Сколько |\n| --- | ---: |\n"
+        f"{rows}\n"
+    )
+    if examples:
+        text += "\nКак изменились другие строки, первые примеры:\n\n" + "".join(f"- {e}\n" for e in examples)
+    return text
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Compare every outcome with an earlier revision.")
+    parser.add_argument("--base", required=True, help="the earlier git revision")
+    parser.add_argument("--head", default=None, help="the later revision; this working tree by default")
+    parser.add_argument(
+        "--expect", action="append", default=None, help="a finding type every changed answer may carry"
+    )
+    parser.add_argument("--quick", action="store_true", help="a smaller corpus; no report is written")
+    parser.add_argument("--out-dir", type=Path, default=REPORTS / "differential")
+    args = parser.parse_args(argv)
+    report = compare(args.base, args.head, args.quick, args.expect)
+    text = render_markdown(report)
+    if not args.quick:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        stem = f"{report['base']}..{report['head']}"
+        (args.out_dir / f"{stem}.json").write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        (args.out_dir / f"{stem}.md").write_text(text, encoding="utf-8")
+    print(text)
+    return 1 if report["unexplained"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

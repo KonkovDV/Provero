@@ -1029,7 +1029,7 @@ def test_scaled_unit_price_overcharge_caught_accurately() -> None:
 
 def test_cli_grand_smeta_csv_1c_protocol_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out_1c = tmp_path / "gs_1c.json"
-    monkeypatch.setenv("PROVERO_SIGNING_KEY", "gs-key")
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", "gs-key-for-tests-only-not-a-secret-at-all")
     code = cli_main(
         [
             "audit",
@@ -1050,7 +1050,9 @@ def test_cli_grand_smeta_csv_1c_protocol_smoke(tmp_path: Path, monkeypatch: pyte
     proto = json.loads(out_1c.read_text(encoding="utf-8"))
     assert proto["ЗапретОплаты"] is False
     assert proto["СтатусВерификации"] == "ПровереноБезРасхождений"
-    assert verify_1c_protocol(proto, signing_key=b"gs-key", require_hmac=True) == (True, "OK")
+    assert verify_1c_protocol(
+        proto, signing_key=b"gs-key-for-tests-only-not-a-secret-at-all", require_hmac=True
+    ) == (True, "OK")
 
 
 def test_unit_normalization_in_kg_to_tonnes_material_audit() -> None:
@@ -1152,6 +1154,10 @@ def test_n02_unit_normalizer_rejects_zero_and_negative_scale_no_crash() -> None:
         parse_unit("-10 м3")
     assert conversion_factor("0 м3", "м3") is None
     assert conversion_factor("м3", "0 м3") is None
+    with pytest.raises(ValueError, match="out of range"):
+        parse_unit("10000000 м3")
+    assert parse_unit("1000000 м3").scale_to_base == Decimal("1000000")
+    assert parse_unit("0,000001 т").scale_to_base == Decimal("0.000001")
 
     gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
     zero_unit_act = (
@@ -1162,6 +1168,37 @@ def test_n02_unit_normalizer_rejects_zero_and_negative_scale_no_crash() -> None:
     res = audit_construction_package(gge, [zero_unit_act])
     assert res.verdict == "BLOCKED_OVERPAYMENT"
     assert res.findings[0].finding_type == "UNIT_MISMATCH"
+
+
+def test_the_normalizer_caches_keep_only_short_strings() -> None:
+    # A file may bring a code or a unit megabytes long. It is computed each time and not kept, so a
+    # long-running process holds at most a few thousand short strings, whatever files it reads.
+    from provero.unit_normalizer import CACHED_TEXT_LIMIT, short_text_cache
+
+    calls: list[str] = []
+
+    @short_text_cache(maxsize=16)
+    def shout(text: str) -> str:
+        calls.append(text)
+        return text.upper()
+
+    short, long = "а" * CACHED_TEXT_LIMIT, "б" * (CACHED_TEXT_LIMIT + 1)
+    assert [shout(short), shout(short), shout(long), shout(long)] == [short.upper()] * 2 + [long.upper()] * 2
+    assert calls == [short, long, long]
+
+    from provero.unit_normalizer import short_text_pair_cache
+
+    pairs: list[tuple[str, str]] = []
+
+    @short_text_pair_cache(maxsize=16)
+    def join(first: str, second: str) -> str:
+        pairs.append((first, second))
+        return first + second
+
+    assert [join("м3", "т"), join("м3", "т"), join("м3", long), join("м3", long)] == ["м3т"] * 2 + [
+        "м3" + long
+    ] * 2
+    assert pairs == [("м3", "т"), ("м3", long), ("м3", long)]
 
 
 def test_n03_xlsx_streaming_zip_bomb_and_huge_column_ref_blocked(tmp_path: Path) -> None:
@@ -1325,7 +1362,7 @@ def test_n07_cli_signing_key_file_removes_cli_secret_and_strict_bool_mandat(tmp_
 
     # 2. --signing-key-file signs cleanly
     key_file = tmp_path / "hmac.key"
-    key_file.write_text("file-secret-key\n", encoding="utf-8")
+    key_file.write_text("file-secret-key-for-tests-only-not-a-secret\n", encoding="utf-8")
     out_1c = tmp_path / "signed_1c.json"
     rc = cli_main(
         [
@@ -1347,7 +1384,9 @@ def test_n07_cli_signing_key_file_removes_cli_secret_and_strict_bool_mandat(tmp_
     )
     assert rc == 0
     proto = json.loads(out_1c.read_text(encoding="utf-8"))
-    assert verify_1c_protocol(proto, signing_key=b"file-secret-key", require_hmac=True) == (
+    assert verify_1c_protocol(
+        proto, signing_key=b"file-secret-key-for-tests-only-not-a-secret", require_hmac=True
+    ) == (
         True,
         "OK",
     )
@@ -1515,7 +1554,7 @@ def test_shadow_audit_report_generator_md_html_and_xss_escaping(
 ) -> None:
     md_path = tmp_path / "cfo_report.md"
     html_path = tmp_path / "cfo_report.html"
-    monkeypatch.setenv("PROVERO_SIGNING_KEY", "report-test-key")
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", "report-test-key-for-tests-only-not-a-secret")
     rc = cli_main(
         [
             "audit",

@@ -40,6 +40,9 @@ from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
 from provero.gge_parser import (
     ConstructionAuditResult,
     audit_construction_package,
+    estimate_code_index,
+    estimate_position_index,
+    find_estimate_item,
     grade_key,
     parse_estimate_full,
     parse_ks2_act_full,
@@ -194,6 +197,77 @@ def contract_violations(
     second.pop("elapsed_ms")
     if first != second:
         found.append("a second run gave a different answer")
+    return found
+
+
+# The findings after which the audit does not count a line: it finds no position, its units do not
+# convert or carry it out of range, or, for a correction, it misses the estimate's price or grade or
+# reverses more than was billed. Any other finding on the line (a sum that does not add up, R-05)
+# leaves it counted.
+CORRECTION_LINE_STOPS = frozenset(
+    {
+        "UNKNOWN_CODE",
+        "AMBIGUOUS_SECTION_CODE",
+        "UNIT_MISMATCH",
+        "STORNO_PRICE_MISMATCH",
+        "STORNO_MATERIAL_MISMATCH",
+        "STORNO_EXCEEDS_REF_ACT",
+        "EXCESSIVE_STORNO",
+    }
+)
+
+
+def storno_violations(gge: str, acts: list[str], res: ConstructionAuditResult) -> list[str]:
+    """R-20 from the outside: a correction the audit let through reverses, for each estimate position,
+    no more than the act it names billed in the same package (corrections of one act added up).
+
+    Worked out again from the parsed documents and the findings, not from the audit's own counters.
+    The acts are read one by one as the audit reads them: an unreadable act and a repeated number are
+    skipped, a correction to an act outside the accepted list (R-12) is not read, and a line counts
+    unless a finding stops it. An act from an earlier package is bounded by the KS-6a journal, which
+    R-13 checks.
+    """
+    from provero.unit_normalizer import conversion_factor
+
+    try:
+        estimate = parse_estimate_full(gge).items
+    except ValueError:
+        return []
+    by_code, by_position = estimate_code_index(estimate), estimate_position_index(estimate)
+    stopped_lines = {(f.act_id, f.line_no) for f in res.findings if f.finding_type in CORRECTION_LINE_STOPS}
+    unread = {f.act_id for f in res.findings if f.finding_type == "UNVERIFIED_STORNO_REF"}
+    billed: dict[tuple[str, str], Decimal] = {}
+    reversed_: dict[tuple[str, str], Decimal] = {}
+    in_package: set[str] = set()
+    seen: set[str] = set()
+    found: list[str] = []
+    for text in acts:
+        try:
+            act = parse_ks2_act_full(text)
+        except ValueError:  # MALFORMED_XML: the audit goes on with the other acts
+            continue
+        if act.act_id in seen:  # R-11: a repeated number is not read at all
+            continue
+        seen.add(act.act_id)
+        if not act.is_storno:
+            in_package.add(act.act_id)
+        elif act.ref_act_id not in in_package or act.act_id in unread:
+            continue
+        for line in act.lines:
+            if (act.act_id, line.line_no) in stopped_lines:
+                continue
+            ref = find_estimate_item(estimate, by_code, line, by_position)
+            factor = conversion_factor(line.unit, ref.unit) if ref is not None else None
+            if ref is None or factor is None or factor <= 0:
+                continue
+            key = (act.ref_act_id if act.is_storno else act.act_id, ref.key)
+            qty = line.billed_qty * factor
+            if not act.is_storno:
+                billed[key] = billed.get(key, Decimal("0")) + qty
+            else:
+                reversed_[key] = reversed_.get(key, Decimal("0")) - qty
+                if reversed_[key] > billed.get(key, Decimal("0")):
+                    found.append(f"a correction reverses more of {ref.key} than act {act.ref_act_id} billed")
     return found
 
 
@@ -353,6 +427,10 @@ def run_construction_suite(rng: random.Random) -> dict:
                     '<KS2Act actId="KS2-NEW">'
                     '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="100" unitPrice="3250.00" total="325000.00"/>'
                     "</KS2Act>",
+                    # A correction of an act of this package, within what that act billed (R-20).
+                    '<KS2Act actId="ST-IN" actType="STORNO" refActId="KS2-NEW">'
+                    '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-40" unitPrice="3250.00" total="-130000.00"/>'
+                    "</KS2Act>",
                 ]
                 expected_valid = True
             elif variant == 2:
@@ -465,8 +543,10 @@ def run_construction_suite(rng: random.Random) -> dict:
             prior_ks6a_cumulative=prior_ks6a,
             known_prior_act_ids=known_prior_acts,
         )
-        problems = contract_violations(res, rerun, len(acts)) + model_match_violations(
-            gge, acts, res, prior_ks6a, known_prior_acts
+        problems = (
+            contract_violations(res, rerun, len(acts))
+            + storno_violations(gge, acts, res)
+            + model_match_violations(gge, acts, res, prior_ks6a, known_prior_acts)
         )
         for problem in problems:
             contract_breaks += 1

@@ -27,6 +27,7 @@ from typing import Any, TypeGuard
 
 from provero.gge_parser import (
     estimate_code_index,
+    estimate_position_index,
     find_estimate_item,
     parse_estimate_full,
     parse_ks2_act_full,
@@ -126,6 +127,7 @@ def load_model_matches(
 
     estimate = parse_estimate_full(gge_xml).items
     by_code = estimate_code_index(estimate)
+    by_position = estimate_position_index(estimate)
     confirmed: dict[str, dict[int, tuple[int, str]]] = {}
     pending: list[dict[str, Any]] = []
     confirmations: list[dict[str, Any]] = []
@@ -164,7 +166,7 @@ def load_model_matches(
                 continue
             if not isinstance(choice, str) or choice not in estimate:
                 raise ValueError(f"Model matches file: confirmed position {choice!r} is not in the estimate")
-            if find_estimate_item(estimate, by_code, line) is not None:
+            if find_estimate_item(estimate, by_code, line, by_position) is not None:
                 raise ValueError(
                     f"Model matches file: line {line_no} of act {act.act_id} finds its position by its own code"
                 )

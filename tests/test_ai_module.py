@@ -111,6 +111,17 @@ def test_units_filter_only_what_cannot_convert() -> None:
     assert unit_compatible("куб.м", "100 м3")
     assert not unit_compatible("т", "100 м2")
     assert unit_compatible("непонятно", "100 м2")  # an unreadable unit filters nothing
+    assert unit_compatible("0 м3", "100 м2")  # nor does a multiplier the core refuses
+    assert unit_compatible("10000000 м3", "100 м2")
+
+
+def test_a_number_of_any_length_in_a_name_is_read() -> None:
+    from provero_ai.matcher import grades
+
+    huge = "1" * 1_000_001  # past the exponent the default decimal context allows
+    assert len(parameters(f"Труба {huge} мм")) == 1
+    assert grades(f"Бетон B{huge}")[0][0] == "B"
+    assert parameters("Труба 25,0 мм") == parameters("Труба 25 мм") == frozenset({"25"})
 
 
 # --- the decision ----------------------------------------------------------------------------------
@@ -294,3 +305,62 @@ def test_model_gives_the_measured_vectors() -> None:
     embedder = OnnxEmbedder()  # checks SHA-256 of the files and the golden vectors
     vectors = embedder.embed(["Кладка стен из кирпича"], "query")
     assert abs(sum(x * x for x in vectors[0]) - 1.0) < 1e-5
+
+
+def test_embed_puts_each_vector_back_in_its_text_s_place() -> None:
+    # Texts are sent shortest first in batches cut to their longest text; the answer must come back in
+    # the order given and equal what each text gets alone. A fake model whose token states depend on
+    # the token only makes any batch give the same vectors, so a misplaced one shows.
+    np = pytest.importorskip("numpy")
+    from provero_ai.model import OnnxEmbedder
+
+    class Encoding:
+        def __init__(self, ids: list[int], width: int) -> None:
+            self.ids = ids + [0] * (width - len(ids))
+            self.attention_mask = [1] * len(ids) + [0] * (width - len(ids))
+
+    calls: list[int] = []
+
+    class Tokenizer:
+        def encode_batch(self, texts: list[str]) -> list[Encoding]:
+            calls.append(len(texts))
+            ids = [[ord(c) % 97 + 2 for c in text] for text in texts]
+            width = max(len(i) for i in ids)
+            return [Encoding(i, width) for i in ids]
+
+    class Session:
+        def run(self, _: Any, feeds: dict[str, Any]) -> list[Any]:
+            ids = feeds["input_ids"]
+            return [np.stack([np.sin(ids * (k + 1)) for k in range(4)], axis=-1).astype(np.float32)]
+
+    embedder = OnnxEmbedder.__new__(OnnxEmbedder)
+    embedder._np = np
+    embedder.prefixes = {"query": "query: "}
+    embedder._tokenizer = Tokenizer()
+    embedder._session = Session()
+    embedder._inputs = {"input_ids", "attention_mask"}
+    texts = ["Бетон", "Кладка стен из кирпича", "А", "Монтаж", "Кладка стен из кирпича", "Гидроизоляция"]
+    together = embedder.embed(texts, "query", batch=2)
+    alone = [embedder.embed([text], "query")[0] for text in texts]
+    assert together == alone
+    assert together[1] == together[4] and together[0] != together[1]
+    assert embedder.embed([], "query") == []
+    # Memory does not grow with the number of texts: no call tokenizes more than a block at once.
+    from provero_ai.model import LENGTH_BLOCK
+
+    calls.clear()
+    many = embedder.embed([f"Позиция {n}" for n in range(3 * LENGTH_BLOCK + 5)], "query", batch=16)
+    assert len(many) == 3 * LENGTH_BLOCK + 5
+    assert max(calls) <= LENGTH_BLOCK
+
+
+def test_model_threads_come_from_the_environment_or_the_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    from provero_ai.model import default_threads
+
+    monkeypatch.setenv("PROVERO_AI_THREADS", "2")
+    assert default_threads() == 2
+    monkeypatch.setenv("PROVERO_AI_THREADS", "0")
+    with pytest.raises(ValueError):
+        default_threads()
+    monkeypatch.delenv("PROVERO_AI_THREADS")
+    assert 1 <= default_threads() <= 4

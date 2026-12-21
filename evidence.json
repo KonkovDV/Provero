@@ -23,7 +23,7 @@
     "wdl.py"
   ],
   "package_module_count": 17,
-  "pytest_tests": 296,
+  "pytest_tests": 334,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,
@@ -35,7 +35,7 @@
     "construction_clean_verified": 194,
     "construction_miss_rate_upper_95": 0.0094,
     "construction_false_stop_rate_upper_95": 0.0194,
-    "construction_latency_p95_ms": 0.252,
+    "construction_latency_p95_ms": 0.216,
     "red_team_total": 200,
     "red_team_blocked": 200,
     "zero_regex_structural_evasions_blocked": 50,
@@ -168,10 +168,66 @@
       "only_other": 13,
       "mcnemar_p": 1.0
     },
-    "seconds_per_act_median": 4.33,
+    "seconds_per_act_median": 0.932,
     "lines_per_act": 54.9,
     "positions_per_estimate": 105,
     "scope": "Синтетический набор: 371 расценка ГЭСН-2020, строки генератора искажений и двух языковых моделей. Настоящие акты заказчиков модуль ещё не видел; повторный прогон после исправлений по аудиту не является независимой проверкой (docs/ai_evaluation_plan.md)."
+  },
+  "scale": [
+    {
+      "label": "акт на 100 строк",
+      "kind": "coded",
+      "estimate_positions": 500,
+      "acts": 1,
+      "lines_per_act": 100,
+      "seconds_median": 0.005,
+      "seconds_max": 0.006
+    },
+    {
+      "label": "акт на 1 000 строк",
+      "kind": "coded",
+      "estimate_positions": 2000,
+      "acts": 1,
+      "lines_per_act": 1000,
+      "seconds_median": 0.025,
+      "seconds_max": 0.03
+    },
+    {
+      "label": "архив объекта за год: 12 актов по 1 000 строк",
+      "kind": "coded",
+      "estimate_positions": 5000,
+      "acts": 12,
+      "lines_per_act": 1000,
+      "seconds_median": 0.213,
+      "seconds_max": 0.273
+    },
+    {
+      "label": "акт без шифров расценок: 1 000 строк по номерам позиций",
+      "kind": "cited",
+      "estimate_positions": 5000,
+      "acts": 1,
+      "lines_per_act": 1000,
+      "seconds_median": 0.086,
+      "seconds_max": 0.089
+    }
+  ],
+  "scale_growth": {
+    "coded": {
+      "exponent": 1.1,
+      "largest": {
+        "lines": 4000,
+        "positions": 20000,
+        "seconds_min": 0.3538
+      }
+    },
+    "cited": {
+      "exponent": 1.1,
+      "largest": {
+        "lines": 4000,
+        "positions": 20000,
+        "seconds_min": 0.3823
+      }
+    }
   },
   "example_fixtures_sha256": {
     "examples/moscow_zhk_estimate.gge.xml": "a9039f9aabc7ff114f12dbea30d3eebc1e2932bdb036bc40293df686283f9515",

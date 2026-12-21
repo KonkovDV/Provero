@@ -52,12 +52,16 @@ The source of every number is in [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md); autom
 
 | Result | Value | What it means |
 | --- | --- | --- |
-| Automated tests | 296 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
+| Automated tests | 334 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
 | Test bench | 600 synthetic KS-2 packages | all 406 defective packages stopped, all 194 clean ones passed for payment; the first customer archive comes with the pilot |
 | Attacks through contractor data | 200 of 200 blocked | text in a contractor's file leaves the checking rules intact, including 50 attempts written without any suspicious words |
 | Log tampering | 50 of 50 found | an edit by a database administrator shows in the tree root |
 | Third-party libraries in the core | 0 | the Python standard library only, so security reviews the project's own code |
 | AI module | the right position among the three shown for 155 of 155 lines | synthetic lines in the contractor's own words, evaluation plan written before the run, a person confirms the position |
+| Astra Linux 1.8 | core and tests pass | the system Python 3.11 from the Astra repository with nothing else installed; checked in CI ([`make astra-check`](scripts/astra_check.sh)) |
+| Large archives | 12 acts of 1,000 lines against a 5,000-position estimate in under a second | the core with the 1C protocol on one CPU core ([report](reliability_lab/reports/SCALE_REPORT.md)) |
+| Time growth | proportional to package size | the package is doubled three times, up to 4,000 lines against 20,000 positions; a line without a rate code finds its position through an index, not a scan of the estimate ([report](reliability_lab/reports/SCALE_REPORT.md)) |
+| Speed without a new language | the same findings, byte for byte | the faster core was checked against the previous version on the same inputs ([comparison](reliability_lab/reports/differential/9e73f60..0a1a2dc.md)); a Rust prototype is faster but would barely speed up a call from 1C: most of the time is Python start-up ([Amdahl's law](reliability_lab/reports/SPEED_REPORT.md)) |
 
 ## Try it
 
@@ -67,7 +71,7 @@ The [browser demo](https://konkovdv.github.io/Provero/demo.html) checks a demo a
 git clone https://github.com/KonkovDV/Provero.git
 cd Provero
 python -m pip install -e .
-PROVERO_SIGNING_KEY=demo-key provero audit \
+PROVERO_SIGNING_KEY=demo-key-for-examples-only-not-a-secret provero audit \
   --gge examples/moscow_minstroy_rim_301.gge.xml \
   --ks2 examples/ks2_07_overpayment.xml \
   --ks6a examples/ks6a_prior.json \

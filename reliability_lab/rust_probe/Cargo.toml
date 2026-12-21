@@ -1,0 +1,16 @@
+# A measurement, not a part of the program: the hot path of the check in Rust, to see what a native
+# core would gain. reliability_lab/speed.py builds it, runs it on the same packages as the Python
+# core, checks that both find the same and weighs the gain against the whole call from 1C.
+[package]
+name = "provero-rust-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+quick-xml = "=0.37.5"
+rust_decimal = { version = "=1.43.0", default-features = false, features = ["std"] }
+
+[profile.release]
+lto = true
+codegen-units = 1

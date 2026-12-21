@@ -226,10 +226,20 @@ def verify_1c_protocol_independently(
         checks_passed += 1
 
     if signing_key is not None:
+        # The same fingerprint as onec_bridge.key_fingerprint, computed here on its own.
         sig = doc.get("ПодписьHMACSHA256")
         expected_sig = hmac.new(signing_key, canonical_bytes, hashlib.sha256).hexdigest()
         if not _is_hex64(sig) or not hmac.compare_digest(str(sig).lower(), expected_sig):
-            violations.append("Independent HMAC-SHA256 signature invalid or missing")
+            # The code decides; the fingerprint (computed here as onec_bridge.key_fingerprint does)
+            # only hints which key to try next, since a forger can write any fingerprint.
+            this_key = hashlib.sha256(b"provero-hmac-key/v1\x00" + signing_key).hexdigest()[:16]
+            stated = doc.get("ОтпечатокКлючаHMAC")
+            hint = (
+                f"; the protocol names key {stated!r}, this key is {this_key!r}"
+                if stated is not None and stated != this_key
+                else ""
+            )
+            violations.append("Independent HMAC-SHA256 signature invalid or missing" + hint)
         else:
             checks_passed += 1
 

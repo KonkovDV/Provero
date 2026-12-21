@@ -13,9 +13,60 @@ Smeta.ru, and 1C:USO KS-2 exports:
 
 from __future__ import annotations
 
+import functools
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from typing import TypeVar
+
+_T = TypeVar("_T")
+
+# A longer string is computed each time and not kept: a cache then holds at most its number of
+# answers times this many characters, however long the strings a file brings.
+CACHED_TEXT_LIMIT = 256
+
+# A rate measures «100 м3», «1000 шт», «0,1 т». A multiplier beyond a million either way is no unit
+# of an estimate, and it would carry the quantities past the range the money arithmetic is exact in.
+MIN_UNIT_PREFIX = Decimal("0.000001")
+MAX_UNIT_PREFIX = Decimal("1000000")
+
+
+def short_text_cache(maxsize: int) -> Callable[[Callable[[str], _T]], Callable[[str], _T]]:
+    """`functools.lru_cache` for a pure function of one string that keeps only short strings.
+
+    A package repeats the same few codes, grades and tags on every line: each short one is computed
+    once and then looked up. A string longer than CACHED_TEXT_LIMIT is computed every time. The
+    wrapper is one comparison: the functions it wraps run on every line of an act.
+    """
+
+    def decorate(fn: Callable[[str], _T]) -> Callable[[str], _T]:
+        cached = functools.lru_cache(maxsize=maxsize)(fn)
+
+        @functools.wraps(fn)
+        def call(text: str) -> _T:
+            return cached(text) if len(text or "") <= CACHED_TEXT_LIMIT else fn(text)
+
+        return call
+
+    return decorate
+
+
+def short_text_pair_cache(maxsize: int) -> Callable[[Callable[[str, str], _T]], Callable[[str, str], _T]]:
+    """short_text_cache for a function of two strings: cached only when both are short."""
+
+    def decorate(fn: Callable[[str, str], _T]) -> Callable[[str, str], _T]:
+        cached = functools.lru_cache(maxsize=maxsize)(fn)
+
+        @functools.wraps(fn)
+        def call(first: str, second: str) -> _T:
+            if len(first or "") <= CACHED_TEXT_LIMIT and len(second or "") <= CACHED_TEXT_LIMIT:
+                return cached(first, second)
+            return fn(first, second)
+
+        return call
+
+    return decorate
 
 
 @dataclass(frozen=True)
@@ -88,6 +139,9 @@ _BASE_ALIASES: dict[str, tuple[str, str, Decimal]] = {
 _SCALE_PREFIX_RE = re.compile(r"^([+-]?\d+(?:[.,]\d+)?)\s*(.+)$")
 
 
+# Both functions are pure, and a package names the same few units on thousands of lines: each answer
+# is computed once. An invalid unit raises again on every call: exceptions are not cached.
+@short_text_cache(maxsize=4096)
 def parse_unit(raw_unit: str) -> CanonicalUnit:
     """Parse a Russian construction unit (with optional positive numeric multiplier like '100 м3')."""
     cleaned = (
@@ -115,6 +169,8 @@ def parse_unit(raw_unit: str) -> CanonicalUnit:
                 raise ValueError(f"Invalid numeric unit prefix in {raw_unit!r}") from exc
             if not prefix_mult.is_finite() or prefix_mult <= Decimal("0"):
                 raise ValueError(f"Unit scale multiplier must be strictly positive, got {raw_unit!r}")
+            if not MIN_UNIT_PREFIX <= prefix_mult <= MAX_UNIT_PREFIX:
+                raise ValueError(f"Unit scale multiplier out of range in {raw_unit!r}")
             token = rest
 
     compact = token.replace(" ", "")
@@ -141,6 +197,7 @@ def parse_unit(raw_unit: str) -> CanonicalUnit:
     )
 
 
+@short_text_pair_cache(maxsize=4096)
 def conversion_factor(from_unit: str, to_unit: str) -> Decimal | None:
     """Return strictly positive factor k such that `1 from_unit == k * to_unit`, or None."""
     try:

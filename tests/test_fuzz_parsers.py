@@ -142,6 +142,33 @@ def test_estimate_and_act_xml_answer_damage_with_valueerror() -> None:
         )
 
 
+def test_a_file_nested_thousands_of_levels_deep_is_an_input_error() -> None:
+    # Within the byte and element limits, but nested far past any real estimate or act: the estimate
+    # walk and the anonymizer's writer are recursive and used to stop with RecursionError.
+    item = "<Item code='A' unit='м3' qty='1' unitPrice='1.00'/>"
+    line = "<Line lineNo='1' code='A' unit='м3' qty='1' unitPrice='1.00' total='1.00'/>"
+    deep = 5000
+    estimate = "<GgeEstimate objectId='X'>" + "<Section number='1'>" * deep + item + "</Section>" * deep
+    estimate += "</GgeEstimate>"
+    act = "<KS2Act actId='A1'>" + "<Group>" * deep + line + "</Group>" * deep + "</KS2Act>"
+    flat_estimate = f"<GgeEstimate objectId='X'>{item}</GgeEstimate>"
+    flat_act = f"<KS2Act actId='A1'>{line}</KS2Act>"
+    for call, text in ((parse_estimate_full, estimate), (parse_ks2_act_full, act)):
+        with pytest.raises(ValueError, match="nesting exceeds safety limit"):
+            call(text)
+    for gge, acts in ((estimate, [flat_act]), (flat_estimate, [act])):
+        result = audit_construction_package(gge, acts, prior_ks6a_cumulative={})
+        assert result.verdict == "BLOCKED_MALFORMED"
+    with pytest.raises(ValueError, match="nesting exceeds safety limit"):
+        ConstructionAnonymizer(shift_days=7, price_scale=Decimal("1.3")).anonymize_xml_str(estimate)
+    # A dozen levels, as real files nest, is read as before.
+    nested = "<GgeEstimate objectId='X'>" + "<Section number='1'>" * 12 + item + "</Section>" * 12
+    assert (
+        audit_construction_package(nested + "</GgeEstimate>", [flat_act], prior_ks6a_cumulative={}).verdict
+        == "VERIFIED"
+    )
+
+
 def test_an_official_estimate_answers_damage_with_valueerror() -> None:
     """The Minstroy schema nests prices and codes deeper; a damaged file must still be an input error."""
     rng = random.Random(SEED + 12)

@@ -8,7 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from provero.gge_parser import ConstructionAuditResult, audit_construction_package
-from reliability_lab.runner import contract_violations
+from reliability_lab.runner import contract_violations, storno_violations
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
@@ -65,3 +65,67 @@ def test_contracts_catch_vat_totals_and_false_substitutions() -> None:
     assert "a grade substitution without a different stated grade" in contract_violations(
         look_alike, look_alike, 1
     )
+
+
+def test_the_correction_check_reads_the_acts_as_the_audit_does() -> None:
+    # A broken act and a repeated number do not switch the outside check of R-20 off: it reads the
+    # acts one by one, as the audit does, and counts the first correction with a repeated number.
+    gge = '<GgeEstimate objectId="OBJ-R"><Item code="GESN-01" unit="м3" qty="1000" unitPrice="100.00"/></GgeEstimate>'
+
+    def act(act_id: str, qty: int, head: str = "") -> str:
+        line = f'<Line lineNo="1" code="GESN-01" unit="м3" qty="{qty}" unitPrice="100.00" total="{qty * 100}.00"/>'
+        return f'<KS2Act actId="{act_id}" {head}>{line}</KS2Act>'
+
+    def storno(act_id: str, qty: int) -> str:
+        return act(act_id, -qty, 'actType="STORNO" refActId="KS2-1"')
+
+    acts = [
+        act("KS2-1", 10),
+        "<KS2Act actId='BROKEN'><Line",
+        storno("ST-1", 6),
+        storno("ST-1", 6),
+        storno("ST-2", 5),
+    ]
+    res = audit_construction_package(gge, acts, prior_ks6a_cumulative={})
+    assert sorted((f.act_id, f.finding_type) for f in res.findings) == [
+        ("ACT-2", "MALFORMED_XML"),
+        ("ST-1", "DUPLICATE_ACT_ID"),
+        ("ST-2", "STORNO_EXCEEDS_REF_ACT"),
+    ]
+    assert storno_violations(gge, acts, res) == []
+    missed = dataclasses.replace(
+        res, findings=[f for f in res.findings if f.finding_type != "STORNO_EXCEEDS_REF_ACT"]
+    )
+    assert storno_violations(gge, acts, missed) == [
+        "a correction reverses more of GESN-01 than act KS2-1 billed"
+    ]
+
+
+def test_the_correction_check_leaves_out_a_billed_line_the_audit_stopped() -> None:
+    # A line in «1000 м3» that comes to ten quadrillion м3 is stopped (R-03) and bills nothing: the
+    # outside check does not count it either, so a correction that takes more than the rest is caught.
+    gge = '<GgeEstimate objectId="OBJ-R"><Item code="GESN-01" unit="м3" qty="1000" unitPrice="100.00"/></GgeEstimate>'
+    act = (
+        '<KS2Act actId="KS2-1">'
+        '<Line lineNo="1" code="GESN-01" unit="1000 м3" qty="9999999999999" unitPrice="1.00" total="9999999999999.00"/>'
+        '<Line lineNo="2" code="GESN-01" unit="м3" qty="10" unitPrice="100.00" total="1000.00"/>'
+        "</KS2Act>"
+    )
+    storno = (
+        '<KS2Act actId="ST-1" actType="STORNO" refActId="KS2-1">'
+        '<Line lineNo="1" code="GESN-01" unit="м3" qty="-11" unitPrice="100.00" total="-1100.00"/>'
+        "</KS2Act>"
+    )
+    res = audit_construction_package(
+        gge, [act, storno], prior_ks6a_cumulative={}, known_prior_act_ids={"KS2-1"}
+    )
+    assert [(f.act_id, f.line_no, f.finding_type) for f in res.findings] == [
+        ("KS2-1", 1, "UNIT_MISMATCH"),
+        ("ST-1", 1, "STORNO_EXCEEDS_REF_ACT"),
+    ]
+    missed = dataclasses.replace(
+        res, findings=[f for f in res.findings if f.finding_type != "STORNO_EXCEEDS_REF_ACT"]
+    )
+    assert storno_violations(gge, [act, storno], missed) == [
+        "a correction reverses more of GESN-01 than act KS2-1 billed"
+    ]

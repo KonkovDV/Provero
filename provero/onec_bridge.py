@@ -149,12 +149,24 @@ def to_1c_protocol(
         },
     }
 
+    if signing_key is not None:
+        body["ОтпечатокКлючаHMAC"] = key_fingerprint(signing_key)
     raw_bytes = _canonical_bytes(body)
     body["КонтрольнаяСуммаПротоколаSHA256"] = hashlib.sha256(raw_bytes).hexdigest()
     if signing_key is not None:
         body["ПодписьHMACSHA256"] = hmac.new(signing_key, raw_bytes, hashlib.sha256).hexdigest()
 
     return body
+
+
+def key_fingerprint(signing_key: bytes) -> str:
+    """16 hex characters that name a key without giving it away: SHA-256 of a fixed label and the key.
+
+    The protocol carries it inside the signed body. When a customer replaces the key, old protocols
+    stay verifiable with the old one: the fingerprint says which key signed, and a protocol checked
+    with another key is reported as such, not as tampered.
+    """
+    return hashlib.sha256(b"provero-hmac-key/v1\x00" + signing_key).hexdigest()[:16]
 
 
 def verify_1c_protocol(
@@ -209,6 +221,14 @@ def verify_1c_protocol(
         expected_sig = hmac.new(signing_key, raw_bytes, hashlib.sha256).hexdigest()
         # compare_digest raises TypeError on non-ASCII text: a forged value must be a refusal, not a crash.
         if not _is_hex(sig, 64) or not hmac.compare_digest(sig.lower(), expected_sig):
-            return False, "Protocol HMAC-SHA256 signature invalid or missing"
+            # The code decides. The fingerprint only hints which key to try next: whoever forges a
+            # protocol can write any fingerprint, so it never turns a refusal into another one.
+            stated = protocol.get("ОтпечатокКлючаHMAC")
+            hint = (
+                f"; the protocol names key {stated!r}, this key is {key_fingerprint(signing_key)!r}"
+                if stated is not None and stated != key_fingerprint(signing_key)
+                else ""
+            )
+            return False, "Protocol HMAC-SHA256 signature invalid or missing" + hint
 
     return True, "OK"

@@ -159,6 +159,7 @@ def _finding_label_ru(ftype: str) -> str:
         "UNKNOWN_CODE": "Позиции нет в смете",
         "AMBIGUOUS_SECTION_CODE": "Неоднозначный код без указания раздела",
         "EXCESSIVE_STORNO": "Сторно превышает ранее принятый объём",
+        "STORNO_EXCEEDS_REF_ACT": "Сторно снимает больше, чем было в исправляемом акте",
         "UNVERIFIED_STORNO_REF": "Сторно ссылается на неподтверждённый акт",
         "STORNO_PRICE_MISMATCH": "Сторно по другой цене",
         "STORNO_MATERIAL_MISMATCH": "Марка в сторно-акте не совпадает со сметой",

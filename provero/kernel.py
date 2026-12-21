@@ -16,14 +16,16 @@ from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, PolicyDecision, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
 from provero.gge_parser import ConstructionAuditResult, audit_construction_package
-from provero.mandat_engine import AuthorityPackage, MandatResult, evaluate_mandat
-from provero.model_matches import ModelMatches
 from provero.wdl import WDLContract
+
+if TYPE_CHECKING:
+    from provero.mandat_engine import AuthorityPackage, MandatResult
+    from provero.model_matches import ModelMatches
 
 
 def _verdict_severity(verdict: str) -> int:
@@ -202,6 +204,8 @@ class ProveroKernel:
         """Run deterministic corporate authority check under WDL + CaMeL bounds and Merkle proof."""
         contract.validate()
         active_guard = self._guard_for_contract(contract)
+
+        from provero.mandat_engine import evaluate_mandat  # the construction audit does not need it
 
         result: MandatResult = evaluate_mandat(authority_package)
 

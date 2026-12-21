@@ -4,7 +4,7 @@ message: "Если вы ссылаетесь на «Проверо.Строй»,
 type: software
 authors:
   - family-names: "Коньков"
-    given-names: "Дмитрий"
+    given-names: "Дмитрий Викторович"
     alias: "KonkovDV"
 repository-code: "https://github.com/KonkovDV/Provero"
 url: "https://konkovdv.github.io/Provero/"
