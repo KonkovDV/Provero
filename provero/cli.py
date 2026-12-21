@@ -24,7 +24,7 @@ from typing import Any
 
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, TaintedValue
-from provero.gge_parser import decode_xml_bytes
+from provero.gge_parser import decode_xml_bytes, parse_act_date
 from provero.kernel import ProveroKernel
 from provero.messages_ru import detail_ru
 from provero.model_matches import ModelMatches, load_model_matches
@@ -157,6 +157,12 @@ def main(argv: list[str] | None = None) -> int:
         "--vat-rate",
         default=None,
         help="Ставка НДС подрядчика, если смета её не указывает (в XML Минстроя её нет): 22, 20, 10, 7, 5 или 0",
+    )
+    p_audit.add_argument(
+        "--accepted-on",
+        default=None,
+        help="День, когда заказчик примет акты (из 1С), 2026-01-20 или 20.01.2026: ставка НДС берётся "
+        "по дню приёмки работ. Без ключа — по дате акта",
     )
     p_audit.add_argument(
         "--no-prior-acts",
@@ -425,6 +431,7 @@ def main(argv: list[str] | None = None) -> int:
                 model_matches=_load_matches(args.model_matches, gge_xml, ks2_list, sign_key)
                 if args.model_matches
                 else None,
+                accepted_on=parse_act_date(args.accepted_on, "--accepted-on") if args.accepted_on else None,
             )
 
             proto_1c = to_1c_protocol(report, signing_key=sign_key)

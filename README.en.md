@@ -52,7 +52,7 @@ The source of every number is in [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md); autom
 
 | Result | Value | What it means |
 | --- | --- | --- |
-| Automated tests | 334 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
+| Automated tests | 369 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
 | Test bench | 600 synthetic KS-2 packages | all 406 defective packages stopped, all 194 clean ones passed for payment; the first customer archive comes with the pilot |
 | Attacks through contractor data | 200 of 200 blocked | text in a contractor's file leaves the checking rules intact, including 50 attempts written without any suspicious words |
 | Log tampering | 50 of 50 found | an edit by a database administrator shows in the tree root |

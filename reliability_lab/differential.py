@@ -11,16 +11,18 @@ worktree), each in its own `python -S` process, and compares the canonical form 
 - random packages built to hit the corners: attribute names in any case, the same name twice, blank
   values, sections, storno acts, grades in work names, scaled units, cited positions, KS-6a journals;
 - packages at the edges of what the check counts: units that carry a line past ten trillion, unit
-  multipliers beyond a million either way, a correction to an act whose lines all stopped.
+  multipliers beyond a million either way, a correction to an act whose lines all stopped, a
+  correction placed before its act, a journal that gives a code in two sections by code alone.
 
 An outcome is the full audit result (every finding, sum and checked act, timing left out) or the type
 and text of the error; the estimate and act parsers are compared on their own as well.
 
 A change meant to keep every answer (a speed-up, a refactoring) must show no difference. A new rule
 changes some answers on purpose: with `--expect TYPE` (repeatable) every package that changed must
-carry a finding of that type in the newer version, and any other difference fails. A package that
-carries it is also compared line by line: if lines without the expected finding changed too, the
-package is counted apart, as a mixed change, and the report shows how each such line changed.
+carry a finding of that type in the newer version or have carried it in the earlier one (a rule
+added, or a false finding gone), and any other difference fails. Such a package is also compared
+line by line: if lines without the expected finding changed too, the package is counted apart, as a
+mixed change, and the report shows how each such line changed.
 
     python -m reliability_lab.differential --base 9e73f60 --head 0a1a2dc
     python -m reliability_lab.differential --base 0a1a2dc --expect STORNO_EXCEEDS_REF_ACT
@@ -557,6 +559,48 @@ def edge_inputs(count: int) -> list[Package]:
         ]
         kwargs = {"known_prior_act_ids": {f"K-{n}"}, "prior_ks6a_cumulative": {"GESN-01": Decimal(100)}}
         packages.append(("сторно к акту без позиций", estimate, acts, kwargs))
+    for n in range(count // 2):
+        # A correction before the act it corrects: the order of files must not decide.
+        estimate = '<GgeEstimate objectId="EDGE-O"><Item code="GESN-01" unit="м3" qty="1000" unitPrice="100.00"/></GgeEstimate>'
+        billed, back = rng.randint(5, 20), rng.randint(1, 25)
+        base = (
+            f'<KS2Act actId="B-{n}"><Line lineNo="1" code="GESN-01" unit="м3" qty="{billed}" '
+            f'unitPrice="100.00" total="{billed * 100}.00"/></KS2Act>'
+        )
+        storno = (
+            f'<KS2Act actId="C-{n}" actType="STORNO" refActId="B-{n}"><Line lineNo="1" code="GESN-01" '
+            f'unit="м3" qty="-{back}" unitPrice="100.00" total="-{back * 100}.00"/></KS2Act>'
+        )
+        packages.append(
+            ("сторно раньше своего акта", estimate, [storno, base], {"prior_ks6a_cumulative": {}})
+        )
+    for n in range(count // 2):
+        # A code in two sections and a journal by code alone, by section, or both (the official form).
+        estimate = (
+            '<GgeEstimate objectId="EDGE-J">'
+            '<Section Number="1"><Item code="GESN-01" unit="м3" qty="100" unitPrice="100.00"/></Section>'
+            '<Section Number="2"><Item code="GESN-01" unit="м3" qty="100" unitPrice="100.00"/></Section>'
+            "</GgeEstimate>"
+        )
+        first, second = rng.randint(0, 100), rng.randint(0, 100)
+        journal = rng.choice(
+            [
+                {"GESN-01": Decimal(first + second)},
+                {"1::GESN-01": Decimal(first), "2::GESN-01": Decimal(second)},
+                {
+                    "1::GESN-01": Decimal(first),
+                    "2::GESN-01": Decimal(second),
+                    "GESN-01": Decimal(first + second),
+                },
+                {"Раздел 1::GESN-01": Decimal(first), "GESN-01": Decimal(first)},
+            ]
+        )
+        qty, section = rng.randint(1, 60), rng.choice(["1", "2"])
+        act = (
+            f'<KS2Act actId="J-{n}"><Line lineNo="1" section="{section}" code="GESN-01" unit="м3" '
+            f'qty="{qty}" unitPrice="100.00" total="{qty * 100}.00"/></KS2Act>'
+        )
+        packages.append(("журнал без разделов", estimate, [act], {"prior_ks6a_cumulative": journal}))
     return packages
 
 
@@ -620,7 +664,7 @@ def classify(
     before: list[list[Any]], after: list[list[Any]], labels: list[str], expect: list[str] | None
 ) -> dict[str, Any]:
     """Sorts the changed outcomes: explained by the expected findings alone, mixed with changes on
-    other lines, or unexplained (no expected finding in the newer version)."""
+    other lines, or unexplained (an expected finding in neither version)."""
     wanted = set(expect or ())
     changed = [i for i, (a, b) in enumerate(zip(before, after, strict=True)) if a[0] != b[0]]
     explained: list[int] = []
@@ -628,7 +672,7 @@ def classify(
     unexplained: list[int] = []
     for i in changed:
         a, b = before[i], after[i]
-        if not wanted & set(b[1]):
+        if not wanted & (set(a[1]) | set(b[1])):
             unexplained.append(i)
             continue
         rule_lines = {k for side in (a, b) for k, (_, types) in side[2].items() if wanted & set(types)}
@@ -703,8 +747,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     rows = "\n".join(f"| {kind} | {count} |" for kind, count in sorted(report["by_kind"].items()))
     expect = report["expect"] or []
     types = ", ".join(f"`{t}`" for t in expect)
-    # One type: «нашла `R`»; several: «нашла одну из находок `A`, `B`».
-    found = types if len(expect) < 2 else f"одну из находок {types}"
+    # One type: «`R` есть…»; several: «одна из находок `A`, `B` есть…».
+    found = types if len(expect) < 2 else f"одна из находок {types}"
     without = f"находки {types}" if len(expect) < 2 else f"находок {types}"
     these = "с этой находкой" if len(expect) < 2 else "с этими находками"
     mixed, examples = report.get("mixed", 0), report.get("mixed_examples", [])
@@ -712,8 +756,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         verdict = "Все результаты и все ошибки совпали байт в байт."
     elif report["unexplained"] == 0:
         verdict = (
-            f"Изменились ответы на {report['differences']} входах, и в каждом из них новая версия нашла "
-            f"{found}; остальные результаты и ошибки совпали байт в байт."
+            f"Изменились ответы на {report['differences']} входах, и в каждом из них {found} есть в новой "
+            "версии или был в прежней; остальные результаты и ошибки совпали байт в байт."
         )
     else:
         verdict = (

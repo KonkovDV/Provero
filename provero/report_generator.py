@@ -43,7 +43,7 @@ def _hitl_reasons_ru(kernel_report: dict[str, Any]) -> str:
     policy = kernel_report.get("policy") or {}
     if policy.get("requires_hitl"):
         reasons.append("сумма выше лимита")
-    if not kernel_report["audit"].get("prior_volumes_known", True):
+    if not kernel_report["audit"].get("prior_volumes_known", False):
         reasons.append("журнал КС-6а не передан")
     return ", ".join(reasons) or "сумма выше лимита"
 
@@ -75,6 +75,69 @@ ADVICE_NOTE = (
     "Отказ принять работы оформляют мотивированным отказом (ст. 753 ГК РФ); "
     "за просрочку оплаты принятых работ договор или закон может предусматривать неустойку."
 )
+
+
+# The number of each rule in docs/RULES.md: a refusal, a contract and 1C name the rule by it.
+RULE_IDS = {
+    "DOUBLE_BILLING": "R-01",
+    "PRICE_OVERCHARGE": "R-02",
+    "UNIT_MISMATCH": "R-03",
+    "MATERIAL_SUBSTITUTION": "R-04",
+    "ARITHMETIC_MISMATCH": "R-05",
+    "ACT_ARITHMETIC_DRIFT": "R-06",
+    "ACT_TOTAL_MISMATCH": "R-07",
+    "VAT_MISMATCH": "R-08",
+    "UNKNOWN_CODE": "R-09",
+    "AMBIGUOUS_SECTION_CODE": "R-10",
+    "DUPLICATE_ACT_ID": "R-11",
+    "UNVERIFIED_STORNO_REF": "R-12",
+    "EXCESSIVE_STORNO": "R-13",
+    "STORNO_PRICE_MISMATCH": "R-14",
+    "STORNO_MATERIAL_MISMATCH": "R-15",
+    "MALFORMED_XML": "R-16",
+    "MALFORMED_KS6A": "R-17",
+    "EMPTY_PACKAGE": "R-18",
+    "GRADE_ABOVE_ESTIMATE": "R-19",
+    "STORNO_EXCEEDS_REF_ACT": "R-20",
+    "KS6A_UNPLACED_VOLUME": "R-21",
+}
+
+
+def _rule_summary(findings: list[dict[str, Any]]) -> list[tuple[str, str, int, Decimal]]:
+    """Findings grouped by rule, the largest sum first: a hundred lines of one kind are one decision
+    about one sum, not a hundred alarms to click through."""
+    groups: dict[str, tuple[int, Decimal]] = {}
+    for f in findings:
+        count, total = groups.get(f["finding_type"], (0, Decimal("0")))
+        groups[f["finding_type"]] = (count + 1, total + Decimal(str(f["overpayment_rub"])))
+    rows = [
+        (RULE_IDS.get(ftype, ""), _finding_label_ru(ftype), count, total)
+        for ftype, (count, total) in groups.items()
+    ]
+    return sorted(rows, key=lambda r: (-r[3], r[0]))
+
+
+def _vat_day_note(kernel_report: dict[str, Any]) -> str | None:
+    """A warning when the VAT rate was taken by the date of an act of 2025 and 1C gave no day of
+    acceptance: works accepted from 1 January 2026 are taxed at 22 %, and a check before acceptance
+    cannot read that day from the act (--accepted-on gives it)."""
+    audit = kernel_report["audit"]
+    if (kernel_report.get("inputs") or {}).get("accepted_on"):
+        return None
+    if audit.get("vat_rate_pct") not in (None, "20", "22"):
+        return None  # a reduced rate does not change on 1 January 2026
+    early = [
+        a["act_id"]
+        for a in audit.get("checked_acts", [])
+        if not a.get("is_storno") and a.get("vat_rub") and "" < a.get("act_date", "") < "2026-01-01"
+    ]
+    if not early:
+        return None
+    return (
+        f"Ставка НДС взята по дате акта: {', '.join(early)} — 2025 года. Работы, принятые с 1 января "
+        "2026 года, облагаются по ставке 22 %. Если заказчик примет акт в 2026 году, передайте день "
+        "приёмки ключом --accepted-on, и программа пересчитает НДС."
+    )
 
 
 def _model_matches_rows(kernel_report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -160,6 +223,7 @@ def _finding_label_ru(ftype: str) -> str:
         "AMBIGUOUS_SECTION_CODE": "Неоднозначный код без указания раздела",
         "EXCESSIVE_STORNO": "Сторно превышает ранее принятый объём",
         "STORNO_EXCEEDS_REF_ACT": "Сторно снимает больше, чем было в исправляемом акте",
+        "KS6A_UNPLACED_VOLUME": "Объём журнала КС-6а не относится ни к одной позиции сметы",
         "UNVERIFIED_STORNO_REF": "Сторно ссылается на неподтверждённый акт",
         "STORNO_PRICE_MISMATCH": "Сторно по другой цене",
         "STORNO_MATERIAL_MISMATCH": "Марка в сторно-акте не совпадает со сметой",
@@ -214,21 +278,37 @@ def render_shadow_audit_markdown(
             f"{_fmt_rub(audit['total_claimed_vat_rub'])} и {_fmt_rub(audit['total_claimed_gross_rub'])} |"
         )
 
+    vat_note = _vat_day_note(kernel_report)
+    if vat_note:
+        lines.extend(["", f"> {vat_note}"])
     lines.extend(["", f"{ADVICE_NOTE}", "", "## 2. Расхождения", ""])
     if not findings:
-        lines.append(NO_FINDINGS_RU if audit.get("prior_volumes_known", True) else NO_FINDINGS_NO_KS6A_RU)
+        lines.append(NO_FINDINGS_RU if audit.get("prior_volumes_known", False) else NO_FINDINGS_NO_KS6A_RU)
     else:
         lines.extend(
             [
-                "| Акт КС-2 | Строка | Код по смете | Что не так | Сумма | Пояснение |",
+                "Сводка по правилам: одно решение на правило, а не на строку. Номер правила — в каталоге "
+                "правил и в основаниях отказа.",
+                "",
+                "| Правило | Что не так | Строк | Сумма |",
+                "| :--- | :--- | ---: | ---: |",
+            ]
+        )
+        for rule, label, count, total in _rule_summary(findings):
+            lines.append(f"| {rule} | {label} | {count} | {_fmt_rub(total)} |")
+        lines.extend(
+            [
+                "",
+                "| Акт КС-2 | Строка | Код по смете | Правило и что не так | Сумма | Пояснение |",
                 "| :--- | :---: | :--- | :--- | ---: | :--- |",
             ]
         )
         for f in findings:
             detail_safe = detail_ru(f["detail"]).replace("|", "/")
+            rule = RULE_IDS.get(f["finding_type"], "")
             lines.append(
                 f"| `{f['act_id']}` | {f['line_no']} | `{f['gge_code']}` | "
-                f"{_finding_label_ru(f['finding_type'])} | {_fmt_rub(f['overpayment_rub'])} | {detail_safe} |"
+                f"{rule} {_finding_label_ru(f['finding_type'])} | {_fmt_rub(f['overpayment_rub'])} | {detail_safe} |"
             )
 
     next_sec = 3
@@ -303,6 +383,9 @@ def render_shadow_audit_markdown(
             [
                 f"* Протокол для 1С: `{protocol_1c['ФорматОбмена']}`, номер `{protocol_1c['ИдентификаторПротокола']}`",
                 f"* Статус в 1С: `{protocol_1c['СтатусВерификации']}`, запрет оплаты: {'да' if protocol_1c['ЗапретОплаты'] else 'нет'}, {hmac_status}",
+                f"* Контрольная сумма протокола, SHA-256: `{protocol_1c['КонтрольнаяСуммаПротоколаSHA256']}`. "
+                "Решение по отчёту подписывает уполномоченное лицо своей электронной подписью: подпись относится "
+                "к этому протоколу",
             ]
         )
 
@@ -340,7 +423,7 @@ def render_shadow_audit_html(
     if not findings:
         findings_html = (
             "<p class='ok-note'>"
-            + esc(NO_FINDINGS_RU if audit.get("prior_volumes_known", True) else NO_FINDINGS_NO_KS6A_RU)
+            + esc(NO_FINDINGS_RU if audit.get("prior_volumes_known", False) else NO_FINDINGS_NO_KS6A_RU)
             + "</p>"
         )
     else:
@@ -351,19 +434,32 @@ def render_shadow_audit_html(
                 f"<td class='mono'>{esc(f['act_id'])}</td>"
                 f"<td class='center'>{esc(f['line_no'])}</td>"
                 f"<td class='mono'>{esc(f['gge_code'])}</td>"
-                f"<td>{esc(_finding_label_ru(f['finding_type']))}</td>"
+                f"<td>{esc(RULE_IDS.get(f['finding_type'], ''))} {esc(_finding_label_ru(f['finding_type']))}</td>"
                 f"<td class='num red'>{esc(_fmt_rub(f['overpayment_rub']))}</td>"
                 f"<td>{esc(detail_ru(f['detail']))}</td>"
                 "</tr>"
             )
+        summary_rows = "".join(
+            f"<tr><td class='mono'>{esc(rule)}</td><td>{esc(label)}</td>"
+            f"<td class='num'>{count}</td><td class='num red'>{esc(_fmt_rub(total))}</td></tr>"
+            for rule, label, count, total in _rule_summary(findings)
+        )
         findings_html = (
+            "<p>Сводка по правилам: одно решение на правило, а не на строку.</p>"
+            "<div class='table-wrap' role='region' aria-label='Сводка по правилам' tabindex='0'>"
+            "<table><thead><tr><th scope='col'>Правило</th><th scope='col'>Что не так</th>"
+            "<th scope='col' class='num'>Строк</th><th scope='col' class='num'>Сумма</th></tr></thead>"
+            "<tbody>" + summary_rows + "</tbody></table></div>"
             # On a phone the table scrolls inside its frame instead of widening the page.
             "<div class='table-wrap' role='region' aria-label='Реестр расхождений' tabindex='0'>"
             "<table><thead><tr>"
             "<th scope='col'>Акт КС-2</th><th scope='col'>Стр.</th><th scope='col'>Код по смете</th>"
-            "<th scope='col'>Что не так</th><th scope='col' class='num'>Сумма</th><th scope='col'>Пояснение</th>"
+            "<th scope='col'>Правило и что не так</th><th scope='col' class='num'>Сумма</th><th scope='col'>Пояснение</th>"
             "</tr></thead><tbody>" + "".join(rows_html) + "</tbody></table></div>"
         )
+
+    vat_note = _vat_day_note(kernel_report)
+    vat_note_html = f"<p class='note'>{esc(vat_note)}</p>" if vat_note else ""
 
     proto_block = ""
     if protocol_1c is not None:
@@ -374,7 +470,8 @@ def render_shadow_audit_html(
         )
         proto_block = (
             f"<div><strong>Протокол для 1С:</strong> <span class='mono'>{esc(protocol_1c['СтатусВерификации'])}</span>, "
-            f"запрет оплаты: {'да' if protocol_1c['ЗапретОплаты'] else 'нет'}, номер <span class='mono'>{esc(protocol_1c['ИдентификаторПротокола'])}</span>, {esc(hmac_label)}</div>"
+            f"запрет оплаты: {'да' if protocol_1c['ЗапретОплаты'] else 'нет'}, номер <span class='mono'>{esc(protocol_1c['ИдентификаторПротокола'])}</span>, {esc(hmac_label)}, "
+            f"контрольная сумма SHA-256 <span class='mono'>{esc(protocol_1c['КонтрольнаяСуммаПротоколаSHA256'])}</span></div>"
         )
 
     return f"""<!DOCTYPE html>
@@ -433,6 +530,7 @@ def render_shadow_audit_html(
       <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(total_block))}</div><div class="kpi-l">Остановлено до оплаты</div></div>
     </div>
 
+    {vat_note_html}
     <h2>Расхождения</h2>
     {findings_html}
     {_model_matches_html(kernel_report, esc)}

@@ -14,6 +14,10 @@ Hardening guarantees:
 
 from __future__ import annotations
 
+import functools
+import hashlib
+import json
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -21,17 +25,72 @@ from typing import TYPE_CHECKING, Any
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, PolicyDecision, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
 from provero.gge_parser import ConstructionAuditResult, audit_construction_package
-from provero.wdl import WDLContract
+from provero.wdl import VerificationLevel, WDLContract
 
 if TYPE_CHECKING:
     from provero.mandat_engine import AuthorityPackage, MandatResult
     from provero.model_matches import ModelMatches
 
 
+@functools.cache
+def core_sha256() -> str:
+    """SHA-256 of the checking code as it runs: every module of the provero package by name, line ends
+    as LF. The protocol names it, so the same check can be run again on the same code. Empty when the
+    package is not read from files (a zip import)."""
+    files = sorted(Path(__file__).resolve().parent.glob("*.py"))
+    if not files:
+        return ""
+    digest = hashlib.sha256()
+    for path in files:
+        digest.update(path.name.encode("utf-8") + b"\x00")
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n") + b"\x00")
+    return digest.hexdigest()
+
+
+def journal_sha256(journal: dict[str, Decimal] | None) -> str:
+    """SHA-256 of a KS-6a journal as the check read it: keys and quantities as text, keys sorted.
+    Empty when no journal was given."""
+    if journal is None:
+        return ""
+    canonical = json.dumps(
+        {str(key): format(Decimal(qty).normalize(), "f") for key, qty in journal.items()},
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+# The level each check reaches. The construction audit cross-checks every act line against the
+# approved estimate and the KS-6a journal (VAL-2). The authority check applies rules to facts the
+# package states about itself: it queries neither ЕГРЮЛ nor the МЧД register (VAL-1).
+CONSTRUCTION_LEVEL = VerificationLevel.VAL_2_SOURCE_REGISTRY
+MANDAT_LEVEL = VerificationLevel.VAL_1_DETERMINISTIC
+
+# A refusal of the payment guard, as the protocol for 1C names it (the schema's three codes).
+_SECURITY_VERDICTS = {
+    "DENY_UNTRUSTED_TAINT_FLOW": "BLOCKED_SECURITY_TAINT",
+    "DENY_PROMPT_INJECTION_DETECTED": "BLOCKED_SECURITY_INJECTION",
+}
+
+
+def security_verdict(reason_code: str) -> str:
+    """The verdict of a payment the guard refused: tainted data, an injected directive, or policy."""
+    return _SECURITY_VERDICTS.get(reason_code, "BLOCKED_SECURITY_POLICY")
+
+
+def assurance_verdicts(contract: WDLContract, reached: VerificationLevel) -> list[str]:
+    """ESCALATED_HITL when the contract asks for a higher level than the check reaches: a person
+    signs instead (VAL-4 is an accountable expert's sign-off, which no program gives)."""
+    return ["ESCALATED_HITL"] if contract.min_val > reached else []
+
+
 def _verdict_severity(verdict: str) -> int:
-    if verdict == "BLOCKED_MALFORMED":
-        return 50
+    # A security refusal outranks a broken file: both stop the payment, and the status 1C shows is
+    # the one a person acts on first (call the security service, not ask for the file again).
     if verdict.startswith("BLOCKED_SECURITY"):
+        return 50
+    if verdict == "BLOCKED_MALFORMED":
         return 40
     if verdict in {"BLOCKED_OVERPAYMENT", "REJECT"}:
         return 30
@@ -92,6 +151,7 @@ class ProveroKernel:
         known_prior_act_ids: set[str] | None = None,
         vat_rate_pct: Decimal | None = None,
         model_matches: ModelMatches | None = None,
+        accepted_on: date | None = None,
     ) -> dict[str, Any]:
         """Run full Double-Entry construction verification with contract-enforced CaMeL guard."""
         contract.validate()
@@ -106,7 +166,18 @@ class ProveroKernel:
             vat_rate_pct=vat_rate_pct,
             # Only positions a person confirmed reach the rules; a bare proposal changes nothing.
             confirmed_matches=model_matches.confirmed if model_matches is not None else None,
+            accepted_on=accepted_on,
         )
+
+        # What the answer depends on besides the files: a third party reruns the check with the same
+        # code, journal, list of accepted acts and VAT rate and gets the same answer.
+        inputs = {
+            "core_sha256": core_sha256(),
+            "ks6a_sha256": journal_sha256(prior_ks6a_cumulative),
+            "known_prior_act_ids": sorted(known_prior_act_ids or ()),
+            "vat_rate_pct": "" if vat_rate_pct is None else format(vat_rate_pct, "f"),
+            "accepted_on": "" if accepted_on is None else accepted_on.isoformat(),
+        }
 
         # 2. CaMeL payment/document authorization gate + mandatory Hard Ruin Boundary check (N-10)
         # The amount to pay carries VAT: an act of 4,9 million plus 22 % is a payment of 6 million.
@@ -137,17 +208,23 @@ class ProveroKernel:
             if policy_decision.requires_hitl:
                 candidates.append("ESCALATED_HITL")
             else:
-                candidates.append(f"BLOCKED_SECURITY:{policy_decision.reason_code}")
+                candidates.append(security_verdict(policy_decision.reason_code))
         # No journal, no «fine to pay»: without the KS-6a journal the volumes of earlier acts are
         # unknown, so work already paid could be billed again unseen. A person signs off instead.
         if not audit.prior_volumes_known:
             candidates.append("ESCALATED_HITL")
+        candidates += assurance_verdicts(contract, CONSTRUCTION_LEVEL)
 
         final_verdict = _combine_verdicts(*candidates)
+        # Every reason the payment does not go through, not only the strictest one: a broken file
+        # must not hide an attempt to change the payee.
+        stop_reasons = sorted({c for c in candidates if c != "VERIFIED"})
 
         # 3. Record double-entry proof in RFC 6962 Merkle Evidence Ledger
         payload = {
             "audit": audit.to_dict(),
+            "inputs": inputs,
+            "stop_reasons": stop_reasons,
             "security_guard_invoked": policy_decision is not None,
             "policy": None
             if policy_decision is None
@@ -177,6 +254,12 @@ class ProveroKernel:
             "final_verdict": final_verdict,
             "security_guard_invoked": policy_decision is not None,
             "audit": audit.to_dict(),
+            "inputs": inputs,
+            "stop_reasons": stop_reasons,
+            "assurance": {
+                "required": f"VAL-{int(contract.min_val)}",
+                "reached": f"VAL-{int(CONSTRUCTION_LEVEL)}",
+            },
             "model_matches": None
             if model_matches is None
             else {
@@ -209,13 +292,14 @@ class ProveroKernel:
 
         result: MandatResult = evaluate_mandat(authority_package)
 
-        # Enforce CaMeL autonomy & Hard Ruin policy on credit tranche issuance
+        # Enforce CaMeL autonomy & Hard Ruin policy on credit tranche issuance. The INN comes from the
+        # package as its author wrote it: labelling it «from ЕГРЮЛ» here would be a label the checked
+        # party issues to itself. The guard checks role, amount and autonomy; the register is not
+        # queried, so the level reached is VAL-1 and a contract asking VAL-2 sends it to a person.
         policy_decision = active_guard.authorize_action(
             actor_role=actor_role,
             action="issue_credit_tranche",
-            arguments={
-                "inn": TaintedValue.trusted(authority_package.inn, "fns_egrul"),
-            },
+            arguments={},
             amount_rub=authority_package.transaction_amount_rub,
         )
 
@@ -224,7 +308,8 @@ class ProveroKernel:
             if policy_decision.requires_hitl:
                 candidates.append("ESCALATED_HITL")
             else:
-                candidates.append(f"BLOCKED_SECURITY:{policy_decision.reason_code}")
+                candidates.append(security_verdict(policy_decision.reason_code))
+        candidates += assurance_verdicts(contract, MANDAT_LEVEL)
 
         final_verdict = _combine_verdicts(*candidates)
 

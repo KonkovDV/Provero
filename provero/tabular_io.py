@@ -222,6 +222,14 @@ def _read_xlsx_archive(
         infos = zf.infolist()
         if len(infos) > MAX_XLSX_ENTRIES:
             raise ValueError(f"XLSX archive exceeds entry count limit ({MAX_XLSX_ENTRIES})")
+        # Two parts of one name (Office compares part names without case): Excel may show one and
+        # the check would read the other, the last one in the archive.
+        seen_parts: set[str] = set()
+        for info in infos:
+            part = info.filename.lower()
+            if part in seen_parts:
+                raise ValueError(f"XLSX workbook holds two parts named {info.filename!r}")
+            seen_parts.add(part)
 
         names = set(zf.namelist())
         shared_strings: list[str] = []

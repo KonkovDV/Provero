@@ -64,10 +64,27 @@ def _map_1c_status(verdict: str) -> str:
     if verdict == "BLOCKED_MALFORMED":
         return "БлокировкаОплатыОшибкаФормата"
     if verdict.startswith("BLOCKED_SECURITY"):
-        return "БлокировкаБезопасностиИИ"
+        return "БлокировкаБезопасности"
     if verdict == "ESCALATED_HITL":
         return "ТребуетсяСогласованиеКонтролера"
     return "БлокировкаОплатыПрочее"
+
+
+def _check_parameters(inputs: dict[str, Any] | None) -> dict[str, Any]:
+    """What the answer depends on besides the estimate and the acts, inside the sealed body: the code
+    that checked, the KS-6a journal, the acts accepted earlier, a VAT rate given by hand and the day
+    of acceptance the VAT rate was taken on."""
+    if not inputs:
+        return {}
+    return {
+        "ПараметрыПроверки": {
+            "КонтрольнаяСуммаКодаЯдраSHA256": inputs.get("core_sha256", ""),
+            "КонтрольнаяСуммаЖурналаКС6аSHA256": inputs.get("ks6a_sha256", ""),
+            "РанееПринятыеАкты": list(inputs.get("known_prior_act_ids", [])),
+            "СтавкаНДСЗаданаВручнуюПроцент": inputs.get("vat_rate_pct", ""),
+            "ДатаПриемки": inputs.get("accepted_on", ""),
+        }
+    }
 
 
 def to_1c_protocol(
@@ -123,8 +140,15 @@ def to_1c_protocol(
         # What the verdict is about: a protocol for one act cannot unlock the payment of another.
         "КонтрольнаяСуммаСметыSHA256": audit.get("estimate_sha256", ""),
         "ПроверенныеАкты": acts,
-        "ЖурналКС6аПередан": bool(audit.get("prior_volumes_known", True)),
+        # Fail closed: a report without the field does not claim that the journal was given.
+        "ЖурналКС6аПередан": bool(audit.get("prior_volumes_known", False)),
         "ФайлСопоставленийМоделиSHA256": matches.get("file_sha256") or "",
+        **_check_parameters(kernel_report.get("inputs")),
+        **(
+            {"ПричиныЗапретаОплаты": list(kernel_report["stop_reasons"])}
+            if "stop_reasons" in kernel_report
+            else {}
+        ),
         "СтрокПоПозициямМодели": len(audit.get("model_matches") or []),
         "ИдентификаторПротокола": protocol_id or str(uuid.uuid4()),
         "ДатаФормированияUTC": datetime.now(UTC).isoformat(),

@@ -26,6 +26,7 @@ import dataclasses
 import hashlib
 import re
 import time
+import unicodedata
 import xml.etree.ElementTree as ET  # nosec B405
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -115,14 +116,66 @@ _GRADE_IN_NAME = re.compile(r"(?<![\wА-Яа-яЁё])[ABDMFWАВДМ] ?\d{1,4}(?
 # number of answers and keep only short strings (short_text_cache).
 @short_text_cache(maxsize=65536)
 def code_key(code: str) -> str:
-    """A rate code as the checker matches it: «ГЭСН 06-01-001-01» and «гэсн06-01-001-01» are one code."""
-    return "".join(code.split()).upper().replace("Ё", "Е")
+    """A rate code as the checker matches it: «ГЭСН 06-01-001-01» and «гэсн06-01-001-01» are one code,
+    and so are the full-width or composed forms of the same characters (NFKC)."""
+    return "".join(unicodedata.normalize("NFKC", code).split()).upper().replace("Ё", "Е")
 
 
 def _ks6a_key(key: str) -> str:
     """A KS-6a key («code» or «section::code») with its code part matched like any other code."""
     section, sep, code = key.rpartition("::")
     return f"{section}::{code_key(code)}" if sep else code_key(key)
+
+
+def unplaced_ks6a_volume(code: str, items: list[EstimateItem], journal: dict[str, Decimal]) -> Decimal:
+    """The KS-6a volume of a code that no estimate position of it takes (R-21).
+
+    `code` is a `code_key`, `items` the estimate positions with that code, `journal` the KS-6a keys as
+    `_ks6a_key` writes them. The check reads the volume of a position from its «section::code» key; a
+    code in a single position also falls back to the bare code. The journal may say more: a bare code
+    while the estimate holds the code in several sections, or a section the estimate does not have.
+    That volume would be left out of the check without a word, and work already paid for could be
+    billed again unseen. The official KS-6a form writes both the sections and their sum by code, so
+    only what exceeds the volume the positions take counts.
+    """
+    keys = [_ks6a_key(item.key) for item in items]
+    whole = journal.get(code)
+    by_section = sum(
+        (qty for key, qty in journal.items() if "::" in key and key.rpartition("::")[2] == code), _ZERO
+    )
+    if len(keys) == 1:
+        taken = journal[keys[0]] if keys[0] in journal else (whole if whole is not None else _ZERO)
+    else:
+        taken = sum((journal.get(key, _ZERO) for key in keys), _ZERO)
+    return max(max(whole or _ZERO, by_section) - taken, _ZERO)
+
+
+_ActEntry = tuple[int, str, "ParsedKS2Act | Exception"]
+
+
+def corrections_after_their_acts(entries: list[_ActEntry]) -> list[_ActEntry]:
+    """The acts of a package in the order given, except that a correction whose act comes later in
+    the package moves to just after that act.
+
+    The order of files in an archive is not the order of events: met before its act, a correction
+    would be refused as naming an unknown act (R-12), and the answer would hang on the file order.
+    Each entry is (place in the package from 1, text, parsed act or the error that stopped parsing).
+    """
+    first_place: dict[str, int] = {}
+    for i, (_, _, act) in enumerate(entries):
+        if isinstance(act, ParsedKS2Act) and not act.is_storno:
+            first_place.setdefault(act.act_id, i)
+    waiting: dict[str, list[_ActEntry]] = {}
+    ordered: list[_ActEntry] = []
+    for i, entry in enumerate(entries):
+        act = entry[2]
+        if isinstance(act, ParsedKS2Act) and act.is_storno and first_place.get(act.ref_act_id, -1) > i:
+            waiting.setdefault(act.ref_act_id, []).append(entry)
+            continue
+        ordered.append(entry)
+        if isinstance(act, ParsedKS2Act) and not act.is_storno and first_place.get(act.act_id) == i:
+            ordered.extend(waiting.pop(act.act_id, []))
+    return ordered
 
 
 def has_no_rate_code(code: str) -> bool:
@@ -133,7 +186,11 @@ def has_no_rate_code(code: str) -> bool:
 @short_text_cache(maxsize=4096)
 def grade_key(grade: str) -> str:
     """A grade as the checker compares it: upper case, no spaces, Cyrillic look-alikes as Latin."""
-    return "".join(grade.upper().split()).translate(_GRADE_LOOKALIKES).replace(",", ".")
+    return (
+        "".join(unicodedata.normalize("NFKC", grade).upper().split())
+        .translate(_GRADE_LOOKALIKES)
+        .replace(",", ".")
+    )
 
 
 def billed_grade(line: KS2Line, approved: str) -> str | None:
@@ -963,8 +1020,15 @@ def audit_construction_package(
     known_prior_act_ids: set[str] | None = None,
     vat_rate_pct: Decimal | None = None,
     confirmed_matches: Mapping[str, Mapping[int, tuple[int, str]]] | None = None,
+    accepted_on: date | None = None,
 ) -> ConstructionAuditResult:
     """Deterministically verify KS-2 acts against approved estimate (.gge / Grand-Smeta) & KS-6a.
+
+    `accepted_on` is the day the customer accepts the acts, from 1C. VAT follows the day works are
+    handed over and accepted (п. 1 ст. 167 НК РФ), and a check made before acceptance cannot read it
+    from the act: an act drawn up on 30 December 2025 and signed on 20 January 2026 is taxed at
+    22 %. Without it the act's own date stands; acceptance cannot come before it, so the later of
+    the two counts.
 
     `vat_rate_pct` is the contractor's VAT rate for an estimate that states none: the Minstroy local
     estimate schema carries no VAT, and a contractor on the simplified system may charge 5 or 7 %.
@@ -1070,6 +1134,9 @@ def audit_construction_package(
     estimate = parsed_est.items
     by_code = estimate_code_index(estimate)
     by_position = estimate_position_index(estimate)
+    # The journal as given, before the acts of this package add to it: R-21 reads it.
+    journal = dict(cumulative)
+    unplaced_checked: set[str] = set()
     # Computed once per pair of units and once per estimate position, not once per line: an act
     # repeats a few units and bills the same positions month after month.
     unit_scales: dict[tuple[str, str], tuple[Decimal | None, Decimal]] = {}
@@ -1109,13 +1176,18 @@ def audit_construction_package(
     billed_by_act: dict[str, dict[str, Decimal]] = {}
     reversed_by_storno: dict[tuple[str, str], Decimal] = {}
 
+    entries: list[_ActEntry] = []
     for idx, act_xml in enumerate(ks2_acts_xml, start=1):
+        try:
+            entries.append((idx, act_xml, parse_ks2_act_full(act_xml)))
+        except (ET.ParseError, ValueError) as exc:
+            entries.append((idx, act_xml, exc))
+
+    for idx, act_xml, parsed in corrections_after_their_acts(entries):
         act_sha256 = text_sha256(act_xml)
         act_matches = confirmed_matches.get(act_sha256, {}) if confirmed_matches else {}
         act_findings_before = len(findings)
-        try:
-            act = parse_ks2_act_full(act_xml)
-        except (ET.ParseError, ValueError) as exc:
+        if isinstance(parsed, Exception):
             _record_finding(
                 AuditFinding(
                     finding_type="MALFORMED_XML",
@@ -1123,12 +1195,13 @@ def audit_construction_package(
                     line_no=0,
                     gge_code="N/A",
                     overpayment_rub=Decimal("0.00"),
-                    detail=f"Invalid KS-2 XML: {exc}",
+                    detail=f"Invalid KS-2 XML: {parsed}",
                     val_level="VAL-0",
                 ),
                 seq_idx=0,
             )
             continue
+        act = parsed
 
         act_id = act.act_id
         # Block act_id replay (including replay of a STORNO act!)
@@ -1147,10 +1220,14 @@ def audit_construction_package(
             )
             continue
         seen_act_ids.add(act_id)
-        if act.act_date is not None:
-            act_dates[act_id] = act.act_date
+        # The day the VAT rate is taken on: the day of acceptance when 1C gives it, else the act's.
+        vat_day = act.act_date
+        if accepted_on is not None:
+            vat_day = accepted_on if vat_day is None else max(vat_day, accepted_on)
+        if vat_day is not None:
+            act_dates[act_id] = vat_day
         # A correction is taxed as the works it corrects: an act of 2025 keeps 20 % in 2026.
-        rate_date = act_dates.get(act.ref_act_id) if act.is_storno else act.act_date
+        rate_date = act_dates.get(act.ref_act_id) if act.is_storno else vat_day
         act_rate = vat_rate_on(parsed_est.vat_rate_pct, rate_date)
 
         # Verify refActId exists before allowing STORNO to touch KS-6a cumulative (N-01)
@@ -1313,6 +1390,32 @@ def audit_construction_package(
                     ref_key if ref_key in cumulative else (ref_code if ref_code in cumulative else ref_key)
                 )
             prev_qty = cumulative.get(cum_key, _ZERO)
+
+            # R-21: journal volume of this code that no estimate position of it takes is not in
+            # prev_qty. Billing the code then cannot be checked against what was paid: stop and ask
+            # for a journal by the estimate's sections. Once per code and package.
+            if ref_code not in unplaced_checked:
+                unplaced_checked.add(ref_code)
+                positions = by_code.get(ref_code, [ref])
+                unplaced = unplaced_ks6a_volume(ref_code, positions, journal)
+                if unplaced > _ZERO:
+                    _record_finding(
+                        AuditFinding(
+                            finding_type="KS6A_UNPLACED_VOLUME",
+                            act_id="KS6A",
+                            line_no=0,
+                            gge_code=ref.code,
+                            overpayment_rub=_ZERO_00,
+                            detail=(
+                                f"KS-6a volume {format(unplaced.normalize(), 'f')} of work code {ref.code!r} "
+                                f"matches no estimate position of that code "
+                                f"({', '.join(item.key for item in positions)})"
+                            ),
+                            val_level="VAL-2",
+                        ),
+                        seq_idx=0,
+                        cap=_ZERO_00,
+                    )
 
             # Hardened STORNO line verification (N-01: checks price, material, and floor)
             if line.is_storno:
@@ -1617,7 +1720,9 @@ def audit_construction_package(
                     seq_idx=-3,
                 )
 
-        if len(findings) == act_findings_before:
+        # Clean means no finding of this act. A finding about the journal (R-21, «KS6A») is recorded
+        # while the first act that bills the code is read, but it is not that act's fault.
+        if not any(f.act_id == act_id for f in findings[act_findings_before:]):
             acts_clean += 1
             if not act.is_storno:
                 verified_act_ids.add(act_id)

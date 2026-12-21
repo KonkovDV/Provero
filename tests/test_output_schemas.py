@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -126,3 +127,124 @@ def test_the_validator_rejects_a_protocol_that_breaks_the_contract(tmp_path: Pat
     assert any("ЗапретОплаты" in e for e in errors)
     if schema.get("additionalProperties") is False:
         assert any("НеизвестноеПоле" in e for e in errors)
+
+
+def test_the_protocol_names_what_its_answer_depends_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Code, journal, accepted acts and a VAT rate given by hand are sealed into the protocol: whoever
+    # holds the same files and these four can run the check again and get the same answer.
+    from provero.kernel import core_sha256, journal_sha256
+    from provero.notary import verify_1c_protocol_independently
+
+    key = "parameters-test-key-for-tests-only-not-a-secret"
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", key)
+    protocol = _run(
+        tmp_path,
+        "audit",
+        *DEMO,
+        "--known-acts",
+        "KS2-05",
+        "KS2-04",
+        "--vat-rate",
+        "22",
+        "--format",
+        "1c-json",
+    )
+    params = protocol["ПараметрыПроверки"]
+    journal = {k: Decimal(str(v)) for k, v in json.loads((EXAMPLES / "ks6a_prior.json").read_text()).items()}
+    assert params == {
+        "КонтрольнаяСуммаКодаЯдраSHA256": core_sha256(),
+        "КонтрольнаяСуммаЖурналаКС6аSHA256": journal_sha256(journal),
+        "РанееПринятыеАкты": ["KS2-04", "KS2-05"],
+        "СтавкаНДСЗаданаВручнуюПроцент": "22",
+        "ДатаПриемки": "",
+    }
+    assert len(core_sha256()) == 64 and journal_sha256(journal) != journal_sha256({})
+    assert journal_sha256(None) == ""
+    assert validate(protocol, _schema("1c_protocol.schema.json")) == []
+    # The parameters are inside the sealed body: change one and the code no longer matches.
+    check = verify_1c_protocol_independently(
+        json.dumps(protocol, ensure_ascii=False), signing_key=key.encode()
+    )
+    assert check.ok and check.verdict_code == "NOTARY_VERIFIED"
+    protocol["ПараметрыПроверки"]["РанееПринятыеАкты"] = ["KS2-04", "KS2-05", "KS2-06"]
+    check = verify_1c_protocol_independently(
+        json.dumps(protocol, ensure_ascii=False), signing_key=key.encode()
+    )
+    assert not check.ok
+
+
+def test_vat_is_taken_on_the_day_of_acceptance_that_1c_gives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An act drawn up on 30 December 2025 and accepted on 20 January 2026 is taxed at 22 %
+    # (п. 1 ст. 167 НК РФ: the day the works are handed over). A check before acceptance learns
+    # that day from 1C; without it the act's date stands, and the report says so.
+
+    monkeypatch.delenv("PROVERO_SIGNING_KEY", raising=False)
+    gge = tmp_path / "estimate.xml"
+    gge.write_text(
+        '<GgeEstimate objectId="V" vatRate="20"><Item code="GESN-01" unit="м3" qty="1000" unitPrice="100.00"/></GgeEstimate>',
+        encoding="utf-8",
+    )
+    act = tmp_path / "act.xml"
+    act.write_text(
+        '<KS2Act actId="KS2-12" date="2025-12-30" vatTotal="220.00"><Line lineNo="1" code="GESN-01" '
+        'unit="м3" qty="10" unitPrice="100.00" total="1000.00"/></KS2Act>',
+        encoding="utf-8",
+    )
+    package = ("--gge", str(gge), "--ks2", str(act), "--no-prior-acts", "--format", "1c-json")
+    by_act_date = _run(tmp_path, "audit", *package)
+    assert [r["ТипНарушения"] for r in by_act_date["СтрокиРасхождений"]] == ["VAT_MISMATCH"]
+    accepted = _run(tmp_path, "audit", *package, "--accepted-on", "20.01.2026")
+    assert accepted["СтатусВерификации"] != by_act_date["СтатусВерификации"]
+    assert accepted["СтрокиРасхождений"] == []
+    assert accepted["ПараметрыПроверки"]["ДатаПриемки"] == "2026-01-20"
+    assert validate(accepted, _schema("1c_protocol.schema.json")) == []
+
+    report = tmp_path / "report.md"
+    assert cli_main(["audit", *package[:-2], "--report-md", str(report)]) in (0, 2)
+    assert "передайте день приёмки ключом --accepted-on" in report.read_text(encoding="utf-8")
+    assert cli_main(["audit", *package[:-2], "--accepted-on", "2026-01-20", "--report-md", str(report)]) in (
+        0,
+        2,
+    )
+    assert "--accepted-on" not in report.read_text(encoding="utf-8")
+
+
+def test_a_security_refusal_is_named_as_the_protocol_schema_names_it_and_never_hidden() -> None:
+    # The guard refuses a payee written by the contractor. The verdict is one of the schema's codes,
+    # 1C shows a security block, and a broken file in the same package does not hide it: the
+    # protocol lists every reason the payment stops.
+    from provero.camel_guard import TaintedValue
+    from provero.kernel import ProveroKernel
+    from provero.onec_bridge import to_1c_protocol as _to_1c
+    from provero.wdl import VerificationLevel, WDLContract
+
+    schema = _schema("1c_protocol.schema.json")
+    gge = (EXAMPLES / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+    act = (EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")
+    contract = WDLContract(
+        contract_id="urn:provero:test:payee",
+        intent="Audit KS-2",
+        executor_id="intake",
+        verifier_id="provero_core",
+        min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
+        autonomy_level="A3",
+        hard_ruin_limit_rub=Decimal("5000000"),
+    )
+    payee = TaintedValue.untrusted("40702810900009998877", "contractor_pdf")
+    for acts, reasons in (
+        ([act], {"BLOCKED_OVERPAYMENT", "BLOCKED_SECURITY_TAINT"}),
+        (["<KS2Act actId='BROKEN'><Line"], {"BLOCKED_MALFORMED", "BLOCKED_SECURITY_TAINT"}),
+    ):
+        report = ProveroKernel().run_construction_audit(
+            contract, gge, acts, prior_ks6a_cumulative={}, proposed_payment_iban=payee
+        )
+        assert report["final_verdict"] == "BLOCKED_SECURITY_TAINT"
+        assert set(report["stop_reasons"]) == reasons
+        proto = _to_1c(report, signing_key=b"payee-test-key-for-tests-only-not-a-secret")
+        assert proto["СтатусВерификации"] == "БлокировкаБезопасности"
+        assert set(proto["ПричиныЗапретаОплаты"]) == reasons
+        assert validate(proto, schema) == []

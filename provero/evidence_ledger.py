@@ -15,12 +15,14 @@ Hardening invariants:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
 import os
+import sys
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,6 +33,30 @@ from provero.strict_json import loads_strict
 
 def _canonical_json_str(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+@contextlib.contextmanager
+def _exclusive(handle: Any) -> Iterator[None]:
+    """An exclusive lock on an open ledger file while the block runs. Two checks writing to one
+    ledger at once would both chain to the same last entry and break the chain."""
+    if sys.platform == "win32":
+        import msvcrt
+
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _canonical_json(obj: Any) -> bytes:
@@ -157,6 +183,12 @@ class MerkleEvidenceLedger:
             self._load_from_disk()
         if self._anchor_path and self._anchor_path.exists():
             self._load_anchors_from_disk()
+        # A ledger read from disk is checked before anything is added to it: a broken chain is
+        # reported at the next check, not found months later, and a new entry never covers it.
+        if self._entries or self._anchored_roots:
+            ok, reason = self.verify_integrity()
+            if not ok:
+                raise ValueError(f"Evidence ledger {self._storage_path} fails its own check: {reason}")
 
     def _seal_anchor(self, size: int, root_hex: str) -> str | None:
         if self._signing_key is None:
@@ -243,13 +275,20 @@ class MerkleEvidenceLedger:
                 prev_hash=prev_hash,
                 entry_hash=entry_hash,
             )
-            self._entries.append(entry)
             if self._storage_path is not None:
                 self._storage_path.parent.mkdir(parents=True, exist_ok=True)
-                with self._storage_path.open("a", encoding="utf-8") as fh:
+                with self._storage_path.open("a+", encoding="utf-8") as fh, _exclusive(fh):
+                    fh.seek(0)
+                    on_disk = sum(1 for line in fh if line.strip())
+                    if on_disk != index:
+                        raise ValueError(
+                            f"Evidence ledger {self._storage_path} changed on disk since it was opened"
+                        )
+                    fh.seek(0, os.SEEK_END)
                     fh.write(_canonical_json_str(entry.to_storage_dict()) + "\n")
                     fh.flush()
                     os.fsync(fh.fileno())
+            self._entries.append(entry)
             return entry
 
     @property

@@ -8,7 +8,12 @@ from decimal import Decimal
 from pathlib import Path
 
 from provero.gge_parser import ConstructionAuditResult, audit_construction_package
-from reliability_lab.runner import contract_violations, storno_violations
+from reliability_lab.runner import (
+    conservation_violations,
+    contract_violations,
+    journal_violations,
+    storno_violations,
+)
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
@@ -129,3 +134,77 @@ def test_the_correction_check_leaves_out_a_billed_line_the_audit_stopped() -> No
     assert storno_violations(gge, [act, storno], missed) == [
         "a correction reverses more of GESN-01 than act KS2-1 billed"
     ]
+
+
+def test_the_journal_check_wants_r21_exactly_where_volume_has_no_position() -> None:
+    gge = (
+        '<GgeEstimate objectId="OBJ-S">'
+        '<Section Number="1"><Item code="GESN-01" unit="м3" qty="100" unitPrice="100.00"/></Section>'
+        '<Section Number="2"><Item code="GESN-01" unit="м3" qty="100" unitPrice="100.00"/></Section>'
+        "</GgeEstimate>"
+    )
+    acts = [
+        '<KS2Act actId="KS2-9"><Line lineNo="1" section="2" code="GESN-01" unit="м3" qty="10" '
+        'unitPrice="100.00" total="1000.00"/></KS2Act>'
+    ]
+    for journal, expected in (({"GESN-01": Decimal(200)}, True), ({"2::GESN-01": Decimal(20)}, False)):
+        res = audit_construction_package(gge, acts, prior_ks6a_cumulative=journal)
+        assert any(f.finding_type == "KS6A_UNPLACED_VOLUME" for f in res.findings) is expected
+        assert journal_violations(gge, acts, res, journal) == []
+    # An audit that lost the finding, or raised it without cause, is caught.
+    unplaced = {"GESN-01": Decimal(200)}
+    res = audit_construction_package(gge, acts, prior_ks6a_cumulative=unplaced)
+    lost = dataclasses.replace(
+        res, findings=[f for f in res.findings if f.finding_type != "KS6A_UNPLACED_VOLUME"]
+    )
+    assert journal_violations(gge, acts, lost, unplaced) == [
+        "the journal holds volume of GESN-01 that no estimate position takes, and no R-21"
+    ]
+    placed = {"2::GESN-01": Decimal(20)}
+    assert journal_violations(gge, acts, res, placed) == [
+        "R-21 on GESN-01, though every unit of its journal volume has a position"
+    ]
+
+
+def test_the_correction_check_reads_a_correction_after_its_act() -> None:
+    gge = '<GgeEstimate objectId="OBJ-O"><Item code="GESN-01" unit="м3" qty="1000" unitPrice="100.00"/></GgeEstimate>'
+    base = (
+        '<KS2Act actId="KS2-1"><Line lineNo="1" code="GESN-01" unit="м3" qty="10" '
+        'unitPrice="100.00" total="1000.00"/></KS2Act>'
+    )
+    storno = (
+        '<KS2Act actId="ST-1" actType="STORNO" refActId="KS2-1"><Line lineNo="1" code="GESN-01" '
+        'unit="м3" qty="-12" unitPrice="100.00" total="-1200.00"/></KS2Act>'
+    )
+    acts = [storno, base]  # the correction first in the archive
+    res = audit_construction_package(gge, acts, prior_ks6a_cumulative={})
+    assert [f.finding_type for f in res.findings] == ["STORNO_EXCEEDS_REF_ACT"]
+    assert storno_violations(gge, acts, res) == []
+    missed = dataclasses.replace(res, findings=[])
+    assert storno_violations(gge, acts, missed) == [
+        "a correction reverses more of GESN-01 than act KS2-1 billed"
+    ]
+
+
+def test_fine_to_pay_never_pays_beyond_the_estimate() -> None:
+    gge = '<GgeEstimate objectId="OBJ-C"><Item code="GESN-01" unit="м3" qty="100" unitPrice="100.00"/></GgeEstimate>'
+
+    def act(act_id: str, qty: int) -> str:
+        return (
+            f'<KS2Act actId="{act_id}"><Line lineNo="1" code="GESN-01" unit="м3" qty="{qty}" '
+            f'unitPrice="100.00" total="{qty * 100}.00"/></KS2Act>'
+        )
+
+    # Ten acts of 10 m3 after 5 m3 in the journal: 105 of 100. The audit stops it, and an audit that
+    # said «fine to pay» would be caught however the acts were split.
+    acts = [act(f"A-{n}", 10) for n in range(10)]
+    journal = {"GESN-01": Decimal(5)}
+    res = audit_construction_package(gge, acts, prior_ks6a_cumulative=journal)
+    assert res.verdict == "BLOCKED_OVERPAYMENT"
+    assert conservation_violations(gge, acts, res, journal) == []
+    said_fine = dataclasses.replace(res, verdict="VERIFIED", findings=[])
+    assert conservation_violations(gge, acts, said_fine, journal) == [
+        "VERIFIED pays 105 of GESN-01, the estimate approves 100"
+    ]
+    within = audit_construction_package(gge, acts, prior_ks6a_cumulative={})
+    assert within.verdict == "VERIFIED" and conservation_violations(gge, acts, within, {}) == []
