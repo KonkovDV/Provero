@@ -37,7 +37,7 @@ from provero.wdl import VerificationLevel, WDLContract
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ROOT / "reliability_lab" / "reports"
-KEY = b"provero-scale-benchmark-key"
+KEY = b"provero-scale-benchmark-key-not-a-secret"  # 32 bytes or more, as the CLI asks
 UNITS = ("м3", "т", "м2", "шт")
 # (label, estimate positions, acts, lines per act, kind): "coded" lines carry a rate code, "cited"
 # lines carry «--» and the number of the estimate position.

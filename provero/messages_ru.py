@@ -69,7 +69,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     for pattern, template in (
         # Construction audit (provero/gge_parser.py)
         (
-            rf"^Cumulative billed (?P<new>{_NUM}) (?P<unit>.+?) exceeds approved estimate limit "
+            rf"^Cumulative billed (?P<new>{_NUM}) (?P<unit>.*?) exceeds approved estimate limit "
             rf"(?P<lim>{_NUM}) (?P=unit) by \+(?P<excess>{_NUM})$",
             "Накопленный объём {new} {uq} превышает лимит сметы {lim} {uq} на {excess} {uq}",
         ),
@@ -84,7 +84,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Марка материала выше сметной: в акте {billed}, в смете {approved}. Переплаты нет, замену согласует проектировщик",
         ),
         (
-            rf"^Scaled unit price (?P<price>{_NUM}) / (?P<unit>.+?) exceeds approved estimate "
+            rf"^Scaled unit price (?P<price>{_NUM}) / (?P<unit>.*?) exceeds approved estimate "
             rf"(?P<ref>{_NUM}) / (?P=unit)$",
             "Цена за единицу после пересчёта единиц {price} ₽ за {unit} выше сметной {ref} ₽ за {unit}",
         ),
@@ -95,6 +95,11 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (
             rf"^Incompatible or invalid units: billed (?P<billed>{_Q}) vs approved (?P<approved>{_Q})$",
             "Несовместимые единицы измерения: в акте {billed}, в смете {approved}",
+        ),
+        (
+            rf"^Line out of range in approved units: billed (?P<billed>{_Q}) vs approved (?P<approved>{_Q})$",
+            "После пересчёта в единицы сметы объём или цена строки больше десяти триллионов: "
+            "в акте {billed}, в смете {approved}",
         ),
         (
             rf"^Work code (?P<code>{_Q}) is absent from approved estimate$",
@@ -147,7 +152,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "его нет среди ранее принятых актов",
         ),
         (
-            rf"^Storno price (?P<price>{_NUM}) / (?P<unit>.+?) does not match approved estimate price "
+            rf"^Storno price (?P<price>{_NUM}) / (?P<unit>.*?) does not match approved estimate price "
             rf"(?P<ref>{_NUM}) / (?P=unit) \(price arbitrage blocked\)$",
             "Цена в сторно {price} ₽ за {unit} не совпадает с ценой сметы {ref} ₽ за {unit}: "
             "сторно по другой цене заблокировано",
@@ -157,12 +162,12 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Марка материала в сторно {billed} не совпадает с утверждённой {approved}",
         ),
         (
-            rf"^Storno reverses (?P<qty>{_NUM}) (?P<unit>.+?) of position (?P<key>{_Q}), act (?P<ref>{_Q}) "
+            rf"^Storno reverses (?P<qty>{_NUM}) (?P<unit>.*?) of position (?P<key>{_Q}), act (?P<ref>{_Q}) "
             rf"billed (?P<billed>{_NUM}) (?P=unit)$",
             "Сторно снимает {qty} {uq} позиции {key}, а акт {ref} предъявил {billed} {uq}",
         ),
         (
-            rf"^Storno adjustment (?P<qty>{_NUM}) (?P<unit>.+?) \(ref (?P<ref>.+?)\) exceeds previously "
+            rf"^Storno adjustment (?P<qty>{_NUM}) (?P<unit>.*?) \(ref (?P<ref>.+?)\) exceeds previously "
             rf"billed cumulative (?P<prev>{_NUM}) (?P=unit)$",
             "Сторно {qty} {uq} к акту {ref} больше ранее предъявленного объёма {prev} {uq}",
         ),
@@ -333,6 +338,10 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "множитель единицы {unit} не больше нуля",
         ),
         (
+            rf"^Unit scale multiplier out of range in (?P<unit>{_Q})$",
+            "множитель единицы {unit} меньше миллионной или больше миллиона",
+        ),
+        (
             r"^(?P<what>[a-z][a-z ()-]+): line (?P<line>\d+), column (?P<col>\d+)$",
             "ошибка синтаксиса XML ({what}): строка {line}, позиция {col}",
         ),
@@ -446,6 +455,8 @@ def _fields(groups: dict[str, str]) -> dict[str, str]:
         # "7 100 м3" in a scaled unit means 7 x 100 м3: the sign keeps it from reading as 7100 м3.
         unit = fields["unit"]
         fields["uq"] = f"× {unit}" if unit[:1].isdigit() else unit
+        # A position without a unit: its price is «за единицу», and a quantity goes without one.
+        fields["unit"] = unit or "единицу"
     return fields
 
 
@@ -453,6 +464,7 @@ def _fields(groups: dict[str, str]) -> dict[str, str]:
 # a version (0.1.1), a file path or a negative value.
 _FIGURE = re.compile(r"(?<![\w.,/\\-])(\d+)(?:\.(\d+))?(?![\w/\\-])(?!\.\d)")
 _SQUARE_CUBE = re.compile(r"\bм([23])\b")
+_SPACES = re.compile(" {2,}")
 
 
 def _ru_figures(text: str) -> str:
@@ -474,5 +486,6 @@ def detail_ru(detail: object) -> str:
     for pattern, template in _RULES:
         match = pattern.match(text)
         if match is not None:
-            return _ru_figures(template.format(**_fields(match.groupdict())))
+            # An empty field leaves two spaces in a row, or one at the end.
+            return _ru_figures(_SPACES.sub(" ", template.format(**_fields(match.groupdict()))).strip())
     return text

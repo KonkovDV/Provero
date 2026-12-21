@@ -87,6 +87,9 @@ def fetch(directory: Path) -> None:
         part.replace(target)
 
 
+# Texts tokenized at a time to count their lengths before batching.
+LENGTH_BLOCK = 256
+
 GOLDEN_TEXTS = (
     "Устройство бетонной подготовки",
     "Монтаж металлических конструкций каркаса",
@@ -104,8 +107,9 @@ class OnnxEmbedder:
     Speed without other vectors. Texts go to the model in batches of similar length, so a batch carries
     little padding; a padded token is masked out and changes no sum over the real ones. The model's
     operations split work between threads by rows and heads, never inside one sum. The evaluation
-    (`python -m provero_ai evaluate`) checks both on every run: its vectors on several threads and in
-    other batches must equal, bit for bit, those of one thread in the old order of batches.
+    (`python -m provero_ai evaluate`) compares, on every run, the similarities on several threads with
+    those on one thread, bit for bit; the batching by length was compared once with the batches of 32
+    in the given order on every text of the evaluation, with the same result.
     """
 
     def __init__(
@@ -117,6 +121,7 @@ class OnnxEmbedder:
         threads: int | None = None,
     ) -> None:
         directory = directory or model_dir()
+        self.directory = directory
         if check and (problems := verify(directory)):
             raise ValueError(
                 f"Model in {directory} is not the pinned one: "
@@ -150,26 +155,28 @@ class OnnxEmbedder:
     def embed(self, texts: Sequence[str], kind: str = "query", batch: int = 16) -> list[Vector]:
         """One vector per text, in the order given.
 
-        The texts are tokenized once and sent shortest first, `batch` at a time, each batch cut to its
+        The texts go to the model shortest first, `batch` at a time, each batch padded to its own
         longest text: a batch of short work names no longer carries the padding of a long one. The
         model's time grows with the tokens it reads, and the padding was 69 % on top of the real ones
-        in the evaluation's acts.
+        in the evaluation's acts. Lengths are counted `LENGTH_BLOCK` texts at a time and each batch is
+        tokenized on its own, so memory does not grow with the number of texts: one call over 50 000
+        lines would pad all of them to the longest and hold them at once.
         """
         if not texts:
             return []
         np = self._np
-        prefix = self.prefixes[kind]
-        encoded = self._tokenizer.encode_batch([prefix + text for text in texts])
-        all_ids = np.array([e.ids for e in encoded], dtype=np.int64)
-        all_mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
-        lengths = all_mask.sum(axis=1)
-        order = sorted(range(len(texts)), key=lambda i: (int(lengths[i]), i))
+        prefixed = [self.prefixes[kind] + text for text in texts]
+        lengths: list[int] = []
+        for start in range(0, len(prefixed), LENGTH_BLOCK):
+            block = self._tokenizer.encode_batch(prefixed[start : start + LENGTH_BLOCK])
+            lengths.extend(sum(e.attention_mask) for e in block)
+        order = sorted(range(len(texts)), key=lambda i: (lengths[i], i))
         vectors: list[Vector | None] = [None] * len(texts)
         for start in range(0, len(order), batch):
             rows = order[start : start + batch]
-            width = int(lengths[rows].max())
-            ids = all_ids[rows, :width]
-            mask = all_mask[rows, :width]
+            encoded = self._tokenizer.encode_batch([prefixed[i] for i in rows])
+            ids = np.array([e.ids for e in encoded], dtype=np.int64)
+            mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
             feeds = {"input_ids": ids, "attention_mask": mask}
             if "token_type_ids" in self._inputs:
                 feeds["token_type_ids"] = np.zeros_like(ids)

@@ -16,7 +16,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import MAX_EMAX, MIN_EMIN, Context, Decimal
 from functools import lru_cache
 from importlib import resources
 
@@ -25,6 +25,10 @@ from provero.unit_normalizer import conversion_factor, parse_unit
 
 Vector = tuple[float, ...]
 Scorer = Callable[[Sequence[str], Sequence[str]], list[list[float]]]
+
+# A number of a work name is compared as written, «25,0» as «25». The default context of 28 digits,
+# with the exponent unbounded: a name with a number a million digits long is read, not a crash.
+_NUMBERS = Context(prec=28, Emax=MAX_EMAX, Emin=MIN_EMIN)
 
 
 @dataclass(frozen=True)
@@ -114,9 +118,12 @@ def unit_compatible(act_unit: str, estimate_unit: str) -> bool:
     """
     if not act_unit.strip() or not estimate_unit.strip():
         return True
-    if parse_unit(act_unit).dimension.startswith("RAW:") or parse_unit(estimate_unit).dimension.startswith(
-        "RAW:"
-    ):
+    try:
+        if parse_unit(act_unit).dimension.startswith("RAW:") or parse_unit(
+            estimate_unit
+        ).dimension.startswith("RAW:"):
+            return True
+    except ValueError:  # «0 м3», a multiplier beyond a million: the unit is not read
         return True
     return conversion_factor(act_unit, estimate_unit) is not None
 
@@ -190,14 +197,16 @@ def parameters(text: str) -> frozenset[str]:
     text = _roman(text)
     text = _GLUED.sub(" ", text)
     text = re.sub(r"(\d)\s*[xх×*]\s*(\d)", r"\1 \2", text)  # «40х40 см»
-    return frozenset(format(Decimal(n.replace(",", ".")).normalize(), "f") for n in _NUMBER.findall(text))
+    return frozenset(
+        format(Decimal(n.replace(",", ".")).normalize(_NUMBERS), "f") for n in _NUMBER.findall(text)
+    )
 
 
 @lru_cache(maxsize=65536)
 def grades(text: str) -> tuple[tuple[str, str], ...]:
     """Grades a work name states, by letter: (("B", "25"), ("F", "200"))."""
     found = {
-        letter.translate(_GRADE_LETTER): format(Decimal(number.replace(",", ".")).normalize(), "f")
+        letter.translate(_GRADE_LETTER): format(Decimal(number.replace(",", ".")).normalize(_NUMBERS), "f")
         for letter, number in _GRADE.findall(text)
     }
     return tuple(sorted(found.items()))

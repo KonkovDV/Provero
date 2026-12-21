@@ -90,7 +90,13 @@ def collected_tests() -> int:
         text=True,
         check=False,
     )
-    match = re.search(r"(\d+) tests? collected", proc.stdout + proc.stderr)
+    # The summary is a line of its own, near the end. Matching at the start of each line keeps the
+    # search linear: a test name may hold a long run of digits.
+    match = None
+    for line in reversed((proc.stdout + proc.stderr).splitlines()):
+        match = re.match(r"(\d+) tests? collected", line.strip())
+        if match is not None:
+            break
     if proc.returncode != 0 or match is None:
         raise SystemExit(f"pytest --collect-only failed:\n{proc.stdout}\n{proc.stderr}")
     return int(match.group(1))

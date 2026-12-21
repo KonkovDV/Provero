@@ -111,6 +111,17 @@ def test_units_filter_only_what_cannot_convert() -> None:
     assert unit_compatible("куб.м", "100 м3")
     assert not unit_compatible("т", "100 м2")
     assert unit_compatible("непонятно", "100 м2")  # an unreadable unit filters nothing
+    assert unit_compatible("0 м3", "100 м2")  # nor does a multiplier the core refuses
+    assert unit_compatible("10000000 м3", "100 м2")
+
+
+def test_a_number_of_any_length_in_a_name_is_read() -> None:
+    from provero_ai.matcher import grades
+
+    huge = "1" * 1_000_001  # past the exponent the default decimal context allows
+    assert len(parameters(f"Труба {huge} мм")) == 1
+    assert grades(f"Бетон B{huge}")[0][0] == "B"
+    assert parameters("Труба 25,0 мм") == parameters("Труба 25 мм") == frozenset({"25"})
 
 
 # --- the decision ----------------------------------------------------------------------------------
@@ -308,8 +319,11 @@ def test_embed_puts_each_vector_back_in_its_text_s_place() -> None:
             self.ids = ids + [0] * (width - len(ids))
             self.attention_mask = [1] * len(ids) + [0] * (width - len(ids))
 
+    calls: list[int] = []
+
     class Tokenizer:
         def encode_batch(self, texts: list[str]) -> list[Encoding]:
+            calls.append(len(texts))
             ids = [[ord(c) % 97 + 2 for c in text] for text in texts]
             width = max(len(i) for i in ids)
             return [Encoding(i, width) for i in ids]
@@ -331,6 +345,13 @@ def test_embed_puts_each_vector_back_in_its_text_s_place() -> None:
     assert together == alone
     assert together[1] == together[4] and together[0] != together[1]
     assert embedder.embed([], "query") == []
+    # Memory does not grow with the number of texts: no call tokenizes more than a block at once.
+    from provero_ai.model import LENGTH_BLOCK
+
+    calls.clear()
+    many = embedder.embed([f"Позиция {n}" for n in range(3 * LENGTH_BLOCK + 5)], "query", batch=16)
+    assert len(many) == 3 * LENGTH_BLOCK + 5
+    assert max(calls) <= LENGTH_BLOCK
 
 
 def test_model_threads_come_from_the_environment_or_the_machine(monkeypatch: pytest.MonkeyPatch) -> None:

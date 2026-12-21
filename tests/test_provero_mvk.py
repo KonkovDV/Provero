@@ -1154,6 +1154,10 @@ def test_n02_unit_normalizer_rejects_zero_and_negative_scale_no_crash() -> None:
         parse_unit("-10 м3")
     assert conversion_factor("0 м3", "м3") is None
     assert conversion_factor("м3", "0 м3") is None
+    with pytest.raises(ValueError, match="out of range"):
+        parse_unit("10000000 м3")
+    assert parse_unit("1000000 м3").scale_to_base == Decimal("1000000")
+    assert parse_unit("0,000001 т").scale_to_base == Decimal("0.000001")
 
     gge = (ROOT / "examples" / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
     zero_unit_act = (
@@ -1164,6 +1168,37 @@ def test_n02_unit_normalizer_rejects_zero_and_negative_scale_no_crash() -> None:
     res = audit_construction_package(gge, [zero_unit_act])
     assert res.verdict == "BLOCKED_OVERPAYMENT"
     assert res.findings[0].finding_type == "UNIT_MISMATCH"
+
+
+def test_the_normalizer_caches_keep_only_short_strings() -> None:
+    # A file may bring a code or a unit megabytes long. It is computed each time and not kept, so a
+    # long-running process holds at most a few thousand short strings, whatever files it reads.
+    from provero.unit_normalizer import CACHED_TEXT_LIMIT, short_text_cache
+
+    calls: list[str] = []
+
+    @short_text_cache(maxsize=16)
+    def shout(text: str) -> str:
+        calls.append(text)
+        return text.upper()
+
+    short, long = "а" * CACHED_TEXT_LIMIT, "б" * (CACHED_TEXT_LIMIT + 1)
+    assert [shout(short), shout(short), shout(long), shout(long)] == [short.upper()] * 2 + [long.upper()] * 2
+    assert calls == [short, long, long]
+
+    from provero.unit_normalizer import short_text_pair_cache
+
+    pairs: list[tuple[str, str]] = []
+
+    @short_text_pair_cache(maxsize=16)
+    def join(first: str, second: str) -> str:
+        pairs.append((first, second))
+        return first + second
+
+    assert [join("м3", "т"), join("м3", "т"), join("м3", long), join("м3", long)] == ["м3т"] * 2 + [
+        "м3" + long
+    ] * 2
+    assert pairs == [("м3", "т"), ("м3", long), ("м3", long)]
 
 
 def test_n03_xlsx_streaming_zip_bomb_and_huge_column_ref_blocked(tmp_path: Path) -> None:

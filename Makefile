@@ -45,9 +45,9 @@ speed:
 
 # Every result and error of this tree against an earlier revision, on one corpus of inputs:
 # reliability_lab/reports/differential/<base>..<head>.md. Usage: make differential BASE=<revision>
-# [HEAD=<revision>] [EXPECT=<finding type a new rule adds>].
+# [HEAD=<revision>] [EXPECT="<finding types a change adds, space-separated>"].
 differential:
-	$(PYTHON) -m reliability_lab.differential --base $(BASE) $(if $(HEAD),--head $(HEAD)) $(if $(EXPECT),--expect $(EXPECT))
+	$(PYTHON) -m reliability_lab.differential --base $(BASE) $(if $(HEAD),--head $(HEAD)) $(foreach t,$(EXPECT),--expect $(t))
 
 # Rewrites reliability_lab/reports/: the p95 the texts quote changes with it (make evidence shows where).
 lab-report:

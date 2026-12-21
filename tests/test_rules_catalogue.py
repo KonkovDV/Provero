@@ -163,6 +163,24 @@ def test_a_correction_reverses_only_what_its_act_billed() -> None:
         known_prior_act_ids={"KS2-2025"},
     )
     assert earlier.verdict == "VERIFIED"
+    # The named act is in the package and also in the accepted list, and none of its lines found a
+    # position. It billed nothing, so a correction may take nothing back from it: the same answer as
+    # when one of its lines had found a position elsewhere in the estimate.
+    for lines in (["GESN-99"], ["GESN-99", "GESN-02"]):
+        named = "".join(
+            f'<Line lineNo="{n}" code="{code}" unit="м3" qty="10" unitPrice="100.00" total="1000.00"/>'
+            for n, code in enumerate(lines, start=1)
+        )
+        result = audit_construction_package(
+            gge,
+            [f'<KS2Act actId="KS2-2025" date="2025-12-20">{named}</KS2Act>', storno("ST-1", "GESN-01", 5)],
+            prior_ks6a_cumulative={"GESN-01": Decimal("100")},
+            known_prior_act_ids={"KS2-2025"},
+        )
+        assert [(f.act_id, f.finding_type) for f in result.findings] == [
+            ("KS2-2025", "UNKNOWN_CODE"),
+            ("ST-1", "STORNO_EXCEEDS_REF_ACT"),
+        ]
 
 
 def test_the_tolerances_add_up_to_the_stated_bound_and_no_more() -> None:

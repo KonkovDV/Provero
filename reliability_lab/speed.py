@@ -102,18 +102,29 @@ def run_core(tree: Path, estimate: Path, acts: list[Path]) -> dict:
 
 
 def time_cli(tree: Path, estimate: Path, acts: list[Path], runs: int = CLI_RUNS) -> float:
-    """Median wall time of the whole command, process start to exit, in milliseconds."""
+    """Median wall time of the whole command, process start to exit, in milliseconds.
+
+    The command must answer «pay» (0) or «stop» (2): a run that fails at once would look fast.
+    """
     times = []
     for _ in range(runs):
         start = time.perf_counter()
-        subprocess.run(  # nosec B603
+        done = subprocess.run(  # nosec B603
             [sys.executable, "-S", "-c", _CLI, str(tree), str(estimate), *map(str, acts)],
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             check=False,
         )
         times.append(time.perf_counter() - start)
+        if done.returncode not in (0, 2):
+            error = done.stderr.decode("utf-8", "replace").strip()
+            raise SystemExit(f"the command in {tree} failed with code {done.returncode}: {error}")
     return statistics.median(times) * 1000
+
+
+def answer(run: dict) -> tuple:
+    """What a run of the check found: the finding types with their counts and both sums."""
+    return (run["findings"], run["overpayment"], run["claimed"])
 
 
 def build_probe() -> Path | None:
@@ -183,7 +194,7 @@ def measure(base: str | None = None) -> dict:
                         pair = (old, ROOT) if n % 2 == 0 else (ROOT, old)
                         for tree in pair:
                             (before if tree == old else after).append(run_core(tree, estimate, act_paths))
-                    if any(b["findings"] != rounds[0]["findings"] for b in before):
+                    if any(answer(r) != answer(rounds[0]) for r in rounds + before + after):
                         raise SystemExit(f"{label}: the earlier version finds something else")
                     entry["base_ms"] = round(min(r["ms"] for r in before), 1)
                     entry["python_ms"] = round(min(r["ms"] for r in after), 1)

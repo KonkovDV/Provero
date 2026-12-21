@@ -9,14 +9,18 @@ worktree), each in its own `python -S` process, and compares the canonical form 
   them the way tests/test_fuzz_parsers.py damages them;
 - the packages of the scale benchmark, the year's archive included;
 - random packages built to hit the corners: attribute names in any case, the same name twice, blank
-  values, sections, storno acts, grades in work names, scaled units, cited positions, KS-6a journals.
+  values, sections, storno acts, grades in work names, scaled units, cited positions, KS-6a journals;
+- packages at the edges of what the check counts: units that carry a line past ten trillion, unit
+  multipliers beyond a million either way, a correction to an act whose lines all stopped.
 
 An outcome is the full audit result (every finding, sum and checked act, timing left out) or the type
 and text of the error; the estimate and act parsers are compared on their own as well.
 
 A change meant to keep every answer (a speed-up, a refactoring) must show no difference. A new rule
-changes some answers on purpose: with `--expect TYPE` every package that changed must carry a finding
-of that type in the newer version, and any other difference fails.
+changes some answers on purpose: with `--expect TYPE` (repeatable) every package that changed must
+carry a finding of that type in the newer version, and any other difference fails. A package that
+carries it is also compared line by line: if lines without the expected finding changed too, the
+package is counted apart, as a mixed change, and the report shows how each such line changed.
 
     python -m reliability_lab.differential --base 9e73f60 --head 0a1a2dc
     python -m reliability_lab.differential --base 0a1a2dc --expect STORNO_EXCEEDS_REF_ACT
@@ -72,16 +76,25 @@ def canon(obj):
         return "T:" + obj.isoformat()
     return obj
 
+def digest(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
 def outcome(fn, *args, **kwargs):
-    kinds = []
+    # [digest of the outcome, finding types, {"act|line": [digest, types]} of the findings, error type]
+    kinds, lines, error = [], {}, ""
     try:
         result = fn(*args, **kwargs)
         value = canon(result)
-        kinds = sorted({f.finding_type for f in getattr(result, "findings", [])})
+        found = getattr(result, "findings", [])
+        kinds = sorted({f.finding_type for f in found})
+        by_line = {}
+        for f in found:
+            by_line.setdefault(f"{f.act_id}|{f.line_no}", []).append(canon(f))
+        lines = {k: [digest(v)[:16], sorted({x["finding_type"] for x in v})] for k, v in by_line.items()}
     except Exception as exc:
         value = {"error": type(exc).__name__, "message": str(exc)}
-    text = json.dumps(value, ensure_ascii=False, sort_keys=True)
-    return [hashlib.sha256(text.encode("utf-8")).hexdigest(), kinds]
+        error = type(exc).__name__
+    return [digest(value), kinds, lines, error]
 
 with open(sys.argv[2], "rb") as handle:
     corpus = pickle.load(handle)
@@ -488,13 +501,76 @@ def random_inputs(cases: int) -> tuple[list[Package], list[tuple[str, str]]]:
     return packages, parser_inputs
 
 
+# (estimate unit, act unit): a multiplier, a multiplier beyond a million either way, a smaller unit.
+_EDGE_UNITS = (
+    ("м3", "1000 м3"),
+    ("м3", "100 м3"),
+    ("кг", "т"),
+    ("т", "кг"),
+    ("шт", "1000 шт"),
+    ("м3", "0,000001 м3"),
+    ("м3", "10000000 м3"),
+    ("м3", "0,0000001 м3"),
+    ("м3", "1" + "0" * 2000 + " м3"),
+)
+
+
+def edge_inputs(count: int) -> list[Package]:
+    """Packages at the edges of what the check counts, on a seed of their own (the random packages
+    stay as they were): lines whose units carry the quantity or the price past ten trillion, unit
+    multipliers beyond a million either way, and a correction to an act whose lines all stopped."""
+    rng = random.Random(7777)
+    packages: list[Package] = []
+    for n in range(count):
+        est_unit, act_unit = rng.choice(_EDGE_UNITS)
+        estimate = (
+            f'<GgeEstimate objectId="EDGE-{n}"><Item code="GESN-01" unit="{est_unit}" '
+            f'qty="{rng.choice([1000, 10**12])}" unitPrice="{rng.choice(["100.00", "9999999.00"])}"/></GgeEstimate>'
+        )
+        rows = []
+        for k in range(1, rng.randint(1, 3) + 1):
+            qty = rng.choice([rng.randint(1, 50), 10 ** rng.randint(9, 12) - 1])
+            price = rng.choice([1, 100, 9_999_999])
+            unit = act_unit if rng.random() < 0.7 else est_unit
+            rows.append(
+                f'<Line lineNo="{k}" code="GESN-01" unit="{unit}" qty="{qty}" '
+                f'unitPrice="{price}.00" total="{qty * price}.00"/>'
+            )
+        acts = [f'<KS2Act actId="E-{n}">{"".join(rows)}</KS2Act>']
+        kwargs: dict[str, Any] = {"prior_ks6a_cumulative": {"GESN-01": Decimal(rng.randint(0, 100))}}
+        packages.append(("край диапазона", estimate, acts, kwargs))
+    for n in range(count // 2):
+        # The named act is in the package and in the accepted list, and none of its lines finds a
+        # position: R-20 bounds the correction by what it billed, which is nothing.
+        estimate = '<GgeEstimate objectId="EDGE-R"><Item code="GESN-01" unit="м3" qty="1000" unitPrice="100.00"/></GgeEstimate>'
+        lines = rng.randint(1, 3)
+        unplaced = "".join(
+            f'<Line lineNo="{k}" code="GESN-9{k}" unit="м3" qty="10" unitPrice="100.00" total="1000.00"/>'
+            for k in range(1, lines + 1)
+        )
+        back = rng.randint(1, 5)
+        acts = [
+            f'<KS2Act actId="K-{n}">{unplaced}</KS2Act>',
+            f'<KS2Act actId="S-{n}" actType="STORNO" refActId="K-{n}">'
+            f'<Line lineNo="1" code="GESN-01" unit="м3" qty="-{back}" unitPrice="100.00" total="-{back * 100}.00"/>'
+            "</KS2Act>",
+        ]
+        kwargs = {"known_prior_act_ids": {f"K-{n}"}, "prior_ks6a_cumulative": {"GESN-01": Decimal(100)}}
+        packages.append(("сторно к акту без позиций", estimate, acts, kwargs))
+    return packages
+
+
 def corpus(quick: bool = False) -> dict[str, Any]:
     packages, parser_inputs = bench_calls()
     more, inputs = example_inputs(40 if quick else 250)
     packages += more + scale_inputs(quick)
     parser_inputs += inputs
     more, inputs = random_inputs(300 if quick else 2500)
-    return {"packages": packages + more, "parser_inputs": parser_inputs + inputs}
+    # The edge packages go last: every input before them stays where earlier reports had it.
+    return {
+        "packages": packages + more + edge_inputs(20 if quick else 120),
+        "parser_inputs": parser_inputs + inputs,
+    }
 
 
 # --- the comparison ---------------------------------------------------------------------------------
@@ -528,8 +604,61 @@ def _working_copy() -> str:
     return _revision("HEAD") + ("+изменения" if dirty else "")
 
 
+def _line_change(before: list[Any], after: list[Any], key: str) -> str:
+    """«R-1-0 строка 3: DOUBLE_BILLING → нет» — how the findings of one act line changed."""
+    act, _, line = key.rpartition("|")
+    was = ", ".join(before[2][key][1]) if key in before[2] else (before[3] or "нет")
+    now = ", ".join(after[2][key][1]) if key in after[2] else "нет"
+    if act == "PACKAGE":
+        where = "пакет целиком"
+    else:
+        where = f"{act} строка {line}" if int(line) > 0 else f"{act}, акт целиком"
+    return f"{where}: {was} → {now}"
+
+
+def classify(
+    before: list[list[Any]], after: list[list[Any]], labels: list[str], expect: list[str] | None
+) -> dict[str, Any]:
+    """Sorts the changed outcomes: explained by the expected findings alone, mixed with changes on
+    other lines, or unexplained (no expected finding in the newer version)."""
+    wanted = set(expect or ())
+    changed = [i for i, (a, b) in enumerate(zip(before, after, strict=True)) if a[0] != b[0]]
+    explained: list[int] = []
+    mixed: list[tuple[int, list[str]]] = []
+    unexplained: list[int] = []
+    for i in changed:
+        a, b = before[i], after[i]
+        if not wanted & set(b[1]):
+            unexplained.append(i)
+            continue
+        rule_lines = {k for side in (a, b) for k, (_, types) in side[2].items() if wanted & set(types)}
+        other = sorted(
+            k
+            for k in set(a[2]) | set(b[2])
+            if k not in rule_lines and a[2].get(k, [None])[0] != b[2].get(k, [None])[0]
+        )
+        if other:
+            mixed.append((i, other))
+        else:
+            explained.append(i)
+    return {
+        "differences": len(changed),
+        "explained": len(explained),
+        "mixed": len(mixed),
+        "mixed_examples": [
+            f"{labels[i]}: "
+            + "; ".join(_line_change(before[i], after[i], k) for k in other[:3])
+            + (f" и ещё {len(other) - 3}" if len(other) > 3 else "")
+            for i, other in mixed[:10]
+        ],
+        "base_errors_fixed": sum(1 for i in changed if before[i][3] and not after[i][3]),
+        "unexplained": len(unexplained),
+        "first_unexplained": [labels[i] for i in unexplained[:20]],
+    }
+
+
 def compare(
-    base: str, head: str | None = None, quick: bool = False, expect: str | None = None
+    base: str, head: str | None = None, quick: bool = False, expect: list[str] | None = None
 ) -> dict[str, Any]:
     data = corpus(quick)
     with tempfile.TemporaryDirectory() as tmp:
@@ -555,47 +684,56 @@ def compare(
                 )
     names = {"estimate": "разбор сметы", "act": "разбор акта"}
     labels = [p[0] for p in data["packages"]] + [names[kind] for kind, _ in data["parser_inputs"]]
-    changed = [i for i, (a, b) in enumerate(zip(before, after, strict=True)) if a[0] != b[0]]
-    explained = [i for i in changed if expect is not None and expect in after[i][1]]
-    unexplained = [i for i in changed if i not in set(explained)]
     by_label: dict[str, int] = {}
     for label in labels:
         by_label[label] = by_label.get(label, 0) + 1
     return {
-        "schema": "provero.differential.v2",
+        "schema": "provero.differential.v3",
         "base": _revision(base),
         "head": _revision(head) if head is not None else _working_copy(),
-        "expect": expect,
+        "expect": sorted(expect) if expect else None,
         "packages": len(data["packages"]),
         "parser_inputs": len(data["parser_inputs"]),
         "by_kind": by_label,
-        "differences": len(changed),
-        "explained": len(explained),
-        "unexplained": len(unexplained),
-        "first_unexplained": [labels[i] for i in unexplained[:20]],
+        **classify(before, after, labels, expect),
     }
 
 
 def render_markdown(report: dict[str, Any]) -> str:
     rows = "\n".join(f"| {kind} | {count} |" for kind, count in sorted(report["by_kind"].items()))
+    expect = report["expect"] or []
+    types = ", ".join(f"`{t}`" for t in expect)
+    # One type: «нашла `R`»; several: «нашла одну из находок `A`, `B`».
+    found = types if len(expect) < 2 else f"одну из находок {types}"
+    without = f"находки {types}" if len(expect) < 2 else f"находок {types}"
+    these = "с этой находкой" if len(expect) < 2 else "с этими находками"
+    mixed, examples = report.get("mixed", 0), report.get("mixed_examples", [])
     if report["differences"] == 0:
         verdict = "Все результаты и все ошибки совпали байт в байт."
     elif report["unexplained"] == 0:
         verdict = (
             f"Изменились ответы на {report['differences']} входах, и в каждом из них новая версия нашла "
-            f"`{report['expect']}`; остальные результаты и ошибки совпали байт в байт."
+            f"{found}; остальные результаты и ошибки совпали байт в байт."
         )
     else:
         verdict = (
-            f"Изменились ответы на {report['differences']} входах, из них без находки "
-            f"`{report['expect']}` — {report['unexplained']}: {', '.join(report['first_unexplained'])}."
-            if report["expect"]
+            f"Изменились ответы на {report['differences']} входах, из них без {without} — "
+            f"{report['unexplained']}: {', '.join(report['first_unexplained'])}."
+            if expect
             else f"Расхождений: {report['differences']}. Первые: {', '.join(report['first_unexplained'])}."
         )
+    if expect and report["differences"]:
+        verdict += f" Только строки {these} изменились в {report['explained']}" + (
+            f", а в {mixed} изменились и другие строки — их нужно посмотреть глазами."
+            if mixed
+            else "; других строк изменения не коснулись."
+        )
+    fixed = report.get("base_errors_fixed", 0)
+    if fixed:
+        verdict += f" Прежняя версия падала на {fixed} из этих входов, новая их проверяет."
     command = f"python -m reliability_lab.differential --base {report['base']} --head {report['head']}"
-    if report["expect"]:
-        command += f" --expect {report['expect']}"
-    return (
+    command += "".join(f" --expect {t}" for t in expect)
+    text = (
         f"# Сверка версий кода: {report['base']} и {report['head']}\n\n"
         f"Отчёт собирает `{command}`. Одни и те же входы проходят через обе версии, каждая в своём "
         "процессе. Сравниваются полный результат проверки — все находки, суммы и проверенные акты, без "
@@ -604,13 +742,18 @@ def render_markdown(report: dict[str, Any]) -> str:
         "| Входы | Сколько |\n| --- | ---: |\n"
         f"{rows}\n"
     )
+    if examples:
+        text += "\nКак изменились другие строки, первые примеры:\n\n" + "".join(f"- {e}\n" for e in examples)
+    return text
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compare every outcome with an earlier revision.")
     parser.add_argument("--base", required=True, help="the earlier git revision")
     parser.add_argument("--head", default=None, help="the later revision; this working tree by default")
-    parser.add_argument("--expect", default=None, help="a finding type every changed answer must carry")
+    parser.add_argument(
+        "--expect", action="append", default=None, help="a finding type every changed answer may carry"
+    )
     parser.add_argument("--quick", action="store_true", help="a smaller corpus; no report is written")
     parser.add_argument("--out-dir", type=Path, default=REPORTS / "differential")
     args = parser.parse_args(argv)

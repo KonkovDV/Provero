@@ -121,6 +121,26 @@ def test_the_anonymizer_leaves_an_out_of_range_figure_alone() -> None:
     assert "9E+999999" in out  # not scaled, not crashed; the checker refuses it later
 
 
+@pytest.mark.parametrize(
+    "unit, qty, price",
+    [
+        ("1000 м3", "9999999999999", "1.00"),  # ten quadrillion м3 in the estimate's unit
+        ("0,000001 м3", "1", "9999999999999.00"),  # a price of ten quintillion roubles per м3
+        ("1" + "0" * 1_000_000 + " м3", "1", "1.00"),  # a multiplier a million digits long
+        ("0,0000001 м3", "1", "1.00"),  # a multiplier below a millionth
+    ],
+    # Short names: the million digits would go into the test's name and every report of it.
+    ids=["quantity", "price", "million-digit-multiplier", "below-a-millionth"],
+)
+def test_a_unit_that_carries_a_line_out_of_range_stops_the_line(unit: str, qty: str, price: str) -> None:
+    # Each figure of the line is in range, but not once counted in the estimate's unit: the line is
+    # stopped whole, as units that do not convert are (R-03), the other lines are checked, no crash.
+    act = _act(_line(1, "GESN-01", unit, qty, price), _line(2, "GESN-01", "м3", "1", "3250.00"))
+    res = audit_construction_package(GGE, [act], prior_ks6a_cumulative={})
+    assert [(f.line_no, f.finding_type) for f in res.findings] == [(1, "UNIT_MISMATCH")]
+    assert res.findings[0].overpayment_rub == Decimal(qty) * Decimal(price)
+
+
 # A grade the name gives away --------------------------------------------------------------------
 
 

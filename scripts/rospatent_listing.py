@@ -28,8 +28,6 @@ import subprocess  # nosec B404: runs git with fixed arguments
 import sys
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
-
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from provero import __version__  # noqa: E402
@@ -108,8 +106,8 @@ def commit() -> str:
     return result.stdout.strip() or "—"
 
 
-def uncommitted(files: list[Path]) -> list[str]:
-    """Program files that differ from the commit the title page names."""
+def uncommitted(files: list[Path]) -> list[str] | None:
+    """Counted files that differ from the commit the title page names; None if git cannot tell."""
     result = subprocess.run(
         ["git", "status", "--porcelain", "--", *(str(f.relative_to(ROOT)) for f in files)],
         cwd=ROOT,
@@ -117,6 +115,8 @@ def uncommitted(files: list[Path]) -> list[str]:
         text=True,
         check=False,
     )  # nosec B603 B607
+    if result.returncode != 0:
+        return None
     return [line[3:] for line in result.stdout.splitlines() if line.strip()]
 
 
@@ -193,7 +193,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     files = program_files(args.python_only)
-    changed = uncommitted(files)
+    # Every file the deposit counts, the data files of the AI module too: the volume and the text
+    # must both be those of the commit on the title page.
+    changed = uncommitted(volume_files(args.python_only))
+    if changed is None and not args.allow_uncommitted:
+        print(
+            "git не ответил, совпадает ли текст программы с коммитом: депонировать такой текст нельзя.",
+            file=sys.stderr,
+        )
+        return 1
     if changed and not args.allow_uncommitted:
         print(
             "Файлы программы изменены после коммита: депонируемый текст не совпал бы с коммитом на "
@@ -216,10 +224,12 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"the abstract has {len(referat)} characters, the rules allow 900")
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    from playwright.sync_api import sync_playwright  # the PDF only: the checks above need no browser
+
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page()
-        page.set_content(deposit_html(chosen, total, args.author, frag, dirty=bool(changed)))
+        page.set_content(deposit_html(chosen, total, args.author, frag, dirty=changed != []))
         (args.out_dir / "provero-deposit.pdf").write_bytes(page.pdf(format="A4", prefer_css_page_size=True))
         page.set_content(referat_html(referat))
         (args.out_dir / "provero-referat.pdf").write_bytes(page.pdf(format="A4", prefer_css_page_size=True))

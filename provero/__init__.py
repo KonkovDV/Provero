@@ -57,7 +57,33 @@ _LAZY = {
 }
 
 
+# The modules of the package. `import provero` once loaded them all, so `provero.gge_parser` worked
+# without importing it by name; it still does, the module being loaded when it is first read.
+_SUBMODULES = frozenset(
+    {
+        "anonymizer",
+        "camel_guard",
+        "cli",
+        "evidence_ledger",
+        "gge_parser",
+        "kernel",
+        "mandat_engine",
+        "messages_ru",
+        "model_matches",
+        "notary",
+        "onec_bridge",
+        "report_generator",
+        "strict_json",
+        "tabular_io",
+        "unit_normalizer",
+        "wdl",
+    }
+)
+
+
 def __getattr__(name: str) -> Any:
+    if name in _SUBMODULES:
+        return importlib.import_module(f"provero.{name}")
     module = _LAZY.get(name)
     if module is None:
         raise AttributeError(f"module 'provero' has no attribute {name!r}")
@@ -67,7 +93,8 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_LAZY))
+    # What the package offers, not the helpers this file imports for itself.
+    return sorted((set(globals()) - {"importlib", "Any", "TYPE_CHECKING"}) | set(_LAZY) | _SUBMODULES)
 
 
 __all__ = [

@@ -68,7 +68,8 @@ def _require_bool(raw: Any, field_name: str) -> bool:
 
 
 # RFC 2104, section 3: an HMAC key shorter than the hash output (32 bytes for SHA-256) weakens it, and
-# a word such as «demo-key» is found by trying a dictionary against one signed protocol.
+# a word such as «demo-key» is found by trying a dictionary against one signed protocol. The rule is
+# for keys that sign: an older, shorter key still verifies the protocols it signed.
 MIN_SIGNING_KEY_BYTES = 32
 
 
@@ -82,19 +83,20 @@ def _strong(secret: str) -> bytes:
     return key
 
 
-def _resolve_signing_key(key_file: Path | None) -> bytes | None:
+def _resolve_signing_key(key_file: Path | None, *, signing: bool = True) -> bytes | None:
+    """The customer's key from --signing-key-file or PROVERO_SIGNING_KEY; one that signs must be strong."""
+    secret: str | None = None
     if key_file is not None:
         secret = key_file.read_text(encoding="utf-8").strip()
         if not secret:
             raise ValueError(f"Signing key file {key_file} is empty")
-        return _strong(secret)
-    env_secret = os.environ.get("PROVERO_SIGNING_KEY")
-    if env_secret is not None:
-        cleaned = env_secret.strip()
-        if not cleaned:
+    elif (env_secret := os.environ.get("PROVERO_SIGNING_KEY")) is not None:
+        secret = env_secret.strip()
+        if not secret:
             raise ValueError("PROVERO_SIGNING_KEY environment variable is set but empty")
-        return _strong(cleaned)
-    return None
+    if secret is None:
+        return None
+    return _strong(secret) if signing else secret.encode("utf-8")
 
 
 def _utf8_streams() -> None:
@@ -543,7 +545,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "verify-protocol":
             from provero.notary import verify_1c_protocol_independently
 
-            sign_key = _resolve_signing_key(args.signing_key_file)
+            sign_key = _resolve_signing_key(args.signing_key_file, signing=False)
             proof_hashes: list[str] | None = None
             if args.proof_json is not None:
                 raw_proof = loads_strict(args.proof_json.read_text(encoding="utf-8"))

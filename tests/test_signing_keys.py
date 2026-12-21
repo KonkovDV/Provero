@@ -1,8 +1,10 @@
 """The customer's HMAC key: strong enough to resist guessing, named in the protocol so that it can change.
 
 RFC 2104 asks for a key at least as long as the hash output; a short word such as a demo key falls to a
-dictionary tried against one signed protocol. The protocol names its key by a fingerprint inside the
-signed body: after the key is replaced, 1C and the notary tell «signed with another key» from «changed».
+dictionary tried against one signed protocol. The rule is for keys that sign: an older, shorter key
+still verifies what it signed. The protocol names its key by a fingerprint inside the signed body. Only
+the HMAC code decides; when it does not match, the refusal says which key the protocol names, so after
+the key is replaced the protocol is checked with the previous key.
 """
 
 from __future__ import annotations
@@ -90,15 +92,56 @@ def test_the_protocol_names_its_key_and_another_key_is_told_apart_from_a_change(
     assert key_fingerprint(OLD_KEY) != key_fingerprint(NEW_KEY)
     assert verify_1c_protocol(protocol, signing_key=OLD_KEY, require_hmac=True) == (True, "OK")
 
+    # The code decides: another key is a refusal, and the fingerprint only says which key to try.
     ok, reason = verify_1c_protocol(protocol, signing_key=NEW_KEY, require_hmac=True)
-    assert not ok and reason.startswith("Protocol signed with another key")
+    assert not ok
+    assert reason == (
+        "Protocol HMAC-SHA256 signature invalid or missing; the protocol names key "
+        f"{key_fingerprint(OLD_KEY)!r}, this key is {key_fingerprint(NEW_KEY)!r}"
+    )
     notary = verify_1c_protocol_independently(
         json.dumps(protocol, ensure_ascii=False).encode("utf-8"), signing_key=NEW_KEY, require_hmac=True
     )
     assert not notary.ok
-    assert any(v.startswith("Protocol signed with another key") for v in notary.violations)
+    assert any(
+        v.startswith("Independent HMAC-SHA256 signature invalid or missing; the protocol names key")
+        for v in notary.violations
+    )
 
     # The fingerprint sits inside the signed body: changing it breaks the seal, it cannot be swapped.
     forged = {**protocol, "ОтпечатокКлючаHMAC": key_fingerprint(NEW_KEY)}
     ok, reason = verify_1c_protocol(forged, signing_key=OLD_KEY, require_hmac=True)
     assert not ok
+
+
+def test_an_older_short_key_still_verifies_the_protocols_it_signed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The 32-byte rule is for keys that sign. A key replaced since stays to verify old protocols.
+    old_short_key = b"customer-key-2025"
+    protocol_path = tmp_path / "protocol.json"
+    protocol_path.write_text(json.dumps(_protocol(old_short_key), ensure_ascii=False), encoding="utf-8")
+    key_path = tmp_path / "old.key"
+    key_path.write_bytes(old_short_key)
+    monkeypatch.delenv("PROVERO_SIGNING_KEY", raising=False)
+    argv = ["verify-protocol", "--protocol", str(protocol_path), "--signing-key-file", str(key_path)]
+    assert cli_main([*argv, "--require-hmac"]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict_code"] == "NOTARY_VERIFIED"
+    # Signing with it is refused: the same file cannot seal a new protocol.
+    assert cli_main(_audit(tmp_path, "--signing-key-file", str(key_path))) == 1
+
+
+def test_a_forged_fingerprint_cannot_choose_the_reason_of_the_refusal() -> None:
+    import hashlib
+
+    from provero.onec_bridge import _canonical_bytes
+
+    forged = dict(_protocol(OLD_KEY))
+    forged["ЗапретОплаты"] = False
+    forged["ОтпечатокКлючаHMAC"] = "0123456789abcdef"
+    unsigned = {
+        k: v for k, v in forged.items() if k not in {"КонтрольнаяСуммаПротоколаSHA256", "ПодписьHMACSHA256"}
+    }
+    forged["КонтрольнаяСуммаПротоколаSHA256"] = hashlib.sha256(_canonical_bytes(unsigned)).hexdigest()
+    ok, reason = verify_1c_protocol(forged, signing_key=OLD_KEY, require_hmac=True)
+    assert not ok and reason.startswith("Protocol HMAC-SHA256 signature invalid or missing")

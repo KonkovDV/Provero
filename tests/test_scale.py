@@ -113,9 +113,55 @@ def test_the_differential_report_names_every_kind_of_input() -> None:
     assert "--base 9e73f60 --head 0a1a2dc`" in text
     assert "Пакетов: 3, входов разборщиков: 2. Все результаты и все ошибки совпали байт в байт." in text
     assert "| разбор акта | 2 |" in text
-    rule = {**report, "expect": "STORNO_EXCEEDS_REF_ACT", "differences": 4, "explained": 4}
-    assert "на 4 входах, и в каждом из них новая версия нашла `STORNO_EXCEEDS_REF_ACT`" in render_markdown(
-        rule
-    )
+    rule = {**report, "expect": ["STORNO_EXCEEDS_REF_ACT"], "differences": 4, "explained": 4}
+    text = render_markdown(rule)
+    assert "на 4 входах, и в каждом из них новая версия нашла `STORNO_EXCEEDS_REF_ACT`" in text
+    assert "--expect STORNO_EXCEEDS_REF_ACT`" in text
+    assert "других строк изменения не коснулись" in text
     stray = {**rule, "explained": 3, "unexplained": 1, "first_unexplained": ["стенд"]}
     assert "без находки `STORNO_EXCEEDS_REF_ACT` — 1: стенд." in render_markdown(stray)
+    mixed = {
+        **rule,
+        "explained": 3,
+        "mixed": 1,
+        "mixed_examples": ["стенд: A строка 2: нет → DOUBLE_BILLING"],
+    }
+    text = render_markdown(mixed)
+    assert "а в 1 изменились и другие строки — их нужно посмотреть глазами." in text
+    assert "- стенд: A строка 2: нет → DOUBLE_BILLING" in text
+    two = {**rule, "expect": ["STORNO_EXCEEDS_REF_ACT", "UNIT_MISMATCH"]}
+    assert "нашла одну из находок `STORNO_EXCEEDS_REF_ACT`, `UNIT_MISMATCH`;" in render_markdown(two)
+    assert "Только строки с этими находками изменились в 4" in render_markdown(two)
+
+
+def test_the_differential_sorts_changes_by_the_lines_they_touch() -> None:
+    from reliability_lab.differential import classify
+
+    rule = ["h1", ["STORNO_EXCEEDS_REF_ACT"], {"ST|1": ["x", ["STORNO_EXCEEDS_REF_ACT"]]}, ""]
+    same = ["h0", [], {}, ""]
+    # R-20 instead of R-13 on the same line is the new rule; a new finding on another line is not.
+    before = [
+        same,
+        ["h2", ["EXCESSIVE_STORNO"], {"ST|1": ["y", ["EXCESSIVE_STORNO"]]}, ""],
+        ["h3", [], {}, "InvalidOperation"],
+        same,
+        same,
+    ]
+    after = [
+        same,
+        rule,
+        ["h4", ["STORNO_EXCEEDS_REF_ACT"], {**rule[2], "A|2": ["z", ["DOUBLE_BILLING"]]}, ""],
+        ["h5", ["PRICE_OVERCHARGE"], {"A|1": ["w", ["PRICE_OVERCHARGE"]]}, ""],
+        rule,
+    ]
+    report = classify(before, after, ["a", "b", "c", "d", "e"], ["STORNO_EXCEEDS_REF_ACT"])
+    assert (report["differences"], report["explained"], report["mixed"], report["unexplained"]) == (
+        4,
+        2,
+        1,
+        1,
+    )
+    assert report["mixed_examples"] == ["c: A строка 2: InvalidOperation → DOUBLE_BILLING"]
+    assert report["first_unexplained"] == ["d"] and report["base_errors_fixed"] == 1
+    # Without --expect every change is unexplained.
+    assert classify(before, after, ["a", "b", "c", "d", "e"], None)["unexplained"] == 4

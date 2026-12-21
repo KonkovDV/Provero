@@ -791,7 +791,7 @@ def speed(embedder: Any, rates: Sequence[Rate], count: int = 8) -> dict[str, Any
     single = (
         embedder
         if embedder.threads == 1
-        else OnnxEmbedder(check=False, prefixes=embedder.prefixes, threads=1)
+        else OnnxEmbedder(embedder.directory, check=False, prefixes=embedder.prefixes, threads=1)
     )
     one_scorer = vector_scorer(single.embed)
     times, one_times = [], []

@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import codecs
 import dataclasses
-import functools
 import hashlib
 import re
 import time
@@ -33,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from provero.unit_normalizer import conversion_factor
+from provero.unit_normalizer import conversion_factor, short_text_cache
 
 MAX_XML_BYTES = 10 * 1024 * 1024  # 10 MiB hard DoS limit
 MAX_XML_ELEMENTS = 50_000
@@ -112,8 +111,9 @@ _GRADE_IN_NAME = re.compile(r"(?<![\wА-Яа-яЁё])[ABDMFWАВДМ] ?\d{1,4}(?
 
 
 # The normalizers below are pure functions of a string, and an act repeats the same few codes, grades
-# and units on every line: each is computed once and then looked up. The caches are bounded.
-@functools.lru_cache(maxsize=65536)
+# and units on every line: each is computed once and then looked up. The caches are bounded in the
+# number of answers and keep only short strings (short_text_cache).
+@short_text_cache(maxsize=65536)
 def code_key(code: str) -> str:
     """A rate code as the checker matches it: «ГЭСН 06-01-001-01» and «гэсн06-01-001-01» are one code."""
     return "".join(code.split()).upper().replace("Ё", "Е")
@@ -130,7 +130,7 @@ def has_no_rate_code(code: str) -> bool:
     return code.strip(" -\u2013\u2014") == ""
 
 
-@functools.lru_cache(maxsize=4096)
+@short_text_cache(maxsize=4096)
 def grade_key(grade: str) -> str:
     """A grade as the checker compares it: upper case, no spaces, Cyrillic look-alikes as Latin."""
     return "".join(grade.upper().split()).translate(_GRADE_LOOKALIKES).replace(",", ".")
@@ -445,7 +445,7 @@ def _local_tag(tag: str) -> str:
     return tag
 
 
-@functools.lru_cache(maxsize=1024)
+@short_text_cache(maxsize=1024)
 def _tag_l(tag: str) -> str:
     """The local tag in lower case, as elements are matched: a document repeats a few dozen tags."""
     return _local_tag(tag).lower()
@@ -1174,6 +1174,11 @@ def audit_construction_package(
 
         act_claimed_sum = Decimal("0.00")
         act_expected_sum = Decimal("0.00")
+        # What this act bills per estimate position. Every act of the package bounds the corrections
+        # naming it, also one whose lines all stopped: it billed nothing a correction could take back.
+        act_billed: dict[str, Decimal] = {}
+        if not act.is_storno:
+            billed_by_act[act_id] = act_billed
 
         for seq_idx, line in enumerate(act.lines, start=1):
             total_claimed += line.claimed_total
@@ -1274,6 +1279,24 @@ def audit_construction_package(
 
             qty_in_ref_units = line.billed_qty * scale
             price_per_ref_unit = line.unit_price / scale
+            if qty_in_ref_units.copy_abs() >= MAX_FIGURE or price_per_ref_unit >= MAX_FIGURE:
+                # Each figure is in range in the act's unit, not in the estimate's: ten trillion «1000 м3»
+                # are ten quadrillion «м3». Money is counted to the kopeck only below MAX_FIGURE, so
+                # such a line is not counted: it is stopped whole, like units that do not convert.
+                _record_finding(
+                    AuditFinding(
+                        finding_type="UNIT_MISMATCH",
+                        act_id=act_id,
+                        line_no=line.line_no,
+                        gge_code=line.code,
+                        overpayment_rub=max(line.claimed_total, _ZERO_00),
+                        detail=f"Line out of range in approved units: billed {line.unit!r} vs approved {ref.unit!r}",
+                        val_level="VAL-2",
+                    ),
+                    seq_idx=seq_idx,
+                    cap=line_cap,
+                )
+                continue
 
             # Strict per-section KS-6a key isolation when multiple sections share a code (N-11)
             if ref.key not in ks6a_keys:
@@ -1485,7 +1508,6 @@ def audit_construction_package(
                         cap=line_cap,
                     )
             cumulative[cum_key] = new_qty
-            act_billed = billed_by_act.setdefault(act_id, {})
             act_billed[ref.key] = act_billed.get(ref.key, _ZERO) + qty_in_ref_units
 
         # Act-level cumulative arithmetic drift check (anti-salami-slicing)
