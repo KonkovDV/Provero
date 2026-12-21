@@ -82,14 +82,31 @@ def test_a_broken_journal_is_a_finding() -> None:
         'qty="10" unitPrice="3250.00" total="32500.00"/></KS2Act>'
     )
     res = audit_construction_package(GGE, [act], prior_ks6a_cumulative={"GESN-01": Decimal("-5")})
-    assert [f.finding_type for f in res.findings] == ["MALFORMED_KS6A"]
-    assert res.verdict == "BLOCKED_MALFORMED"
+    assert [(f.finding_type, f.act_id, f.line_no) for f in res.findings] == [("MALFORMED_KS6A", "KS6A", 0)]
+    assert (res.verdict, res.acts_checked, res.acts_clean) == ("BLOCKED_MALFORMED", 1, 0)
+
+
+def test_an_unreadable_estimate_is_a_finding() -> None:
+    res = audit_construction_package("<GgeEstimate/>", ["<KS2Act/>", "<KS2Act/>"])
+    assert [(f.finding_type, f.act_id, f.line_no) for f in res.findings] == [("MALFORMED_XML", "ESTIMATE", 0)]
+    assert (res.verdict, res.acts_checked, res.acts_clean) == ("BLOCKED_MALFORMED", 2, 0)
 
 
 def test_an_empty_package_is_a_finding() -> None:
     res = audit_construction_package(GGE, [])
-    assert [f.finding_type for f in res.findings] == ["EMPTY_PACKAGE"]
-    assert res.verdict != "VERIFIED"
+    assert [(f.finding_type, f.act_id, f.line_no) for f in res.findings] == [("EMPTY_PACKAGE", "PACKAGE", 0)]
+    assert (res.verdict, res.acts_checked, res.acts_clean) == ("BLOCKED_MALFORMED", 0, 0)
+
+
+@pytest.mark.parametrize("rate", ["-0.01", "100.01"])
+def test_a_vat_rate_from_1c_is_a_share_of_the_price(rate: str) -> None:
+    with pytest.raises(ValueError, match=r"VatRate must be in \[0, 100\]"):
+        audit_construction_package(GGE, [], vat_rate_pct=Decimal(rate))
+
+
+@pytest.mark.parametrize("rate", ["0", "100"])
+def test_the_ends_of_the_range_of_vat_rates_are_rates(rate: str) -> None:
+    assert audit_construction_package(GGE, [], vat_rate_pct=Decimal(rate)).acts_checked == 0
 
 
 def test_a_better_grade_is_no_overpayment() -> None:
@@ -178,11 +195,11 @@ def test_a_correction_reverses_only_what_its_act_billed() -> None:
     )
     assert [(f.act_id, f.finding_type) for f in result.findings] == [("KS2-2025", "DUPLICATE_ACT_ID")]
     assert result.storno_adjustments_applied == 1
-    # An act of the package with a finding is not accepted yet: nothing may be reversed against it.
+    # The named act billed a work the estimate does not have: there is no position to give back.
     unknown = act("KS2-2025", "GESN-99", 10, 'date="2025-12-20"')
     assert findings(unknown, storno("ST-1", "GESN-01", 5)) == [
         ("KS2-2025", "UNKNOWN_CODE"),
-        ("ST-1", "UNVERIFIED_STORNO_REF"),
+        ("ST-1", "STORNO_EXCEEDS_REF_ACT"),
     ]
 
 

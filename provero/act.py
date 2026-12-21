@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from provero.figures import ZERO, read_figure
+from provero.figures import ZERO, exact, read_figure
 from provero.keys import act_key
 from provero.strict_xml import attribute, attribute_fields, field_map, parse_xml, tag_key
 
@@ -85,6 +85,7 @@ class ParsedKS2Act:
     printed_gross: Decimal | None = None  # «Всего по акту»
 
 
+@exact
 def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     """Parse contractor KS-2 (ordinary or explicit STORNO) XML into canonical Decimal lines."""
     root = parse_xml(ks2_xml)
@@ -169,17 +170,41 @@ def parse_ks2_act(ks2_xml: str) -> tuple[str, list[KS2Line]]:
     return parsed.act_id, parsed.lines
 
 
+# An act of a package: its place among the files from 1, its text, and what parsing gave: the act or
+# the error that stopped it.
 ActEntry = tuple[int, str, "ParsedKS2Act | Exception"]
+_DIGITS = re.compile(r"(\d+)")
+
+
+def _event_key(entry: ActEntry) -> tuple[date, list[tuple[int, str]], str]:
+    """The place of a dated act among the others: its day, then its number as a person reads it
+    («КС2-9» before «КС2-10»), then its text."""
+    _, text, act = entry
+    if not isinstance(act, ParsedKS2Act) or act.act_date is None:
+        raise TypeError("only a dated act has a place in the order of events")
+    parts = _DIGITS.split(act_key(act.act_id))
+    # Every other part is a run of digits: without leading zeros, the longer one is the larger.
+    number = [(len(p.lstrip("0")), p.lstrip("0")) if i % 2 else (0, p) for i, p in enumerate(parts)]
+    return act.act_date, number, text
+
+
+def in_order_of_events(entries: list[ActEntry]) -> list[ActEntry]:
+    """The acts of a package by their dates, a correction never before the act it corrects.
+
+    When the approved volume runs out within a package, the act that comes last goes above it. The
+    order of files in an archive must not decide which act that is, so where every act has a date the
+    dates do; where one has none, the order given stands. A file that is no act keeps its place.
+    """
+    acts = [entry for entry in entries if isinstance(entry[2], ParsedKS2Act)]
+    if all(act.act_date is not None for _, _, act in acts if isinstance(act, ParsedKS2Act)):
+        by_date = iter(sorted(acts, key=_event_key))
+        entries = [next(by_date) if isinstance(entry[2], ParsedKS2Act) else entry for entry in entries]
+    return corrections_after_their_acts(entries)
 
 
 def corrections_after_their_acts(entries: list[ActEntry]) -> list[ActEntry]:
-    """The acts of a package in the order given, except that a correction whose act comes later in
-    the package moves to just after that act.
-
-    The order of files in an archive is not the order of events: met before its act, a correction
-    would be refused as naming an unknown act (R-12), and the answer would hang on the file order.
-    Each entry is (place in the package from 1, text, parsed act or the error that stopped parsing).
-    """
+    """The acts in the order given, except that a correction whose act comes later in the package
+    moves to just after that act: met before it, the correction would name an unknown act (R-12)."""
     first_place: dict[str, int] = {}
     for i, (_, _, act) in enumerate(entries):
         if isinstance(act, ParsedKS2Act) and not act.is_storno:

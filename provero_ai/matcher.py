@@ -21,7 +21,7 @@ from functools import lru_cache
 from importlib import resources
 
 from provero.gge_parser import EstimateItem
-from provero.unit_normalizer import conversion_factor, parse_unit
+from provero.unit_normalizer import common_base, parse_unit
 
 Vector = tuple[float, ...]
 Scorer = Callable[[Sequence[str], Sequence[str]], list[list[float]]]
@@ -125,7 +125,7 @@ def unit_compatible(act_unit: str, estimate_unit: str) -> bool:
             return True
     except ValueError:  # «0 м3», a multiplier beyond a million: the unit is not read
         return True
-    return conversion_factor(act_unit, estimate_unit) is not None
+    return common_base(act_unit, estimate_unit) is not None
 
 
 def trigram_scorer(queries: Sequence[str], names: Sequence[str]) -> list[list[float]]:

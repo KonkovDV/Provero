@@ -73,6 +73,8 @@ def test_notary_ast_isolation() -> None:
     imported |= {node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     own = {name for name in imported if name.split(".")[0] in {"provero", "provero_ai", ""}}
     assert own == allowed
+    # Its sums are whole kopecks: there is no decimal context of the host program to depend on.
+    assert "decimal" not in imported
 
 
 def test_merkle_compact_inclusion_and_consistency_proofs() -> None:

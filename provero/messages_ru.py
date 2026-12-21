@@ -100,11 +100,6 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Несовместимые единицы измерения: в акте {billed}, в смете {approved}",
         ),
         (
-            rf"^Line out of range in approved units: billed (?P<billed>{_Q}) vs approved (?P<approved>{_Q})$",
-            "После пересчёта в единицы сметы объём или цена строки больше десяти триллионов: "
-            "в акте {billed}, в смете {approved}",
-        ),
-        (
             rf"^Work code (?P<code>{_Q}) is absent from approved estimate$",
             "Кода работ {code} нет в утверждённой смете",
         ),
@@ -178,10 +173,10 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "проверьте список принятых актов и номер этого акта",
         ),
         (
-            rf"^Storno act (?P<act>{_Q}) references unknown or unverified base act (?P<ref>{_Q}) "
-            r"\(not in known_prior_act_ids or prior verified acts\)$",
-            "Сторно-акт {act} ссылается на неизвестный или непроверенный акт {ref}: "
-            "его нет среди ранее принятых актов",
+            rf"^Storno act (?P<act>{_Q}) references unknown base act (?P<ref>{_Q}) "
+            r"\(neither among the accepted acts nor an ordinary act of this package\)$",
+            "Сторно-акт {act} исправляет акт {ref}, а его нет ни среди принятых актов, ни среди обычных "
+            "актов этого пакета",
         ),
         (
             rf"^Storno price (?P<price>{_NUM}) / (?P<unit>.*?) does not match approved estimate price "
@@ -210,16 +205,35 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Сторно {qty} {uq} к акту {ref} больше ранее предъявленного объёма {prev} {uq}",
         ),
         (
-            rf"^KS-6a volume (?P<qty>{_NUM}) of work code (?P<code>{_Q}) matches no estimate position "
+            rf"^KS-6a volume (?P<volumes>.+) of work code (?P<code>{_Q}) matches no estimate position "
             r"of that code \((?P<names>.+)\)$",
-            "В журнале КС-6а объём {qty} по шифру {code} не относится ни к одной позиции сметы с этим "
+            "В журнале КС-6а объём {volumes} по шифру {code} не относится ни к одной позиции сметы с этим "
             "шифром ({names}): прошлый объём не учесть, повторное предъявление не проверить. Нужен журнал "
             "по разделам и номерам позиций сметы",
         ),
         (
-            rf"^KS-6a volume (?P<qty>{_NUM}) of rows without a rate code matches no estimate position$",
-            "В журнале КС-6а объём {qty} записан строками без шифра, и номер позиции по смете у них не "
+            r"^KS-6a volume (?P<volumes>.+) of rows without a rate code matches no estimate position$",
+            "В журнале КС-6а объём {volumes} записан строками без шифра, и номер позиции по смете у них не "
             "указан или не найден: прошлый объём не учесть, повторное предъявление не проверить",
+        ),
+        (
+            rf"^KS-6a volume (?P<volumes>.+) of estimate position (?P<key>{_Q}) does not convert to "
+            rf"(?P<approved>{_Q})$",
+            "В журнале КС-6а объём {volumes} позиции {key} записан в единице, которая не переводится "
+            "в сметную {approved}: прошлый объём не учесть, повторное предъявление не проверить",
+        ),
+        (
+            r"^KS-6a row (?P<row>\d+) must be an object with the fields (?P<fields>.+)$",
+            "строка {row} журнала КС-6а должна быть объектом с полями {fields}",
+        ),
+        (
+            r"^KS-6a row (?P<row>\d+) names no work: it needs a code, a position or a name$",
+            "в строке {row} журнала КС-6а не указано, какая это работа: нужен шифр, номер позиции или "
+            "наименование",
+        ),
+        (
+            r"^KS-6a row (?P<row>\d+) has no volume in the field qty$",
+            "в строке {row} журнала КС-6а нет объёма в поле qty",
         ),
         (
             r"^No KS-2 acts supplied; empty package cannot be marked VERIFIED$",
@@ -263,8 +277,8 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "{jsonwhat}, строка {line}, позиция {col}",
         ),
         (
-            r"^--ks6a JSON must be a flat object mapping code -> quantity$",
-            "журнал КС-6а в JSON должен быть объектом вида «код: объём»",
+            r"^KS-6a JSON must be an object of volumes by work code or an array of rows$",
+            "журнал КС-6а в JSON должен быть объектом вида «шифр: объём» или списком строк",
         ),
         (
             r"^Invalid KS-6a quantity for (?P<code>.+): (?P<value>.+)$",
@@ -310,7 +324,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "вложенность XML глубже допустимых {n} уровней",
         ),
         (
-            rf"^Negative value disallowed for (?P<field>\S+): (?P<value>{_NUM})$",
+            rf"^Negative value disallowed for (?P<field>.+?): (?P<value>{_NUM})$",
             "отрицательное значение недопустимо: {field} = {value}",
         ),
         (
@@ -322,7 +336,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "ставка НДС должна быть от 0 до 100 %, получено {value}",
         ),
         (
-            r"^Price index must be strictly positive for (?P<field>\S+), got (?P<value>.+)$",
+            r"^Price index must be strictly positive for (?P<field>.+?), got (?P<value>.+)$",
             "индекс пересчёта должен быть больше нуля: {field} = {value}",
         ),
         (
@@ -342,23 +356,27 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "в сторно-акте КС-2 {act} строка {line} должна иметь отрицательные объём и сумму",
         ),
         (
-            r"^Invalid decimal value for (?P<field>\S+): (?P<raw>.+)$",
+            r"^Invalid decimal value for (?P<field>.+?): (?P<raw>.+)$",
             "некорректное число в поле {field}: {raw}",
         ),
         (
-            r"^Non-finite decimal value for (?P<field>\S+): (?P<raw>.+)$",
+            r"^Non-finite decimal value for (?P<field>.+?): (?P<raw>.+)$",
             "недопустимое число в поле {field}: {raw}",
         ),
         (
-            r"^Value out of range for (?P<field>\S+): (?P<raw>.+)$",
+            r"^Value out of range for (?P<field>.+?): (?P<raw>.+)$",
             "число в поле {field} больше десяти триллионов: {raw}",
+        ),
+        (
+            r"^More than (?P<n>\d+) digits in (?P<field>.+)$",
+            "в числе поля {field} больше {n} цифр",
         ),
         (
             r"^Value out of range for KS-6a quantity of (?P<code>.+): (?P<raw>.+)$",
             "в журнале КС-6а объём для {code} больше десяти триллионов: {raw}",
         ),
-        (r"^Missing decimal value for (?P<field>\S+)$", "не заполнено числовое поле {field}"),
-        (r"^Invalid decimal for (?P<field>\S+): (?P<raw>.+)$", "некорректное число в {field}: {raw}"),
+        (r"^Missing decimal value for (?P<field>.+)$", "не заполнено числовое поле {field}"),
+        (r"^Invalid decimal for (?P<field>.+?): (?P<raw>.+)$", "некорректное число в {field}: {raw}"),
         (
             r"^--no-prior-acts and --ks6a exclude each other$",
             "укажите либо журнал КС-6а (--ks6a), либо что прошлых актов нет (--no-prior-acts)",
@@ -381,10 +399,6 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "нельзя рассчитать цену за единицу при объёме не больше нуля: {code}",
         ),
         (
-            rf"^Invalid numeric unit prefix in (?P<unit>{_Q})$",
-            "некорректный числовой множитель в единице {unit}",
-        ),
-        (
             rf"^Unit scale multiplier must be strictly positive, got (?P<unit>{_Q})$",
             "множитель единицы должен быть больше нуля: {unit}",
         ),
@@ -394,7 +408,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         ),
         (
             rf"^Unit scale multiplier out of range in (?P<unit>{_Q})$",
-            "множитель единицы {unit} меньше миллионной или больше миллиона",
+            "множитель единицы {unit} меньше миллионной, больше миллиона или длиннее двадцати цифр",
         ),
         (
             r"^(?P<what>[a-z][a-z ()-]+): line (?P<line>\d+), column (?P<col>\d+)$",

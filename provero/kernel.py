@@ -14,9 +14,11 @@ Hardening guarantees:
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import hashlib
 import json
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -24,7 +26,9 @@ from typing import TYPE_CHECKING, Any
 
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, PolicyDecision, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
+from provero.figures import exact
 from provero.gge_parser import ConstructionAuditResult, audit_construction_package
+from provero.journal import Journal, checked_journal
 from provero.wdl import VerificationLevel, WDLContract
 
 if TYPE_CHECKING:
@@ -47,17 +51,31 @@ def core_sha256() -> str:
     return digest.hexdigest()
 
 
-def journal_sha256(journal: dict[str, Decimal] | None) -> str:
-    """SHA-256 of a KS-6a journal as the check read it: keys and quantities as text, keys sorted.
-    Empty when no journal was given."""
+@exact
+def journal_sha256(journal: Journal | None) -> str:
+    """SHA-256 of a KS-6a journal as the check read it, so that anyone can check with the same one.
+
+    Volumes by work are hashed as a JSON object with sorted keys, rows as an array of objects in their
+    order without the empty fields; a volume is plain text without trailing zeros. Empty when no
+    journal was given, or when it cannot be read and the audit says so (R-17).
+    """
     if journal is None:
         return ""
-    canonical = json.dumps(
-        {str(key): format(Decimal(qty).normalize(), "f") for key, qty in journal.items()},
-        sort_keys=True,
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
+    try:
+        journal = checked_journal(journal)
+    except ValueError:
+        return ""
+
+    def plain(qty: Decimal) -> str:
+        return format(qty.normalize(), "f")
+
+    stated: object
+    if isinstance(journal, Mapping):
+        stated = {key: plain(qty) for key, qty in journal.items()}
+    else:
+        rows = [{**dataclasses.asdict(row), "qty": plain(row.qty)} for row in journal]
+        stated = [{name: text for name, text in row.items() if text} for row in rows]
+    canonical = json.dumps(stated, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -143,7 +161,7 @@ class ProveroKernel:
         contract: WDLContract,
         gge_xml: str,
         ks2_acts_xml: list[str],
-        prior_ks6a_cumulative: dict[str, Decimal] | None = None,
+        prior_ks6a_cumulative: Journal | None = None,
         untrusted_supplement_text: str = "",
         proposed_payment_iban: TaintedValue | None = None,
         payment_amount_rub: Decimal | None = None,

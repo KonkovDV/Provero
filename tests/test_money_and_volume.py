@@ -1,0 +1,338 @@
+"""What a line is owed, how volume is counted over a package, and which act is named for an excess.
+
+docs/FORMAL_MODEL.md states these as theorems. Every package here is one an earlier version answered
+wrongly: money counted twice or at the wrong price, volume in the wrong unit, an act named by the
+order of files. The reference model of the lab must agree with the core on each of them.
+"""
+
+from __future__ import annotations
+
+import decimal
+import itertools
+import json
+import random
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from provero.act import in_order_of_events
+from provero.gge_parser import (
+    ConstructionAuditResult,
+    JournalRow,
+    audit_construction_package,
+    parse_estimate_full,
+    parse_ks2_act_full,
+)
+from provero.journal import journal_of_json
+from provero.kernel import ProveroKernel, journal_sha256
+from provero.messages_ru import detail_ru
+from provero.notary import verify_1c_protocol_independently
+from provero.onec_bridge import to_1c_protocol
+from provero.wdl import WDLContract
+from reliability_lab.oracle import disagreements
+from reliability_lab.properties import line_money_violations, relation_violations
+
+RATE = "ГЭСН06-01-001-01"
+
+
+def _estimate(unit: str = "м3", qty: str = "100", price: str = "100.00", grade: str = "", **more: str) -> str:
+    fields = {
+        "code": RATE,
+        "name": "Бетон",
+        "unit": unit,
+        "qty": qty,
+        "unitPrice": price,
+        "grade": grade,
+        **more,
+    }
+    item = "".join(f' {k}="{v}"' for k, v in fields.items() if v)
+    return f'<GgeEstimate objectId="OBJ-M"><Item{item}/></GgeEstimate>'
+
+
+def _line(qty: str, price: str, total: str = "", code: str = RATE, unit: str = "м3", **more: str) -> str:
+    total = total or str((Decimal(qty) * Decimal(price)).quantize(Decimal("0.01")))
+    fields = {"code": code, "unit": unit, "qty": qty, "unitPrice": price, "total": total, **more}
+    return "<Line" + "".join(f' {k}="{v}"' for k, v in fields.items()) + "/>"
+
+
+def _act(number: str, *lines: str, day: str = "", corrects: str = "") -> str:
+    head = f' date="{day}"' if day else ""
+    head += f' actType="STORNO" refActId="{corrects}"' if corrects else ""
+    return f'<KS2Act actId="{number}"{head}>{"".join(lines)}</KS2Act>'
+
+
+def _audit(
+    gge: str, *acts: str, journal: Any = (), accepted: set[str] | None = None
+) -> ConstructionAuditResult:
+    settings: dict[str, Any] = {"prior_ks6a_cumulative": journal, "known_prior_act_ids": accepted}
+    result = audit_construction_package(gge, list(acts), **settings)
+    assert disagreements(gge, acts, result, **settings) == []
+    assert line_money_violations(acts, result) == []
+    assert relation_violations(gge, acts, result, random.Random(1), **settings) == []
+    return result
+
+
+def _money(result: ConstructionAuditResult) -> list[tuple[str, str, Decimal]]:
+    return [(f.act_id, f.finding_type, f.overpayment_rub) for f in result.findings]
+
+
+# ---- What a line is owed -------------------------------------------------------------------------------
+
+
+def test_volume_above_the_estimate_is_counted_at_the_price_of_the_line() -> None:
+    # 110 m3 at 90 against 100 m3 at 100: 100 m3 at 90 are owed, so ten at 90 are too many, not at 100.
+    result = _audit(_estimate(), _act("1", _line("110", "90.00")))
+    assert _money(result) == [("1", "DOUBLE_BILLING", Decimal("900.00"))]
+
+
+@pytest.mark.parametrize(
+    "line, rules",
+    [
+        # The total is above quantity x price, the price above the estimate, the volume above it: each
+        # rule takes the step from what the line asked for down to what it is still owed.
+        (
+            _line("110", "120.00", "20000.00"),
+            {"ARITHMETIC_MISMATCH": "6800.00", "PRICE_OVERCHARGE": "2200.00", "DOUBLE_BILLING": "1000.00"},
+        ),
+        # A total of one rouble for work worth 13 200 cannot hold an overpayment of thousands.
+        (
+            _line("110", "120.00", "1.00"),
+            {"ARITHMETIC_MISMATCH": "0.00", "PRICE_OVERCHARGE": "0.00", "DOUBLE_BILLING": "0.00"},
+        ),
+        # A code the estimate does not have: nothing of the line is owed, whatever else is wrong in it.
+        (_line("10", "100.00", "60000.00", code="ГЭСН99-01"), {"UNKNOWN_CODE": "60000.00"}),
+        (
+            _line("10", "100.00", "60000.00", unit="компл"),
+            {"ARITHMETIC_MISMATCH": "59000.00", "UNIT_MISMATCH": "1000.00"},
+        ),
+    ],
+)
+def test_the_findings_of_a_line_add_up_to_what_it_is_not_owed(line: str, rules: dict[str, str]) -> None:
+    result = _audit(_estimate(), _act("1", line))
+    assert {kind: str(rub) for _, kind, rub in _money(result)} == rules
+    assert result.confirmed_overpayment_rub == sum(map(Decimal, rules.values()), Decimal("0"))
+
+
+def test_the_reserve_for_a_grade_is_taken_from_what_is_left() -> None:
+    gge = _estimate(price="3000.00", grade="B25")
+    # Half of the volume is above the estimate: the reserve is 15 % of the other half.
+    half = _audit(gge, _act("1", _line("20", "3000.00", grade="B20")), journal={RATE: Decimal(90)})
+    assert _money(half) == [
+        ("1", "MATERIAL_SUBSTITUTION", Decimal("4500.00")),
+        ("1", "DOUBLE_BILLING", Decimal("30000.00")),
+    ]
+    # All of it is above: the line is owed nothing, and there is nothing to hold in reserve.
+    whole = _audit(gge, _act("1", _line("10", "3000.00", grade="B20")), journal={RATE: Decimal(100)})
+    assert (whole.confirmed_overpayment_rub, whole.estimated_material_risk_rub) == (Decimal("30000.00"), 0)
+
+
+def _protocol(gge: str, acts: list[str], journal: Any) -> dict[str, Any]:
+    contract = WDLContract.from_dict(
+        {
+            "contract_id": "urn:provero:test:money",
+            "intent": "Audit KS-2",
+            "executor_id": "intake",
+            "verifier_id": "provero_core",
+            "min_val": 2,
+            "autonomy_level": "A3",
+            "hard_ruin_limit_rub": "5000000",
+        }
+    )
+    report = ProveroKernel().run_construction_audit(contract, gge, acts, prior_ks6a_cumulative=journal)
+    return to_1c_protocol(report)
+
+
+def test_the_notary_accepts_the_protocol_of_every_mixed_line() -> None:
+    # It adds the rows up again: they must give the confirmed sum and the reserve exactly.
+    gge = _estimate(price="3000.00", grade="B25")
+    for qty, price, grade, paid in itertools.product(
+        ("5", "20"), ("3000.00", "3300.00"), ("B20", "B25"), (0, 90, 100)
+    ):
+        protocol = _protocol(gge, [_act("1", _line(qty, price, grade=grade))], {RATE: Decimal(paid)})
+        checked = verify_1c_protocol_independently(json.dumps(protocol, ensure_ascii=False))
+        assert checked.ok, checked.violations
+
+
+def test_any_line_at_the_highest_price_vouches_for_the_price_of_a_correction() -> None:
+    # The act bills 100 м3 in two units at one price; 500.03 is that price to a kopeck a cubic metre.
+    lines = [_line("1", "500.00", unit="100 м3"), _line("100", "5.00")]
+    for order in (lines, lines[::-1]):
+        back = _act("К", _line("-1", "500.03", unit="100 м3"), corrects="А")
+        assert _audit(_estimate(qty="200", price="5.00"), _act("А", *order), back).verdict == "VERIFIED"
+
+
+def test_a_correction_above_the_price_paid_has_a_finding_and_no_money() -> None:
+    # Paid at 100, returned at 110: the customer gets back more than they paid. The documents disagree,
+    # so the act is stopped, but nothing is overpaid.
+    act, back = _act("1", _line("10", "100.00")), _act("2", _line("-10", "110.00"), corrects="1")
+    assert _money(_audit(_estimate(), act, back)) == [("2", "STORNO_PRICE_MISMATCH", Decimal("0.00"))]
+    # Returned at 80, the customer is short of 200.
+    short = _act("2", _line("-10", "80.00"), corrects="1")
+    assert _money(_audit(_estimate(), act, short)) == [("2", "STORNO_PRICE_MISMATCH", Decimal("200.00"))]
+
+
+def test_a_wrong_sum_at_a_price_above_the_one_paid_is_counted_from_the_price_paid() -> None:
+    # Paid at 90 when the estimate allows 100, returned at 95 with 800 for a total: the customer is owed
+    # the 900 they paid, neither the 950 of the correction's own price nor the 1 000 of the estimate.
+    act, back = _act("1", _line("10", "90.00")), _act("2", _line("-10", "95.00", "-800.00"), corrects="1")
+    assert _money(_audit(_estimate(), act, back)) == [
+        ("2", "ARITHMETIC_MISMATCH", Decimal("100.00")),
+        ("2", "STORNO_PRICE_MISMATCH", Decimal("0.00")),
+    ]
+
+
+# ---- Volume over the package ---------------------------------------------------------------------------
+
+
+def test_a_correction_in_the_package_frees_the_volume_wherever_it_stands() -> None:
+    # The contractor billed ten cubic metres too many and sent the correction in the same package.
+    over = _act("1", _line("110", "100.00"), day="2025-11-30")
+    back = _act("2", _line("-10", "100.00"), day="2025-12-20", corrects="1")
+    for acts in itertools.permutations((over, back)):
+        assert _audit(_estimate(), *acts).verdict == "VERIFIED"
+    # The correction does not vouch for an act that is wrong by itself: its price stays above.
+    dear = _act("1", _line("90", "130.00"), day="2025-11-30")
+    result = _audit(_estimate(), dear, _act("2", _line("-10", "130.00"), day="2025-12-20", corrects="1"))
+    assert _money(result) == [("1", "PRICE_OVERCHARGE", Decimal("2700.00"))]
+
+
+def test_the_later_act_goes_above_the_estimate_whatever_the_order_of_files() -> None:
+    # An archive lists «10» before «2»; the works of October are above the estimate, not of February.
+    february = _act("2", _line("60", "100.00"), day="2025-02-28")
+    october = _act("10", _line("60", "100.00"), day="2025-10-31")
+    for acts in ((october, february), (february, october)):
+        assert _money(_audit(_estimate(), *acts)) == [("10", "DOUBLE_BILLING", Decimal("2000.00"))]
+    # On one day the numbers decide, and a person reads «9» before «10».
+    nine, ten = (_act(f"КС2-{n}", _line("60", "100.00"), day="2025-10-31") for n in (9, 10))
+    for acts in ((ten, nine), (nine, ten)):
+        assert _money(_audit(_estimate(), *acts)) == [("КС2-10", "DOUBLE_BILLING", Decimal("2000.00"))]
+
+
+def test_without_a_date_the_order_given_stands() -> None:
+    dated, undated = _act("1", _line("1", "1.00"), day="2025-10-31"), _act("2", _line("1", "1.00"))
+    broken = "<KS2Act"
+    entries = [
+        (1, undated, parse_ks2_act_full(undated)),
+        (2, broken, ValueError()),
+        (3, dated, parse_ks2_act_full(dated)),
+    ]
+    assert in_order_of_events(entries) == entries
+
+
+# ---- The journal in its own units ----------------------------------------------------------------------
+
+
+def test_a_journal_row_counts_in_the_unit_it_states() -> None:
+    # The form KS-6a keeps cubic metres, the estimate counts hundreds of them.
+    hundreds = _estimate("100 м3", "6", "325000.00")
+    act = _act("1", _line("100", "3250.00"))
+    assert _audit(hundreds, act, journal=[JournalRow(RATE, Decimal(400), unit="м3")]).verdict == "VERIFIED"
+    assert _money(_audit(hundreds, act, journal=[JournalRow(RATE, Decimal(550), unit="м³")])) == [
+        ("1", "DOUBLE_BILLING", Decimal("162500.00"))
+    ]
+    # And the other way round: 5,5 hundreds are 550 of 600, so half of the act is above the estimate.
+    metres = _estimate("м3", "600", "3250.00")
+    paid = [JournalRow(RATE, Decimal("5.5"), unit="100 м3")]
+    assert _money(_audit(metres, act, journal=paid)) == [("1", "DOUBLE_BILLING", Decimal("162500.00"))]
+
+
+def test_a_journal_in_another_measure_stops_the_work_it_is_about() -> None:
+    act, rows = _act("1", _line("10", "100.00")), [JournalRow(RATE, Decimal(5), unit="т")]
+    result = _audit(_estimate(), act, journal=rows)
+    assert _money(result) == [("KS6A", "KS6A_UNPLACED_VOLUME", Decimal("0.00"))]
+    detail = detail_ru(result.findings[0].detail)
+    assert "5 т" in detail and "м³" in detail and "KS-6a" not in detail
+    assert _audit(_estimate(), act, journal=[JournalRow(RATE, Decimal(0), unit="т")]).verdict == "VERIFIED"
+
+
+def test_a_json_journal_is_an_object_of_volumes_or_an_array_of_rows() -> None:
+    assert journal_of_json({f"1::{RATE}#2": "5,5"}) == {f"1::{RATE}#2": Decimal("5.5")}
+    full = {"code": RATE, "qty": 1, "section": "1", "position": "2", "name": "Бетон", "unit": "т"}
+    rows = journal_of_json([{"code": RATE, "qty": "5.5", "unit": "100 м3"}, {"position": 7, "qty": 3}, full])
+    assert rows == [
+        JournalRow(RATE, Decimal("5.5"), unit="100 м3"),
+        JournalRow("", Decimal(3), position="7"),
+        JournalRow(RATE, Decimal(1), "1", "2", "Бетон", "т"),
+    ]
+    assert journal_of_json([]) == []
+    for payload in ("5", 5, None):
+        with pytest.raises(ValueError, match="must be an object of volumes by work code or an array of rows"):
+            journal_of_json(payload)
+
+
+def test_rows_of_a_json_journal_are_refused_by_their_place() -> None:
+    for payload, reason in (
+        ([5], "row 1 must be an object"),
+        ([{"code": RATE, "qty": 1}, {"code": RATE, "quantity": 1}], "row 2 must be an object"),
+        ([{"qty": 1}], "row 1 names no work"),
+        ([{"code": RATE}], "row 1 has no volume"),
+        ([{"code": RATE, "qty": True}], "row 1 has no volume"),
+        ([{"code": RATE, "qty": "-1"}], "Negative value"),
+    ):
+        with pytest.raises(ValueError, match=reason) as refused:
+            journal_of_json(payload)
+        assert "KS-6a" not in detail_ru(str(refused.value))
+
+
+def test_a_journal_row_is_named_by_what_it_says_of_the_work() -> None:
+    names = {
+        JournalRow(RATE, Decimal(1)).key: RATE,
+        JournalRow(RATE, Decimal(1), "1", "7", "Бетон").key: f"1::{RATE}#7",
+        JournalRow("", Decimal(1), "1", "7", "Бетон").key: "1::#7",
+        JournalRow("", Decimal(1), "1", name="Бетон").key: "1::Бетон",
+        JournalRow("", Decimal(1), "1").key: "1::--",
+    }
+    assert list(names) == list(names.values())
+
+
+def test_the_protocol_names_the_journal_it_was_checked_with() -> None:
+    row = JournalRow(RATE, Decimal("5.50"), unit="100 м3")
+    assert journal_sha256([row]) == journal_sha256([JournalRow(RATE, Decimal("5.5"), unit="100 м3")])
+    others = [
+        JournalRow(RATE, Decimal("5.5"), unit="м3"),
+        JournalRow(RATE, Decimal("5.5"), "1", unit="100 м3"),
+    ]
+    hashes = {
+        journal_sha256(j) for j in ([row], *([o] for o in others), [], {}, None, {RATE: Decimal("5.5")})
+    }
+    assert len(hashes) == 7
+    with decimal.localcontext(decimal.Context(prec=2)):
+        assert journal_sha256({RATE: Decimal("123.45")}) != journal_sha256({RATE: Decimal("123.46")})
+
+
+# ---- Exact figures -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("unit, size", [("7 шт", 7), ("3 шт", 3), ("0,7 шт", Decimal("0.7"))])
+def test_units_that_do_not_divide_evenly_are_counted_exactly(unit: str, size: Decimal) -> None:
+    # Single pieces against a unit of seven: 1/7 has no last digit, and adding it up seventy times
+    # gave a hair more than ten units, and a stop with an overpayment of 0,00.
+    gge = _estimate(unit, "10", str(100 * size))
+    pieces = int(10 * size)
+    lines = [_line("1", "100.00", unit="шт", lineNo=str(n)) for n in range(1, pieces + 1)]
+    assert _audit(gge, _act("1", *lines)).verdict == "VERIFIED"
+    one_more = _line("1", "100.00", unit="шт", lineNo=str(pieces + 1))
+    assert _money(_audit(gge, _act("1", *lines, one_more))) == [("1", "DOUBLE_BILLING", Decimal("100.00"))]
+
+
+def test_the_answer_does_not_depend_on_the_decimal_settings_of_the_host() -> None:
+    # A program that calls the check may round to six digits, or forbid rounding altogether.
+    gge = _estimate(qty="1234567.89", price="3250.55")
+    act = _act("1", _line("1234567.89", "3250.55"))
+    for host in (decimal.Context(prec=6), decimal.Context(prec=9, traps=[decimal.Inexact])):
+        with decimal.localcontext(host):
+            result = audit_construction_package(gge, [act], {})
+            assert parse_estimate_full(gge).items[RATE].unit_price == Decimal("3250.55")
+        assert result.verdict == "VERIFIED"
+        assert result.total_claimed_rub == Decimal("4013024654.84")
+
+
+@pytest.mark.parametrize(
+    "figure, known", [("1." + "1" * 39, True), ("1." + "1" * 40, False), ("1E-41", False)]
+)
+def test_a_figure_has_at_most_forty_digits(figure: str, known: bool) -> None:
+    result = _audit(_estimate(), _act("1", _line(figure, "1.00", "1.11")))
+    assert (result.verdict != "BLOCKED_MALFORMED") is known
+    if not known:
+        assert "больше 40 цифр" in detail_ru(result.findings[0].detail)

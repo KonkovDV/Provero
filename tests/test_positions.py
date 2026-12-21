@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import random
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -19,20 +20,15 @@ from provero.gge_parser import (
     audit_construction_package,
     parse_estimate_full,
     parse_ks2_act_full,
-    prior_volumes,
     read_journal,
 )
+from provero.journal import JournalRow
 from provero.kernel import ProveroKernel
+from provero.keys import code_key
 from provero.messages_ru import detail_ru
 from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 from provero.wdl import WDLContract
-from reliability_lab.runner import (
-    conservation_violations,
-    journal_reading,
-    journal_violations,
-    replay_violations,
-    storno_violations,
-)
+from reliability_lab.oracle import disagreements
 
 RATE = "ГЭСН06-01-001-01"
 
@@ -73,14 +69,10 @@ def _audit(
     accepted: set[str] | None = None,
 ) -> ConstructionAuditResult:
     prior = {key: Decimal(qty) for key, qty in (journal or {}).items()}
-    result = audit_construction_package(
-        gge, list(acts), prior_ks6a_cumulative=prior, known_prior_act_ids=accepted
-    )
-    # What the lab checks on its own packages holds for every package of these tests too.
-    assert replay_violations(list(acts), result, accepted) == []
-    assert storno_violations(gge, list(acts), result, accepted) == []
-    assert journal_violations(gge, list(acts), result, prior, accepted) == []
-    assert conservation_violations(gge, list(acts), result, prior) == []
+    settings: dict[str, Any] = {"prior_ks6a_cumulative": prior, "known_prior_act_ids": accepted}
+    result = audit_construction_package(gge, list(acts), **settings)
+    # The lab's reference model agrees with the core on every package of these tests too.
+    assert disagreements(gge, list(acts), result, **settings) == []
     return result
 
 
@@ -222,6 +214,27 @@ def test_the_report_says_what_the_line_lacks() -> None:
     assert why(code="--")[0] == "UNKNOWN_CODE"
 
 
+def test_the_report_asks_for_a_number_where_the_section_is_known() -> None:
+    # The rate is in two sections, and twice in the one the line names: only the number is missing.
+    gge = _estimate(
+        _section("1", _item(RATE, "10", "500.00", "1"), _item(RATE, "10", "700.00", "2")),
+        _section("2", _item(RATE, "10", "500.00", "3")),
+    )
+    (finding,) = _audit(gge, _act("1", _line(RATE, "1", "500.00", section="1"))).findings
+    assert finding.detail == (
+        f"Work code '{RATE}' is in one estimate section at several prices, units or grades "
+        "(positions 1, 2); KS-2 line must cite the estimate position number"
+    )
+
+
+def test_a_repeated_act_is_told_from_an_accepted_one() -> None:
+    gge, act = _estimate(_item(RATE, "10", "500.00")), _act("КС-7", _line(RATE, "1", "500.00"))
+    (again,) = _audit(gge, act, act).findings
+    (accepted,) = _audit(gge, act, accepted={"КС-7"}).findings
+    assert again.detail == "Duplicate actId 'КС-7' detected in package (replay blocked)"
+    assert accepted.detail == "Act 'КС-7' is already among the accepted acts (replay blocked)"
+
+
 # ---- The journal ---------------------------------------------------------------------------------------
 
 
@@ -285,34 +298,61 @@ def test_journal_codes_the_estimate_does_not_have_are_named_in_the_report() -> N
 
 
 def test_no_unit_of_the_journal_is_lost() -> None:
-    """For random estimates and journals: what the positions of a code take and what is reported as
-    unplaced is all the journal says of the code, and the lab's own reading of the journal agrees."""
+    """For random estimates and journals: what the positions take, what is reported as unplaced and
+    what belongs to works outside the estimate is all the journal says, no more and no less."""
     rng = random.Random(20261221)
     unplaced_seen = 0
     for _ in range(600):
         items = [
             _section(
-                rng.choice(["1", "2", ""]) or "3",
+                rng.choice(["1", "2"]),
                 _item(rng.choice([RATE, "ФЕР01-01"]), "5", rng.choice(["1.00", "9.00"]), str(n)),
             )
             for n in range(1, rng.randint(2, 6))
         ]
-        items += [_item(RATE, "5", "1.00", "90")] * rng.randint(0, 1)
         index = EstimateIndex(parse_estimate_full(_estimate(*items)).items)
-        volumes: dict[str, Decimal] = {}
-        for _ in range(rng.randint(0, 6)):
-            section = rng.choice(["", "", "1::", "2::", "8::"])
-            number = rng.choice(["", "", "#1", "#2", "#3", "#90"])
-            code = rng.choice([RATE, "гэсн 06-01-001-01", "ФЕР01-01"])
-            volumes[section + code + number] = Decimal(rng.randint(0, 9))
-        journal = read_journal(volumes, index)
-        expected, missing = journal_reading(index, volumes)
-        for code, positions in index.by_code.items():
-            taken, unplaced = prior_volumes(positions, journal.by_code.get(code, {}))
-            assert taken == {p.key: expected[p.key] for p in positions}
-            assert unplaced == missing.get(code, 0)
-            unplaced_seen += unplaced > 0
+        rows = [
+            JournalRow(
+                rng.choice([RATE, "гэсн 06-01-001-01", "ФЕР01-01", "ФЕР02-02"]),
+                Decimal(rng.randint(0, 9)),
+                rng.choice(["", "1", "2", "8"]),
+                rng.choice(["", "1", "2", "3", "90"]),
+            )
+            for _ in range(rng.randint(0, 6))
+        ]
+        journal = read_journal(rows, index)
+        unplaced = sum((row.qty for lost in journal.unplaced.values() for row in lost), Decimal("0"))
+        strangers = sum((row.qty for row in rows if code_key(row.code) not in index.by_code), Decimal("0"))
+        assert sum(journal.volumes.values(), Decimal("0")) + unplaced + strangers == sum(
+            (row.qty for row in rows), Decimal("0")
+        )
+        for row in rows:
+            item = index.find(row.code, row.section, row.position)
+            assert (item is None) or item.key in journal.volumes
+        unplaced_seen += unplaced > 0
     assert unplaced_seen > 100
+
+
+def test_a_sum_of_the_journal_counts_only_by_what_its_positions_leave() -> None:
+    # The official form prints positions, sections and their sums; the mapping 1C sends may hold all.
+    gge = _estimate(
+        _section("1", _item(RATE, "10", "500.00", "3"), _item(RATE, "5", "700.00", "17")),
+        _section("2", _item(RATE, "20", "500.00", "30")),
+    )
+    index = EstimateIndex(parse_estimate_full(gge).items)
+
+    def read(volumes: dict[str, str]) -> tuple[dict[str, Decimal], Decimal]:
+        journal = read_journal({key: Decimal(qty) for key, qty in volumes.items()}, index)
+        lost = sum((row.qty for rows in journal.unplaced.values() for row in rows), Decimal("0"))
+        return {key: qty for key, qty in journal.volumes.items() if qty}, lost
+
+    by_position = {f"1::{RATE}#3": "6", f"1::{RATE}#17": "5", f"2::{RATE}": "7"}
+    placed = {f"1::{RATE}#3": 6, f"1::{RATE}#17": 5, f"2::{RATE}": 7}
+    assert read(by_position) == (placed, 0)
+    assert read({**by_position, f"1::{RATE}": "11", RATE: "18"}) == (placed, 0)
+    # A sum above its parts holds volume that no position is named for.
+    assert read({**by_position, f"1::{RATE}": "12"}) == (placed, 1)
+    assert read({**by_position, RATE: "20"}) == (placed, 2)
 
 
 # ---- A correction --------------------------------------------------------------------------------------
@@ -377,15 +417,19 @@ def test_a_price_divided_out_of_a_rounded_total_is_no_overcharge() -> None:
     assert _found(_audit(small, _act("1", _line(RATE, "0.01", "1003.00")))) == [("1", "PRICE_OVERCHARGE")]
 
 
-def test_a_quantity_too_small_to_divide_by_is_an_input_error() -> None:
+@pytest.mark.parametrize(
+    "qty, reason",
+    [("1E-20", "больше десяти триллионов"), ("1E-999999", "больше 40 цифр")],
+)
+def test_a_quantity_too_small_to_divide_by_is_an_input_error(qty: str, reason: str) -> None:
     gge = (
         "<Construction><Section><Items><Item><Cost><Num>1</Num><Code>06-01</Code><Unit>м3</Unit>"
-        "<QuantityTotal>1E-999999</QuantityTotal></Cost><Totals><Current>5.00</Current></Totals></Item>"
+        f"<QuantityTotal>{qty}</QuantityTotal></Cost><Totals><Current>5.00</Current></Totals></Item>"
         "</Items></Section></Construction>"
     )
     result = _audit(gge, _act("1", _line("06-01", "1", "5.00")))
     assert result.verdict == "BLOCKED_MALFORMED"
-    assert "больше десяти триллионов" in detail_ru(result.findings[0].detail)
+    assert reason in detail_ru(result.findings[0].detail)
 
 
 def test_every_line_of_an_act_is_read_however_its_tag_is_written() -> None:

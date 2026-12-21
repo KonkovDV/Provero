@@ -1092,7 +1092,8 @@ def test_cp1251_semicolon_csv_1c_export_audit(tmp_path: Path) -> None:
 
 def test_scaled_unit_double_billing_caught_accurately() -> None:
     gs_xml = (ROOT / "examples" / "grand_smeta_export.xml").read_text(encoding="utf-8")
-    # Chapter 1 limit is 6.00 * (100 м3) == 600 м3; billing 700 м3 exceeds by 100 м3 == 325,000.04 RUB
+    # Chapter 1 approves 6.00 of «100 м3», 600 м3. The act bills 700 at its own 3 250.00 per м3, so a
+    # hundred м3 at that price are too many: 325 000.00, not the estimate's 325 000.04 for «100 м3».
     over_act = (
         '<KS2Act actId="OVER-100M3">'
         '<Line lineNo="1" section="1" code="ГЭСН 06-01-001-01" unit="м³" grade="B25" qty="700" unitPrice="3250.00" total="2275000.00"/>'
@@ -1101,7 +1102,7 @@ def test_scaled_unit_double_billing_caught_accurately() -> None:
     res = audit_construction_package(gs_xml, [over_act])
     assert res.verdict == "BLOCKED_OVERPAYMENT"
     assert res.findings[0].finding_type == "DOUBLE_BILLING"
-    assert res.total_overpayment_rub == Decimal("325000.04")
+    assert res.total_overpayment_rub == Decimal("325000.00")
 
 
 def test_scaled_unit_price_overcharge_caught_accurately() -> None:

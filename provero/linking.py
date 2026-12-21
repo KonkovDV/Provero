@@ -48,7 +48,7 @@ class EstimateIndex:
         return found
 
     def _by_number(self, section: str, number: str) -> list[EstimateItem]:
-        """The positions with this number in the section and outside any section."""
+        """The positions with this number in the section and outside any section; none has the number ""."""
         if section in self._sections and section:
             return self._numbered.get((None, section, number), []) + self._numbered.get(
                 (None, "", number), []
@@ -59,14 +59,12 @@ class EstimateIndex:
         """The one position that this code, section and position number name together, or None."""
         number = position_key(position)
         if has_no_rate_code(code):
-            return _only(self._by_number(section, number)) if number else None
+            return _only(self._by_number(section, number))
         key = code_key(code)
         in_section = self.in_section.get((key, section))
         here = in_section or self.by_code.get(key, [])
         if len(here) == 1 and (is_rate_code(code) or not number):
             return here[0]
-        if not number:
-            return None
         cited = _only(self._numbered.get((key, section if in_section else None, number), []))
         if cited is not None or is_rate_code(code):
             return cited

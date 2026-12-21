@@ -1,0 +1,512 @@
+"""The reference model: the check worked out a second time, from the formulas of docs/FORMAL_MODEL.md.
+
+The core reads the acts once and keeps running totals, because a call from 1C has to answer in
+milliseconds. This module answers the same question the slow way: exact fractions, sums over whole
+documents, a scan of the estimate for every line. The lab compares the two on every package it makes,
+finding by finding and kopeck by kopeck, so a slip in either shows as a disagreement.
+
+The documents are read by the core's own parsers, and codes, units and grades are compared by its
+normal forms. Everything after that is worked out here again: which position a line means, what the
+journal gives it, which corrections count, how much volume is above the estimate and every amount.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from fractions import Fraction
+
+from provero.act import ActEntry, KS2Line, ParsedKS2Act, in_order_of_events, parse_ks2_act_full
+from provero.audit import ConstructionAuditResult
+from provero.estimate import EstimateItem, ParsedEstimate, parse_estimate_full
+from provero.figures import read_figure
+from provero.grades import billed_grade, grade_above, grade_key
+from provero.journal import Journal, JournalRow
+from provero.keys import act_key, code_key, has_no_rate_code, is_rate_code, position_key
+from provero.strict_xml import text_sha256
+from provero.unit_normalizer import parse_unit
+
+KOPECK = Fraction(1, 100)
+SUM_TOLERANCE = 2 * KOPECK  # a line's total, a printed total, a price on a whole line
+ACT_TOLERANCE = Fraction(1)  # the drift of an act and its VAT row
+# (act, line, type, money): what two findings must share to be one.
+Finding = tuple[str, int, str, Fraction]
+# SHA-256 of an act -> the place of a line in it -> (its number, the position a person confirmed).
+Matches = Mapping[str, Mapping[int, tuple[int, str]]]
+
+
+def kopecks(rub: Fraction) -> Fraction:
+    """To the kopeck, half to even."""
+    return Fraction(round(rub * 100), 100)
+
+
+def positive(rub: Fraction) -> Fraction:
+    return max(rub, Fraction(0))
+
+
+@dataclass
+class Answer:
+    findings: list[Finding] = field(default_factory=list)
+    reserve: Fraction = Fraction(0)
+    claimed: Fraction = Fraction(0)
+    returned_lines: int = 0
+    doubted_codes: set[str] = field(default_factory=set)
+    # By position, in base units: what was billed before the package, and what is after it.
+    before: dict[str, Fraction] = field(default_factory=dict)
+    after: dict[str, Fraction] = field(default_factory=dict)
+
+    def add(self, act: str, line: int, finding_type: str, rub: Fraction = Fraction(0)) -> None:
+        self.findings.append((act, line, finding_type, kopecks(rub)))
+
+
+@dataclass(frozen=True)
+class Placed:
+    """An act its number has not stopped, and the position of the estimate each of its lines means.
+
+    `number` is the act whose volumes it moves: its own, or for a correction the one it corrects.
+    """
+
+    number: str
+    act: ParsedKS2Act
+    items: list[EstimateItem | None]
+
+
+@dataclass(frozen=True)
+class Reading:
+    """A line of an act or of the estimate at its position, in base units."""
+
+    item: EstimateItem
+    volume: Fraction
+    price: Fraction
+    rounding: Fraction  # what a kopeck of the line's own price is per base unit
+
+
+def size_of(unit: str, other: str) -> Fraction | None:
+    """The size of a unit in base units, when it measures the same as another one."""
+    try:
+        one, two = parse_unit(unit), parse_unit(other)
+    except ValueError:
+        return None
+    return Fraction(one.scale_to_base) if one.dimension == two.dimension else None
+
+
+class ReferenceModel:
+    """An estimate and a journal, and the answer they give to a package of acts."""
+
+    def __init__(
+        self, estimate: ParsedEstimate, journal: Journal | None, vat_rate_pct: Decimal | None = None
+    ) -> None:
+        self.items = list(estimate.items.values())
+        self.vat_rate = vat_rate_pct if estimate.vat_rate_pct is None else estimate.vat_rate_pct
+        self.prior: dict[str, Fraction] = {}
+        self.lost_codes: set[str] = set()
+        self.lost_positions: set[str] = set()
+        self.nameless = False
+        self.strangers: set[tuple[str, str, str]] = (
+            set()
+        )  # code, section, number of works not in the estimate
+        for row in self._rows(journal or {}):
+            item = self.position(row.code, row.section, row.position)
+            volume = Fraction(row.qty)
+            if item is not None:
+                size = size_of(row.unit or item.unit, item.unit)
+                if size is not None:
+                    self.prior[item.key] = self.prior.get(item.key, Fraction(0)) + volume * size
+                elif volume:
+                    self.lost_positions.add(item.key)
+            elif is_rate_code(row.code) and any(code_key(i.code) == code_key(row.code) for i in self.items):
+                if volume:
+                    self.lost_codes.add(code_key(row.code))
+            else:
+                named = row.code or ("" if row.position else row.name or "--")
+                self.strangers.add((code_key(named), row.section, row.position))
+                self.nameless = self.nameless or (volume > 0 and not is_rate_code(row.code))
+
+    # --- which position a code, a section and a number name ---
+
+    def position(self, code: str, section: str, number: str) -> EstimateItem | None:
+        number = position_key(number)
+        known_section = section != "" and any(i.section == section for i in self.items)
+        by_number = [
+            i
+            for i in self.items
+            if number and number in i.numbers and (not known_section or i.section in (section, ""))
+        ]
+        if has_no_rate_code(code):
+            return by_number[0] if len(by_number) == 1 else None
+        same_code = [i for i in self.items if code_key(i.code) == code_key(code)]
+        here = [i for i in same_code if i.section == section] or same_code
+        if len(here) == 1 and (is_rate_code(code) or not number):
+            return here[0]
+        cited = [i for i in here if number and number in i.numbers]
+        if len(cited) == 1:
+            return cited[0]
+        if is_rate_code(code) or not number:
+            return None
+        if not here:
+            return by_number[0] if len(by_number) == 1 else None
+        return here[0] if len(here) == 1 and not by_number else None
+
+    def _rows(self, journal: Journal) -> Iterable[JournalRow]:
+        """Rows as they are; a mapping by what each entry says beyond the entries inside it."""
+        if not isinstance(journal, Mapping):
+            return list(journal)
+        entries: list[tuple[str, str, str, Fraction]] = []  # code, section, number, volume
+        for key, qty in journal.items():
+            section, _, tail = str(key).rpartition("::")
+            whole_code = any(code_key(i.code) == code_key(tail) for i in self.items) or "#" not in tail
+            code, _, number = (tail, "", "") if whole_code else tail.rpartition("#")
+            entries.append((code, section.strip(), number, Fraction(read_figure(qty, "ks6a"))))
+
+        def stated(code: str, section: str) -> tuple[Fraction, Fraction]:
+            """What is said of a rate in a section: in one sum, and by position numbers."""
+            same = [e for e in entries if code_key(e[0]) == code and e[1] == section]
+            return (
+                sum((e[3] for e in same if not position_key(e[2])), Fraction(0)),
+                sum((e[3] for e in same if position_key(e[2])), Fraction(0)),
+            )
+
+        summed = {(code_key(e[0]), e[1]) for e in entries if is_rate_code(e[0]) and not position_key(e[2])}
+
+        rows = [
+            JournalRow(code, _decimal(qty), section, number)
+            for code, section, number, qty in entries
+            if position_key(number) or not is_rate_code(code)
+        ]
+        for code, section in summed:
+            one_sum, by_number = stated(code, section)
+            rest = one_sum - by_number
+            if not section and not any(code_key(i.code) == code and not i.section for i in self.items):
+                sections = {e[1] for e in entries if code_key(e[0]) == code and e[1]}
+                rest -= sum((max(stated(code, s)) for s in sections), Fraction(0))
+            if rest > 0 or not one_sum:  # a work written down with no volume is still named
+                rows.append(JournalRow(code, _decimal(positive(rest)), section))
+        return rows
+
+    # --- the answer ---
+
+    def answer(
+        self,
+        acts: Sequence[str],
+        accepted_acts: Iterable[str] = (),
+        accepted_on: date | None = None,
+        risk_ratio: Decimal = Decimal("0.15"),
+        matches: Matches | None = None,
+    ) -> Answer:
+        out = Answer()
+        accepted = {act_key(number) for number in accepted_acts}
+        corrections, ordinary = self._admitted(acts, accepted, matches or {}, out)
+        before_package = dict(self.prior)  # less what corrections of earlier acts return
+        returned: dict[tuple[str, str], Fraction] = {}
+        sound: dict[str, Fraction] = {}
+        for placed in corrections:
+            number, act = placed.number, placed.act
+            corrected = None if number in accepted else next(o for o in ordinary if o.number == number)
+            for line, item in zip(act.lines, placed.items, strict=True):
+                reading = self._read(act, line, item, out)
+                if reading is None:
+                    continue
+                # The price this position was paid by: the dearest line of the act, or the estimate's. Of
+                # two equal ones, the one a kopeck of rounding says less about.
+                paid = self._lines_of(corrected, reading.item.key)
+                dearest = max(paid, key=lambda r: (r.price, r.rounding), default=_approved(reading.item))
+                price = dearest.price
+                worth = kopecks(reading.volume * reading.price)
+                due = worth
+                wrong_price = _dearer(reading, dearest, reading.volume) or _dearer(
+                    dearest, reading, reading.volume
+                )
+                if wrong_price:
+                    due = kopecks(reading.volume * price)
+                total = Fraction(line.claimed_total)
+                wrong_sum = abs(total - worth) > SUM_TOLERANCE
+                if wrong_sum:
+                    out.add(
+                        act.act_id, line.line_no, "ARITHMETIC_MISMATCH", positive(total - max(worth, due))
+                    )
+                elif not wrong_price:
+                    sound[act.act_id] = sound.get(act.act_id, Fraction(0)) + total - worth
+                if wrong_price:
+                    asked = min(total, worth) if wrong_sum else total
+                    out.add(act.act_id, line.line_no, "STORNO_PRICE_MISMATCH", positive(asked - due))
+                    continue
+                if self._other_grade(line, reading.item) is not None:
+                    out.add(act.act_id, line.line_no, "STORNO_MATERIAL_MISMATCH")
+                    continue
+                key = reading.item.key
+                if corrected is None:
+                    if before_package.get(key, Fraction(0)) + reading.volume < 0:
+                        out.add(act.act_id, line.line_no, "EXCESSIVE_STORNO")
+                        continue
+                    before_package[key] = before_package.get(key, Fraction(0)) + reading.volume
+                else:
+                    so_far = returned.get((number, key), Fraction(0)) - reading.volume
+                    if so_far > sum((r.volume for r in paid), Fraction(0)):
+                        out.add(act.act_id, line.line_no, "STORNO_EXCEEDS_REF_ACT")
+                        continue
+                    returned[(number, key)] = so_far
+                out.returned_lines += 1
+        volumes = dict(before_package)
+        for (_, key), volume in returned.items():
+            volumes[key] = volumes.get(key, Fraction(0)) - volume
+        for placed in ordinary:
+            act = placed.act
+            for line, item in zip(act.lines, placed.items, strict=True):
+                reading = self._read(act, line, item, out)
+                if reading is None:
+                    continue
+                key, where = reading.item.key, (act.act_id, line.line_no)
+                approved = _approved(reading.item)
+                ceiling = max(approved.volume, before_package.get(key, Fraction(0)))
+                before = volumes.get(key, Fraction(0))
+                volumes[key] = after = before + reading.volume
+                excess = positive(after - ceiling) - positive(before - ceiling)
+                total, worth = Fraction(line.claimed_total), kopecks(reading.volume * reading.price)
+                dear = _dearer(reading, approved, reading.volume)
+                allowed = approved.price if dear else reading.price
+                # What the line is owed after each rule; the money of a rule is the step down to it.
+                owed = total
+                steps = [
+                    ("ARITHMETIC_MISMATCH", abs(total - worth) > SUM_TOLERANCE, worth),
+                    ("PRICE_OVERCHARGE", dear, kopecks(reading.volume * approved.price)),
+                    ("DOUBLE_BILLING", excess > 0, kopecks((reading.volume - excess) * allowed)),
+                ]
+                for finding_type, broken, worth_of_it in steps:
+                    if broken:
+                        out.add(*where, finding_type, positive(owed - worth_of_it))
+                        owed = min(owed, worth_of_it)
+                if not any(broken for _, broken, _ in steps):
+                    sound[act.act_id] = sound.get(act.act_id, Fraction(0)) + total - worth
+                stated = self._other_grade(line, reading.item)
+                if stated is not None and grade_above(stated, reading.item.material_grade):
+                    out.add(*where, "GRADE_ABOVE_ESTIMATE")
+                elif stated is not None:
+                    reserve = kopecks(owed * Fraction(risk_ratio))
+                    out.reserve += reserve
+                    out.add(*where, "MATERIAL_SUBSTITUTION", reserve)
+        out.before, out.after = before_package, volumes
+        days: dict[str, date] = {}  # the day the VAT rate of an act is taken on; a correction has its act's
+        for number, act in ((placed.number, placed.act) for placed in ordinary):
+            known = [day for day in (act.act_date, accepted_on) if day is not None]
+            if known:
+                days[number] = max(known)
+        for placed in corrections + ordinary:
+            drift = sound.get(placed.act.act_id, Fraction(0))
+            self._sums(placed.act, drift, days.get(placed.number), out)
+        return out
+
+    def _admitted(
+        self, texts: Sequence[str], accepted: set[str], matches: Matches, out: Answer
+    ) -> tuple[list[Placed], list[Placed]]:
+        """The corrections and the ordinary acts that no number stops (R-11, R-12)."""
+        entries: list[ActEntry] = []
+        for place, text in enumerate(texts, start=1):
+            try:
+                entries.append((place, text, parse_ks2_act_full(text)))
+            except ValueError as exc:
+                entries.append((place, text, exc))
+        seen: set[str] = set()
+        ordinary: list[Placed] = []
+        corrections: list[Placed] = []
+        for place, text, act in in_order_of_events(entries):
+            if not isinstance(act, ParsedKS2Act):
+                out.add(f"ACT-{place}", 0, "MALFORMED_XML")
+                continue
+            number, corrected = act_key(act.act_id), act_key(act.ref_act_id)
+            if number in accepted | seen:
+                out.add(act.act_id, 0, "DUPLICATE_ACT_ID")
+                continue
+            seen.add(number)
+            confirmed = {at: key for at, (_, key) in matches.get(text_sha256(text), {}).items()}
+            items = [
+                self.position(line.code, line.section, line.estimate_position)
+                or next((i for i in self.items if i.key == confirmed.get(at)), None)
+                for at, line in enumerate(act.lines, start=1)
+            ]
+            if not act.is_storno:
+                ordinary.append(Placed(number, act, items))
+            elif corrected in accepted | {placed.number for placed in ordinary}:
+                corrections.append(Placed(corrected, act, items))
+            else:
+                out.add(act.act_id, 0, "UNVERIFIED_STORNO_REF")
+        return corrections, ordinary
+
+    def _read(
+        self, act: ParsedKS2Act, line: KS2Line, item: EstimateItem | None, out: Answer
+    ) -> Reading | None:
+        """The line at its position, or the finding that takes all of it: no position, no common unit."""
+        total = Fraction(line.claimed_total)
+        out.claimed += total
+        if item is None:
+            known = not has_no_rate_code(line.code) and any(
+                code_key(i.code) == code_key(line.code) for i in self.items
+            )
+            kind = "AMBIGUOUS_SECTION_CODE" if known else "UNKNOWN_CODE"
+            out.add(act.act_id, line.line_no, kind, positive(total))
+            return None
+        size = size_of(line.unit, item.unit)
+        if size is None:
+            worth = kopecks(Fraction(line.billed_qty) * Fraction(line.unit_price))
+            left = total
+            if abs(total - worth) > SUM_TOLERANCE:
+                out.add(act.act_id, line.line_no, "ARITHMETIC_MISMATCH", positive(total - worth))
+                left = min(total, worth)
+            out.add(act.act_id, line.line_no, "UNIT_MISMATCH", positive(left))
+            return None
+        self._doubt(line, item, out)
+        return Reading(
+            item,
+            Fraction(line.billed_qty) * size,
+            Fraction(line.unit_price) / size,
+            KOPECK / size,
+        )
+
+    def _doubt(self, line: KS2Line, item: EstimateItem, out: Answer) -> None:
+        """R-21, once for each thing the journal could not place."""
+        doubts = []
+        if code_key(item.code) in self.lost_codes:
+            doubts.append(code_key(item.code))
+        if item.key in self.lost_positions:
+            doubts.append(f"unit of {item.key}")
+        if self.nameless and not is_rate_code(line.code):
+            doubts.append("--")
+        for doubt in doubts:
+            if doubt not in out.doubted_codes:
+                out.doubted_codes.add(doubt)
+                out.add("KS6A", 0, "KS6A_UNPLACED_VOLUME")
+
+    @staticmethod
+    def _lines_of(placed: Placed | None, key: str) -> list[Reading]:
+        """The lines of an act that bill one position."""
+        found = []
+        for line, item in zip(placed.act.lines, placed.items, strict=True) if placed is not None else ():
+            size = size_of(line.unit, item.unit) if item is not None else None
+            if item is not None and item.key == key and size is not None:
+                volume, price = Fraction(line.billed_qty) * size, Fraction(line.unit_price) / size
+                found.append(Reading(item, volume, price, KOPECK / size))
+        return found
+
+    @staticmethod
+    def _other_grade(line: KS2Line, item: EstimateItem) -> str | None:
+        stated = billed_grade(line, item.material_grade) if item.material_grade else None
+        return stated if stated is not None and grade_key(stated) != grade_key(item.material_grade) else None
+
+    def _sums(self, act: ParsedKS2Act, drift: Fraction, day: date | None, out: Answer) -> None:
+        if abs(drift) > ACT_TOLERANCE:
+            out.add(act.act_id, 0, "ACT_ARITHMETIC_DRIFT", positive(drift))
+        lines = sum((Fraction(line.claimed_total) for line in act.lines), Fraction(0))
+        rate = None if self.vat_rate is None else Fraction(self.vat_rate)
+        if rate in (20, 22) and day is not None:
+            rate = Fraction(22 if day.year >= 2026 else 20)
+        if rate is not None and act.declared_vat_rub is not None:
+            extra = Fraction(act.declared_vat_rub) - kopecks(lines * rate / 100)
+            if abs(extra) > ACT_TOLERANCE:
+                out.add(act.act_id, 0, "VAT_MISMATCH", positive(extra))
+        if act.printed_total is not None:
+            extra = Fraction(act.printed_total) - lines
+            if abs(extra) > max(SUM_TOLERANCE, KOPECK / 2 * len(act.lines)):
+                out.add(act.act_id, 0, "ACT_TOTAL_MISMATCH", positive(extra))
+        if act.printed_gross is not None:
+            net = lines if act.printed_total is None else Fraction(act.printed_total)
+            if act.declared_vat_rub is not None:
+                right = [net + Fraction(act.declared_vat_rub)]
+            else:
+                right = [net] if rate is None else [net, net + kopecks(net * rate / 100)]
+            extras = [Fraction(act.printed_gross) - gross for gross in right]
+            if all(abs(extra) > SUM_TOLERANCE for extra in extras):
+                out.add(act.act_id, 0, "ACT_TOTAL_MISMATCH", positive(min(extras)))
+
+
+def _decimal(value: Fraction) -> Decimal:
+    """A sum of decimals back as a decimal: its denominator is a power of ten."""
+    return Decimal(value.numerator) / Decimal(value.denominator)
+
+
+def _approved(item: EstimateItem) -> Reading:
+    """The estimate's own line: its volume, and its price per base unit with a kopeck of rounding."""
+    size = Fraction(parse_unit(item.unit).scale_to_base)
+    return Reading(item, Fraction(item.approved_qty) * size, Fraction(item.unit_price) / size, KOPECK / size)
+
+
+def _dearer(one: Reading, other: Reading, volume: Fraction) -> bool:
+    """Whether a volume costs more at one price than at another beyond the rounding of both."""
+    gap = one.price - other.price
+    return gap > one.rounding + other.rounding and gap * abs(volume) > SUM_TOLERANCE
+
+
+def disagreements(
+    gge: str,
+    acts: Sequence[str],
+    res: ConstructionAuditResult,
+    prior_ks6a_cumulative: Journal | None = None,
+    material_substitution_risk_ratio: Decimal = Decimal("0.15"),
+    known_prior_act_ids: Iterable[str] | None = None,
+    vat_rate_pct: Decimal | None = None,
+    confirmed_matches: Matches | None = None,
+    accepted_on: date | None = None,
+) -> list[str]:
+    """Where the core and the reference model differ on one package; nothing when they agree.
+
+    Everything after `res` is what `audit_construction_package` was called with, under the same names.
+    A package the core cannot read as a whole (its estimate, its journal, no acts) has one finding and
+    nothing to work out.
+    """
+    try:
+        if isinstance(prior_ks6a_cumulative, Mapping):
+            for qty in prior_ks6a_cumulative.values():
+                read_figure(qty, "ks6a")
+        model = ReferenceModel(parse_estimate_full(gge), prior_ks6a_cumulative, vat_rate_pct)
+    except ValueError:
+        return [] if res.verdict == "BLOCKED_MALFORMED" else ["an unreadable document was checked"]
+    if not acts:
+        return [] if res.verdict == "BLOCKED_MALFORMED" else ["an empty package was checked"]
+    answer = model.answer(
+        acts,
+        known_prior_act_ids or (),
+        accepted_on,
+        material_substitution_risk_ratio,
+        confirmed_matches,
+    )
+    mine = Counter(answer.findings)
+    core = Counter((f.act_id, f.line_no, f.finding_type, Fraction(f.overpayment_rub)) for f in res.findings)
+    found = [f"the core missed {_named(finding)}" for finding in sorted(mine - core)]
+    found += [f"the core reports {_named(finding)} without cause" for finding in sorted(core - mine)]
+    proven = sum((rub for *_, rub in answer.findings), Fraction(0)) - answer.reserve
+    for what, core_says, model_says in (
+        ("the overpayment", res.confirmed_overpayment_rub, proven),
+        ("the reserve", res.estimated_material_risk_rub, answer.reserve),
+        ("the sum claimed", res.total_claimed_rub, kopecks(answer.claimed)),
+        ("the lines returned", res.storno_adjustments_applied, answer.returned_lines),
+    ):
+        if Fraction(core_says) != model_says:
+            found.append(f"{what} is {core_says}, the reference model gives {_decimal(Fraction(model_says))}")
+    if (strangers := {_place(name) for name in res.ks6a_not_in_estimate}) != model.strangers:
+        found.append(f"journal works not in the estimate: {strangers} against {model.strangers}")
+    if res.verdict == "VERIFIED":
+        # «Fine to pay» never adds volume above the estimate, whatever the acts were split into.
+        for approved in map(_approved, model.items):
+            key, before = approved.item.key, answer.before.get(approved.item.key, Fraction(0))
+            after = answer.after.get(key, before)
+            if after > max(approved.volume, before):
+                own = Fraction(parse_unit(approved.item.unit).scale_to_base)
+                found.append(
+                    f"VERIFIED pays {float(after / own):g} of {key}, "
+                    f"the estimate approves {approved.item.approved_qty}"
+                )
+    return found
+
+
+def _place(name: str) -> tuple[str, str, str]:
+    """«section::code#number» of a journal row back in its parts."""
+    section, _, tail = name.rpartition("::")
+    code, _, number = tail.partition("#")
+    return code_key(code), section, number
+
+
+def _named(finding: Finding) -> str:
+    act, line, finding_type, rub = finding
+    where = f"act {act} line {line}" if line else f"act {act}"
+    return f"{finding_type} of {_decimal(rub):.2f} RUB in {where}"

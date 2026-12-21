@@ -104,13 +104,18 @@ fn parse_unit(raw: &str) -> Option<(&'static str, Decimal)> {
     Some((dim, mult * base))
 }
 
-fn factor(from: &str, to: &str) -> Option<Decimal> {
-    let (a, x) = parse_unit(from)?;
-    let (b, y) = parse_unit(to)?;
+/// The sizes of an act's unit and of the estimate's in base units, when both measure the same.
+fn sizes(billed: &str, approved: &str) -> Option<(Decimal, Decimal)> {
+    let (a, x) = parse_unit(billed)?;
+    let (b, y) = parse_unit(approved)?;
     if a != b {
         return None;
     }
-    Some(x / y)
+    Some((x, y))
+}
+
+fn kopecks(rub: Decimal) -> Decimal {
+    rub.round_dp_with_strategy(2, MidpointNearestEven)
 }
 
 fn parse_estimate(xml: &str) -> HashMap<String, Item> {
@@ -177,6 +182,16 @@ struct Outcome {
     claimed: Decimal,
 }
 
+impl Outcome {
+    /// A rule's money is the step from what the line asks for so far down to what it is still owed.
+    fn step(&mut self, finding: &'static str, asked: &mut Decimal, owed: Decimal) {
+        let rub = (*asked - owed).max(Decimal::ZERO);
+        *asked -= rub;
+        self.overpayment += rub;
+        *self.findings.entry(finding).or_default() += 1;
+    }
+}
+
 fn audit(estimate_xml: &str, acts_xml: &[String]) -> Outcome {
     let est = parse_estimate(estimate_xml);
     let mut by_code: HashMap<String, Vec<&Item>> = HashMap::new();
@@ -185,15 +200,16 @@ fn audit(estimate_xml: &str, acts_xml: &[String]) -> Outcome {
         by_code.entry(code_key(&item.code)).or_default().push(item);
         by_position.entry(item.position.as_str()).or_default().push(item);
     }
-    let mut cumulative: HashMap<&str, Decimal> = HashMap::new();
-    let mut factors: HashMap<(String, String), Option<Decimal>> = HashMap::new();
+    let mut billed: HashMap<&str, Decimal> = HashMap::new(); // in base units, as the core counts
+    let mut known: HashMap<(String, String), Option<(Decimal, Decimal)>> = HashMap::new();
     let mut out = Outcome::default();
     let tol = Decimal::new(2, 2);
     let cent = Decimal::new(1, 2);
     for xml in acts_xml {
         for line in parse_act(xml) {
             out.claimed += line.total;
-            let expected = (line.qty * line.price).round_dp_with_strategy(2, MidpointNearestEven);
+            let mut asked = line.total;
+            let expected = kopecks(line.qty * line.price);
             let reference = est.get(&line.code).or_else(|| {
                 let m = by_code.get(&code_key(&line.code))?;
                 if m.len() == 1 { Some(m[0]) } else { None }
@@ -206,37 +222,33 @@ fn audit(estimate_xml: &str, acts_xml: &[String]) -> Outcome {
                 }
             });
             let Some(r) = reference else {
-                *out.findings.entry("UNKNOWN_CODE").or_default() += 1;
+                out.step("UNKNOWN_CODE", &mut asked, Decimal::ZERO);
                 continue;
             };
             if (line.total - expected).abs() > tol {
-                *out.findings.entry("ARITHMETIC_MISMATCH").or_default() += 1;
+                out.step("ARITHMETIC_MISMATCH", &mut asked, expected);
             }
-            let scale = *factors
+            let both = *known
                 .entry((line.unit.clone(), r.unit.clone()))
-                .or_insert_with(|| factor(&line.unit, &r.unit));
-            let Some(scale) = scale else {
-                *out.findings.entry("UNIT_MISMATCH").or_default() += 1;
+                .or_insert_with(|| sizes(&line.unit, &r.unit));
+            let Some((size, approved_size)) = both else {
+                out.step("UNIT_MISMATCH", &mut asked, Decimal::ZERO);
                 continue;
             };
-            let qty_ref = line.qty * scale;
-            let price_ref = line.price / scale;
-            let slack = cent + cent / scale;
-            if price_ref > r.price + slack {
-                *out.findings.entry("PRICE_OVERCHARGE").or_default() += 1;
-                out.overpayment += ((price_ref - r.price) * qty_ref).round_dp_with_strategy(2, MidpointNearestEven);
+            let volume = line.qty * size;
+            let (mut allowed, mut allowed_size) = (line.price, size);
+            let above = line.price * approved_size - r.price * size;
+            if above > cent * (size + approved_size) && volume * above > tol * size * approved_size {
+                (allowed, allowed_size) = (r.price, approved_size);
+                out.step("PRICE_OVERCHARGE", &mut asked, kopecks(volume * allowed / allowed_size));
             }
-            let key = r.code.as_str();
-            let prev = cumulative.get(key).copied().unwrap_or(Decimal::ZERO);
-            let new = prev + qty_ref;
-            if new > r.qty {
-                let excess = new - prev.max(r.qty);
-                if excess > Decimal::ZERO {
-                    *out.findings.entry("DOUBLE_BILLING").or_default() += 1;
-                    out.overpayment += (excess * r.price).round_dp_with_strategy(2, MidpointNearestEven);
-                }
+            let total = billed.entry(r.code.as_str()).or_insert(Decimal::ZERO);
+            let (before, limit) = (*total, r.qty * approved_size);
+            *total += volume;
+            if *total > limit {
+                let within = volume - (*total - before.max(limit));
+                out.step("DOUBLE_BILLING", &mut asked, kopecks(within * allowed / allowed_size));
             }
-            cumulative.insert(key, new);
         }
     }
     out

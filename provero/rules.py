@@ -3,11 +3,20 @@
 A rule is a pure function: it gets the figures of one line or one act and answers with a breach, or
 with None when the rule holds. What earlier acts have billed and what the journal states comes in as
 an argument; the order of the checks and the running totals live in provero/audit.py.
+
+Volumes come in the base unit of their measure (cubic metres, tonnes, pieces), and prices are compared
+by cross products, so nothing is divided before the answer is known.
+
+The money of a line is a chain. The line asks for its total; every rule that finds a breach says what
+the line is still owed, and its money is the step between the two. The steps of one line add up to
+what it asks for less what it is owed, no rouble is counted twice, and the reserve for a changed grade
+is taken from what is left. docs/FORMAL_MODEL.md states this as a theorem, and the reliability lab
+checks it on every package it generates.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -16,12 +25,15 @@ from typing import NamedTuple
 from provero.act import KS2Line, ParsedKS2Act
 from provero.estimate import EstimateItem
 from provero.figures import (
+    ACT_DRIFT_TOLERANCE_RUB,
     HALF_KOPECK,
-    KOPECK,
     LINE_ARITHMETIC_TOLERANCE_RUB,
+    PRICE_ROUNDING_RUB,
+    VAT_TOLERANCE_RUB,
     ZERO,
     ZERO_RUB,
-    price_gap,
+    shown,
+    to_kopeck,
 )
 from provero.grades import billed_grade, grade_above, grade_key
 from provero.linking import listed
@@ -61,10 +73,6 @@ RULES: dict[str, Rule] = {
     "KS6A_UNPLACED_VOLUME": Rule("R-21", "VAL-2"),
 }
 
-# Lines of an act may each be off by a rounding of the kopeck; together, by no more than this.
-ACT_DRIFT_TOLERANCE_RUB = Decimal("1.00")
-# The VAT row of an act is one rounded product; a contractor may also add up rounded lines.
-VAT_TOLERANCE_RUB = Decimal("1.00")
 # 425-FZ: works accepted from this day bear VAT at 22 %; earlier works and corrections of them, 20 %.
 VAT_22_FROM = date(2026, 1, 1)
 _GENERAL_VAT_RATES = (Decimal("20"), Decimal("22"))
@@ -82,13 +90,53 @@ class Breach(NamedTuple):
     reserve: bool = False
 
 
-def shown(volume: Decimal) -> str:
-    """A volume in a message: no exponent, no trailing zeros."""
-    return format(volume.normalize(), "f")
+class Price(NamedTuple):
+    """A price and the size of the unit it is for, in base units: 500.00 for «100 м3» is (500, 100)."""
+
+    rub: Decimal
+    unit_size: Decimal
+
+    def above(self, other: Price) -> Decimal:
+        """How much dearer than `other`, times both unit sizes: a cross product instead of a division."""
+        return self.rub * other.unit_size - other.rub * self.unit_size
+
+    def of(self, volume: Decimal) -> Decimal:
+        """What a volume in base units costs at this price, to the kopeck."""
+        return to_kopeck(volume * self.rub / self.unit_size)
+
+    def dearer_than(self, other: Price, volume: Decimal) -> bool:
+        """Whether `volume` at this price costs more than at `other` beyond what rounding explains.
+
+        Rounding is a kopeck of each side, each in its own unit, or two kopecks on the whole line. The
+        second counts for a small volume of a dear rate: the price of 0,0523 of «100 м3» in an official
+        estimate is its total, kept to the kopeck, divided by the volume, and may miss the true price
+        by ten kopecks.
+        """
+        above = self.above(other)
+        if above <= PRICE_ROUNDING_RUB * (self.unit_size + other.unit_size):
+            return False
+        sizes = self.unit_size * other.unit_size
+        return volume.copy_abs() * above > LINE_ARITHMETIC_TOLERANCE_RUB * sizes
 
 
-def to_kopeck(rub: Decimal) -> Decimal:
-    return rub.quantize(KOPECK)
+class Approved(NamedTuple):
+    """What the estimate allows for a position: its price and its volume in base units."""
+
+    item: EstimateItem
+    price: Price
+    limit: Decimal
+
+    def volume(self, volume: Decimal) -> str:
+        """A volume for a message, in the estimate's unit."""
+        return f"{shown(volume, self.price.unit_size)} {self.item.unit}"
+
+    def per_unit(self, price: Price) -> str:
+        """A price for a message, for the estimate's unit: «325.00 / 100 м3»."""
+        return f"{price.of(self.price.unit_size)} / {self.item.unit}"
+
+
+def _above(asked: Decimal, owed: Decimal) -> Decimal:
+    return max(asked - owed, ZERO_RUB)
 
 
 # --- a line of any act ------------------------------------------------------------------------------
@@ -101,25 +149,17 @@ def line_arithmetic(line: KS2Line, expected: Decimal) -> Breach | None:
     return Breach(
         "ARITHMETIC_MISMATCH",
         f"Claimed total {line.claimed_total} != qty*price {expected}",
-        max(line.claimed_total - expected, ZERO_RUB),
+        _above(line.claimed_total, expected),
     )
 
 
-def units_do_not_convert(line: KS2Line, item: EstimateItem) -> Breach:
-    """R-03: the act measures the work by another quantity than the estimate."""
+def units_do_not_convert(line: KS2Line, item: EstimateItem, asked: Decimal) -> Breach:
+    """R-03: the act measures the work by another quantity than the estimate. Nothing of the line can
+    be compared, so nothing of it is owed."""
     return Breach(
         "UNIT_MISMATCH",
         f"Incompatible or invalid units: billed {line.unit!r} vs approved {item.unit!r}",
-        max(line.claimed_total, ZERO_RUB),
-    )
-
-
-def units_out_of_range(line: KS2Line, item: EstimateItem) -> Breach:
-    """R-03: each figure is in range in the act's unit, not in the estimate's."""
-    return Breach(
-        "UNIT_MISMATCH",
-        f"Line out of range in approved units: billed {line.unit!r} vs approved {item.unit!r}",
-        max(line.claimed_total, ZERO_RUB),
+        _above(asked, ZERO_RUB),
     )
 
 
@@ -134,11 +174,47 @@ def other_grade(line: KS2Line, item: EstimateItem) -> str | None:
 # --- a line of an ordinary act ----------------------------------------------------------------------
 
 
-def grade_changed(line: KS2Line, item: EstimateItem, volume: Decimal, risk_ratio: Decimal) -> Breach | None:
-    """R-04: another grade than the approved one, with a reserve; R-19: a better one, without money.
+def price_above(approved: Approved, price: Price, volume: Decimal, asked: Decimal) -> Breach | None:
+    """R-02: the act's price is not above the approved one, or the volume is owed at the approved."""
+    if not price.dearer_than(approved.price, volume):
+        return None
+    return Breach(
+        "PRICE_OVERCHARGE",
+        f"Scaled unit price {approved.per_unit(price)} "
+        f"exceeds approved estimate {approved.item.unit_price} / {approved.item.unit}",
+        _above(asked, approved.price.of(volume)),
+    )
 
-    A better grade of the same kind at the estimate's price costs the customer nothing, but it is not
-    what the design says: the designer agrees to the change before payment.
+
+def volume_above(
+    approved: Approved, prior: Decimal, before: Decimal, volume: Decimal, price: Price, asked: Decimal
+) -> Breach | None:
+    """R-01: the volume billed so far, the journal included, stays within the approved one.
+
+    `prior` is what the position was billed before the package and `before` what it was billed before
+    this line. Volume that was above the estimate already is the matter of the acts and lines that
+    brought it: the line answers for its own excess. The rest is owed at `price`: the line's own, or
+    the approved one when R-02 has refused the line's.
+    """
+    after = before + volume
+    excess = after - max(before, approved.limit, prior)
+    if excess <= ZERO:
+        return None
+    return Breach(
+        "DOUBLE_BILLING",
+        f"Cumulative billed {approved.volume(after)} exceeds approved "
+        f"estimate limit {approved.volume(approved.limit)} by +{shown(excess, approved.price.unit_size)}",
+        _above(asked, price.of(volume - excess)),
+    )
+
+
+def grade_changed(line: KS2Line, item: EstimateItem, owed: Decimal, risk_ratio: Decimal) -> Breach | None:
+    """R-04: another grade than the approved one; R-19: a better one, without money.
+
+    The reserve is a share of what the line is owed once the proven overpayment is off: a rouble
+    already stopped is not held back a second time. A better grade of the same kind at the estimate's
+    price costs the customer nothing, but it is not what the design says: the designer agrees to the
+    change before payment.
     """
     stated = other_grade(line, item)
     if stated is None:
@@ -152,41 +228,9 @@ def grade_changed(line: KS2Line, item: EstimateItem, volume: Decimal, risk_ratio
     return Breach(
         "MATERIAL_SUBSTITUTION",
         f"Material grade substituted: billed {stated!r} vs approved .gge {item.material_grade!r} "
-        f"(estimated {int(risk_ratio * 100)}% risk reserve)",
-        to_kopeck(volume * item.unit_price * risk_ratio),
+        f"(estimated {shown(risk_ratio * 100)}% risk reserve)",
+        to_kopeck(max(owed, ZERO_RUB) * risk_ratio),
         reserve=True,
-    )
-
-
-def price_above(price: Decimal, item: EstimateItem, volume: Decimal, slack: Decimal) -> Breach | None:
-    """R-02: the act's price, in the estimate's unit, is not above the approved one."""
-    gap = price_gap(price, item.unit_price, volume, slack)
-    if gap <= ZERO:
-        return None
-    return Breach(
-        "PRICE_OVERCHARGE",
-        f"Scaled unit price {to_kopeck(price)} / {item.unit} "
-        f"exceeds approved estimate {item.unit_price} / {item.unit}",
-        gap,
-    )
-
-
-def volume_above(item: EstimateItem, before: Decimal, after: Decimal) -> Breach | None:
-    """R-01: the volume billed so far, the journal included, stays within the approved one.
-
-    Only what this line adds above the limit is its own: the volume over it before the line belongs
-    to the lines that brought it.
-    """
-    if after <= item.approved_qty:
-        return None
-    excess = after - max(before, item.approved_qty)
-    if excess <= ZERO:
-        return None
-    return Breach(
-        "DOUBLE_BILLING",
-        f"Cumulative billed {shown(after)} {item.unit} exceeds approved "
-        f"estimate limit {shown(item.approved_qty)} {item.unit} by +{shown(excess)}",
-        to_kopeck(excess * item.unit_price),
     )
 
 
@@ -195,30 +239,31 @@ def volume_above(item: EstimateItem, before: Decimal, after: Decimal) -> Breach 
 
 def correction_price(
     act: ParsedKS2Act,
-    item: EstimateItem,
-    price: Decimal,
-    paid_price: Decimal | None,
+    approved: Approved,
+    price: Price,
+    paid: Price | None,
     volume: Decimal,
-    slack: Decimal,
+    asked: Decimal,
 ) -> Breach | None:
     """R-14: the volume goes back at the price it was paid by.
 
-    The act of this package that the correction names knows that price (`paid_price`); for an act of
-    an earlier package it is None and the estimate's price stands.
+    The act of this package that the correction names knows that price (`paid`); for an act of an
+    earlier package it is None and the estimate's price stands. `volume` is negative, and so are the
+    sums. A correction at a lower price returns less than was paid, and the difference is money; at
+    a higher price it returns more, and the documents disagree without an overpayment.
     """
-    reference = item.unit_price if paid_price is None else paid_price
-    gap = price_gap(price, reference, volume, slack).copy_abs()
-    if not gap:
+    reference = approved.price if paid is None else paid
+    if not reference.dearer_than(price, volume) and not price.dearer_than(reference, volume):
         return None
     source = (
-        f"approved estimate price {item.unit_price} / {item.unit}"
-        if paid_price is None
-        else f"price {to_kopeck(paid_price)} / {item.unit} of act {act.ref_act_id!r}"
+        f"approved estimate price {approved.item.unit_price} / {approved.item.unit}"
+        if paid is None
+        else f"price {approved.per_unit(paid)} of act {act.ref_act_id!r}"
     )
     return Breach(
         "STORNO_PRICE_MISMATCH",
-        f"Storno price {to_kopeck(price)} / {item.unit} does not match {source} (price arbitrage blocked)",
-        gap,
+        f"Storno price {approved.per_unit(price)} does not match {source} (price arbitrage blocked)",
+        _above(asked, reference.of(volume)),
     )
 
 
@@ -234,7 +279,7 @@ def correction_grade(line: KS2Line, item: EstimateItem) -> Breach | None:
 
 
 def correction_within_its_act(
-    act: ParsedKS2Act, item: EstimateItem, billed: Decimal, returned: Decimal
+    act: ParsedKS2Act, approved: Approved, billed: Decimal, returned: Decimal
 ) -> Breach | None:
     """R-20: a correction reverses only what the act it names has billed.
 
@@ -245,51 +290,53 @@ def correction_within_its_act(
         return None
     return Breach(
         "STORNO_EXCEEDS_REF_ACT",
-        f"Storno reverses {shown(returned)} {item.unit} of position {item.key!r}, act {act.ref_act_id!r} "
-        f"billed {shown(billed)} {item.unit}",
+        f"Storno reverses {approved.volume(returned)} of position {approved.item.key!r}, "
+        f"act {act.ref_act_id!r} billed {approved.volume(billed)}",
     )
 
 
 def correction_within_volume(
-    act: ParsedKS2Act, item: EstimateItem, volume: Decimal, before: Decimal
+    act: ParsedKS2Act, approved: Approved, volume: Decimal, before: Decimal
 ) -> Breach | None:
-    """R-13: a correction cannot take back more than was ever billed."""
+    """R-13: a correction of an earlier act cannot take back more than the journal shows as billed."""
     if before + volume >= ZERO:
         return None
     return Breach(
         "EXCESSIVE_STORNO",
-        f"Storno adjustment {volume} {item.unit} (ref {act.ref_act_id}) "
-        f"exceeds previously billed cumulative {before} {item.unit}",
+        f"Storno adjustment {approved.volume(volume)} (ref {act.ref_act_id}) "
+        f"exceeds previously billed cumulative {approved.volume(before)}",
     )
 
 
 # --- the KS-6a journal ------------------------------------------------------------------------------
 
 
-def journal_volume_unplaced(
-    item: EstimateItem, same_code: Iterable[EstimateItem], unplaced: Decimal
-) -> Breach | None:
+def journal_volume_unplaced(code: str, volumes: str, same_code: Iterable[EstimateItem]) -> Breach:
     """R-21: every volume the journal states for a billed code belongs to a position of the estimate.
 
     Volume no position takes would be missing from the running total, and work already paid for could
     be billed again unseen.
     """
-    if unplaced <= ZERO:
-        return None
     return Breach(
         "KS6A_UNPLACED_VOLUME",
-        f"KS-6a volume {shown(unplaced)} of work code {item.code!r} matches no estimate position "
-        f"of that code ({listed(other.key for other in same_code)})",
+        f"KS-6a volume {volumes} of work code {code!r} matches no estimate position "
+        f"of that code ({listed(item.key for item in same_code)})",
     )
 
 
-def journal_volume_nameless(nameless: Decimal) -> Breach | None:
+def journal_volume_nameless(volumes: str) -> Breach:
     """R-21 for journal rows without a rate code that no position takes."""
-    if nameless <= ZERO:
-        return None
     return Breach(
         "KS6A_UNPLACED_VOLUME",
-        f"KS-6a volume {shown(nameless)} of rows without a rate code matches no estimate position",
+        f"KS-6a volume {volumes} of rows without a rate code matches no estimate position",
+    )
+
+
+def journal_unit_does_not_convert(item: EstimateItem, volumes: str) -> Breach:
+    """R-21 for a journal that measures a work by another quantity than the estimate."""
+    return Breach(
+        "KS6A_UNPLACED_VOLUME",
+        f"KS-6a volume {volumes} of estimate position {item.key!r} does not convert to {item.unit!r}",
     )
 
 
@@ -309,11 +356,12 @@ def vat_rate_on(estimate_rate: Decimal | None, act_date: date | None) -> Decimal
 
 
 def vat_of(base: Decimal, rate: Decimal) -> Decimal:
-    return to_kopeck(base * rate / Decimal("100"))
+    return to_kopeck(base * rate / 100)
 
 
 def act_drift(claimed: Decimal, expected: Decimal) -> Breach | None:
-    """R-06: kopecks added line by line, each within its tolerance, do not grow into a sum."""
+    """R-06: kopecks added line by line, each within its tolerance, do not grow into a sum. The two
+    sums are over the lines no other rule has taken money from: those are already counted in full."""
     drift = (claimed - expected).copy_abs()
     if drift <= ACT_DRIFT_TOLERANCE_RUB:
         return None
@@ -321,7 +369,7 @@ def act_drift(claimed: Decimal, expected: Decimal) -> Breach | None:
         "ACT_ARITHMETIC_DRIFT",
         f"Cumulative act arithmetic drift {drift} RUB exceeds {ACT_DRIFT_TOLERANCE_RUB} RUB "
         f"(claimed {claimed} vs expected {expected})",
-        max(claimed - expected, ZERO_RUB),
+        _above(claimed, expected),
     )
 
 
@@ -334,7 +382,7 @@ def act_vat(declared: Decimal, claimed: Decimal, rate: Decimal, on: date | None)
         "VAT_MISMATCH",
         f"Declared VAT {declared} RUB != expected {expected} RUB at {rate}%"
         + (f" for works of {on.isoformat()}" if on is not None else ""),
-        max(declared - expected, ZERO_RUB),
+        _above(declared, expected),
     )
 
 
@@ -346,17 +394,16 @@ def act_total(printed: Decimal, claimed: Decimal, lines: int) -> Breach | None:
     return Breach(
         "ACT_TOTAL_MISMATCH",
         f"Act total {printed} RUB != sum of its lines {claimed} RUB",
-        max(printed - claimed, ZERO_RUB),
+        _above(printed, claimed),
     )
 
 
-def act_gross(printed: Decimal, expected: Iterable[Decimal]) -> Breach | None:
+def act_gross(printed: Decimal, expected: Sequence[Decimal]) -> Breach | None:
     """R-07: «Всего по акту» is one of the sums the act's own rows give."""
-    sums = list(expected)
-    if any((printed - s).copy_abs() <= LINE_ARITHMETIC_TOLERANCE_RUB for s in sums):
+    if any((printed - s).copy_abs() <= LINE_ARITHMETIC_TOLERANCE_RUB for s in expected):
         return None
     return Breach(
         "ACT_TOTAL_MISMATCH",
-        f"Act total with VAT {printed} RUB != {' or '.join(str(s) for s in sums)} RUB",
-        max(printed - max(sums), ZERO_RUB),
+        f"Act total with VAT {printed} RUB != {' or '.join(str(s) for s in expected)} RUB",
+        _above(printed, max(expected)),
     )

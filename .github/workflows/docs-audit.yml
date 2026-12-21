@@ -43,7 +43,7 @@ jobs:
         run: |
           ruff check provero provero_ai reliability_lab tests scripts
           ruff format --check provero provero_ai reliability_lab tests scripts
-          mypy provero provero_ai
+          mypy provero provero_ai reliability_lab
           bandit -r provero provero_ai -ll
 
       - name: Run unit, integration & adversarial regression test suite (pytest)

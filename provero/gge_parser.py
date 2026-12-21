@@ -3,7 +3,7 @@
 `provero.gge_parser` is where the core's names have always been imported from; the code itself lives
 in modules of its own:
 
-- `figures`: exact figures, tolerances, the comparison of prices;
+- `figures`: exact figures and tolerances;
 - `keys`, `grades`: when two spellings of a code, a number or a material grade are one;
 - `strict_xml`: XML within safety limits;
 - `estimate`, `act`: the documents and their formats;
@@ -26,6 +26,7 @@ from provero.act import (
     KS2Line,
     ParsedKS2Act,
     corrections_after_their_acts,
+    in_order_of_events,
     parse_act_date,
     parse_ks2_act,
     parse_ks2_act_full,
@@ -46,11 +47,9 @@ from provero.figures import (
     LINE_ARITHMETIC_TOLERANCE_RUB,
     MAX_FIGURE,
     PRICE_ROUNDING_RUB,
-    price_gap,
-    price_rounding_slack,
 )
 from provero.grades import billed_grade, grade_above, grade_key
-from provero.journal import Ks6aJournal, prior_volumes, read_journal
+from provero.journal import JournalRow, Ks6aJournal, read_journal
 from provero.keys import act_key, code_key, has_no_rate_code, is_rate_code, position_key
 from provero.linking import EstimateIndex, listed
 from provero.rules import RULES, VAT_22_FROM, vat_rate_on
@@ -108,6 +107,7 @@ __all__ = [
     "ConstructionAuditResult",
     "EstimateIndex",
     "EstimateItem",
+    "JournalRow",
     "KS2Line",
     "Ks6aJournal",
     "ParsedEstimate",
@@ -122,6 +122,7 @@ __all__ = [
     "grade_above",
     "grade_key",
     "has_no_rate_code",
+    "in_order_of_events",
     "is_rate_code",
     "listed",
     "one_item_per_price",
@@ -131,9 +132,6 @@ __all__ = [
     "parse_ks2_act",
     "parse_ks2_act_full",
     "position_key",
-    "price_gap",
-    "price_rounding_slack",
-    "prior_volumes",
     "read_journal",
     "text_sha256",
     "vat_rate_on",

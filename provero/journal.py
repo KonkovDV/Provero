@@ -1,108 +1,176 @@
-"""The KS-6a journal: the volume every estimate position had before this package."""
+"""The KS-6a journal: the volume every estimate position had before this package.
+
+A row of the journal finds its position the way a line of an act does (`EstimateIndex.find`): the
+journal records acts, and the two must not read one work differently. Its volume counts in the unit
+the row states. What finds no position is not dropped: rows of a rate the estimate has, and rows
+without a rate, stop a package that bills such works (R-21); rows of other rates are named in the
+report as not taking part.
+"""
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Mapping
+import dataclasses
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
-from provero.estimate import EstimateItem
-from provero.figures import ZERO
+from provero.figures import ZERO, amount, read_figure, shown
 from provero.keys import code_key, is_rate_code, position_key
-from provero.linking import EstimateIndex
+from provero.linking import EstimateIndex, listed
+from provero.unit_normalizer import common_base
+
+
+@dataclass(frozen=True)
+class JournalRow:
+    """A work of the journal and its volume accepted before this package.
+
+    `unit` is the row's own; "" means the unit of the estimate position the row belongs to.
+    """
+
+    code: str
+    qty: Decimal
+    section: str = ""
+    position: str = ""
+    name: str = ""
+    unit: str = ""
+
+    @property
+    def key(self) -> str:
+        """What the row names: «section::code#position number», with its name in place of the code when
+        it has neither a code nor a number."""
+        work = self.code or ("" if self.position else self.name or "--")
+        place = f"{self.section}::{work}" if self.section else work
+        return f"{place}#{self.position}" if self.position else place
+
+
+# A journal comes as rows, or as the mapping 1C sends: «[section::]code[#position number]» -> volume
+# in the unit of the estimate.
+Journal = Mapping[str, Decimal] | Sequence[JournalRow]
+
+# The fields of a row in a JSON journal.
+ROW_FIELDS = ("code", "qty", "section", "position", "name", "unit")
 
 
 @dataclass(frozen=True)
 class Ks6aJournal:
-    """The KS-6a journal as the check reads it: volumes accepted before this package.
+    """The journal as the check uses it.
 
-    A key of the journal is «[section::]code[#position number]». `by_code` holds, for each rate code
-    of the estimate, what the journal states for a section and a position number, with "" where a key
-    names none. `strangers` are the keys that name nothing in the estimate, as the journal writes them:
-    their volume takes no part in the check, and the report names them. `nameless` is the volume of
-    those of them that name no rate either («--», «дог. цена»).
+    `volumes` are the volumes the estimate's positions take, by position key, in base units.
+    `unplaced` holds, by rate code, the rows of a rate the estimate has that name no one position of
+    it; `other_unit`, by position key, the rows whose unit does not convert to the estimate's;
+    `nameless`, the rows without a rate code that no position takes. `strangers` are the works that
+    are not in this estimate, as the journal names them.
     """
 
-    by_code: dict[str, dict[tuple[str, str], Decimal]]
+    volumes: dict[str, Decimal]
+    unplaced: dict[str, list[JournalRow]]
+    other_unit: dict[str, list[JournalRow]]
+    nameless: list[JournalRow]
     strangers: tuple[str, ...] = ()
-    nameless: Decimal = ZERO
 
 
-def read_journal(volumes: Mapping[str, Decimal], index: EstimateIndex) -> Ks6aJournal:
-    """Sort the journal's volumes by the estimate's rate codes.
-
-    Two keys that name one place, «1::ГЭСН06-01-001-01» and «1::ГЭСН 06-01-001-01», are two entries of
-    it, and their volumes add up: keeping only the last one would forget work already paid for.
-    """
-    by_code: dict[str, dict[tuple[str, str], Decimal]] = {}
+def read_journal(journal: Journal, index: EstimateIndex) -> Ks6aJournal:
+    """Every row of the journal at its position of the estimate, or in the list that says why not."""
+    volumes: dict[str, Decimal] = {}
+    unplaced: dict[str, list[JournalRow]] = {}
+    other_unit: dict[str, list[JournalRow]] = {}
+    nameless: list[JournalRow] = []
     strangers: list[str] = []
-    nameless = ZERO
+    for row in rows_of_mapping(journal, index) if isinstance(journal, Mapping) else journal:
+        item = index.find(row.code, row.section, row.position)
+        if item is not None:
+            sizes = common_base(row.unit or item.unit, item.unit)
+            if sizes is not None:
+                volumes[item.key] = volumes.get(item.key, ZERO) + row.qty * sizes[0]
+            elif row.qty:
+                other_unit.setdefault(item.key, []).append(row)
+        elif is_rate_code(row.code) and code_key(row.code) in index.by_code:
+            if row.qty:
+                unplaced.setdefault(code_key(row.code), []).append(row)
+        else:
+            strangers.append(row.key)
+            if row.qty and not is_rate_code(row.code):
+                nameless.append(row)
+    return Ks6aJournal(volumes, unplaced, other_unit, nameless, tuple(strangers))
+
+
+def rows_of_mapping(volumes: Mapping[str, Decimal], index: EstimateIndex) -> list[JournalRow]:
+    """The rows of a journal written as «[section::]code[#position number]» -> volume.
+
+    The official form prints positions, sections and their sums side by side, so one volume may be
+    stated more than once: «1::X» is the sum of «1::X#3» and «1::X#7», and «X» is the sum over the
+    sections. A sum counts only by what its parts leave of it. The estimate may hold a rate outside
+    any section: then «X» names that position and is no sum.
+    """
+    rows: list[JournalRow] = []
+    # (rate code, section) -> what the numbered keys state, and what the key without a number does.
+    parts: dict[tuple[str, str], Decimal] = {}
+    sums: dict[tuple[str, str], tuple[JournalRow, Decimal]] = {}
     for raw_key, qty in volumes.items():
         section, _, tail = raw_key.rpartition("::")
         section, code, number = section.strip(), tail, ""
         if code_key(tail) not in index.by_code and "#" in tail:
-            code, _, raw_number = tail.rpartition("#")
-            number = position_key(raw_number)
-        key = code_key(code)
-        placed = key in index.by_code
-        if not is_rate_code(code):
-            # «--» or «дог. цена» names no rate: the estimate position number says whose volume it is.
-            item = index.find(code, section, number)
-            if item is not None:
-                key, section = code_key(item.code), item.section
-            placed = item is not None or (placed and not number)
-            nameless += ZERO if placed else qty
-        if not placed:
-            strangers.append(raw_key)
-            continue
-        places = by_code.setdefault(key, {})
-        places[(section, number)] = places.get((section, number), ZERO) + qty
-    return Ks6aJournal(by_code, tuple(strangers), nameless)
-
-
-def prior_volumes(
-    items: list[EstimateItem], stated: Mapping[tuple[str, str], Decimal]
-) -> tuple[dict[str, Decimal], Decimal]:
-    """The volume every estimate position of one rate code had before this package, and the volume of
-    that code no position takes (R-21).
-
-    `items` are all positions with the code, `stated` what the journal says of it. A position takes
-    the volume the journal gives its section; where the estimate has the code several times in that
-    section, the volume of its own position numbers; a code in a single position takes everything
-    said without a section. The journal may say more: a bare code while the estimate holds it in
-    several places, or a section the estimate does not have. That volume would be left out of the
-    check without a word, and work already paid for could be billed again unseen. The official KS-6a
-    form writes positions, sections and their sums side by side, so a sum counts once, and only what
-    exceeds the volume the positions take is unplaced.
-    """
-    sums: dict[str, Decimal] = {}  # section -> the volume stated for it, by itself or by its positions
-    numbered: dict[str, Decimal] = {}
-    for (section, number), qty in stated.items():
-        if number:
-            numbered[section] = numbered.get(section, ZERO) + qty
+            code, _, number = tail.rpartition("#")
+        row = JournalRow(code, qty, section, number.strip())
+        place = (code_key(code), section)
+        if position_key(number) or not is_rate_code(code):
+            rows.append(row)
+            parts[place] = parts.get(place, ZERO) + qty
+        elif place in sums:  # two spellings of one key: two entries of it
+            sums[place] = (sums[place][0], sums[place][1] + qty)
         else:
-            sums[section] = qty
-    for section, qty in numbered.items():
-        sums[section] = max(sums.get(section, ZERO), qty)
-    whole = sums.pop("", ZERO)
-    total = max(whole, sum(sums.values(), ZERO))
+            sums[place] = (row, qty)
+    in_sections: dict[str, Decimal] = {}
+    for code, section in dict.fromkeys((*parts, *sums)):
+        if section:
+            stated = sums[(code, section)][1] if (code, section) in sums else ZERO
+            whole = max(stated, parts.get((code, section), ZERO))
+            in_sections[code] = in_sections.get(code, ZERO) + whole
+    for (code, section), (row, qty) in sums.items():
+        rest = qty - parts.get((code, section), ZERO)
+        if not section and (code, "") not in index.in_section:
+            rest -= in_sections.get(code, ZERO)
+        if rest > ZERO or qty == ZERO:
+            rows.append(JournalRow(row.code, max(rest, ZERO), row.section))
+    return rows
 
-    in_section = Counter(item.section for item in items)
-    # A number two positions share says nothing about either.
-    owners = Counter((item.section, n) for item in items for n in item.numbers)
-    owners_anywhere = Counter(n for item in items for n in item.numbers)
-    taken: dict[str, Decimal] = {}
-    for item in items:
-        if item.section and item.section in sums:
-            if in_section[item.section] == 1:
-                taken[item.key] = sums[item.section]
-            else:
-                own = (n for n in item.numbers if owners[(item.section, n)] == 1)
-                taken[item.key] = sum((stated.get((item.section, n), ZERO) for n in own), ZERO)
-        elif len(items) == 1 or (not item.section and in_section[""] == 1):
-            taken[item.key] = whole
-        else:
-            own = (n for n in item.numbers if owners_anywhere[n] == 1)
-            taken[item.key] = sum((stated.get(("", n), ZERO) for n in own), ZERO)
-    return taken, max(total - sum(taken.values(), ZERO), ZERO)
+
+def checked_journal(journal: Journal) -> Journal:
+    """The journal with every volume read as a figure, or the input error that names its row."""
+    if isinstance(journal, Mapping):
+        return {str(key): read_figure(qty, f"ks6a.{key}") for key, qty in journal.items()}
+    return [dataclasses.replace(row, qty=read_figure(row.qty, f"ks6a.{row.key}")) for row in journal]
+
+
+def journal_of_json(payload: object) -> Journal:
+    """A journal out of JSON: an object of volumes by work, or an array of rows."""
+    if isinstance(payload, dict):
+        return checked_journal(payload)
+    if not isinstance(payload, list):
+        raise ValueError("KS-6a JSON must be an object of volumes by work code or an array of rows")
+    return rows_of_json(payload)
+
+
+def rows_of_json(payload: Sequence[object]) -> list[JournalRow]:
+    """The rows of a JSON journal: objects with the fields of ROW_FIELDS, «qty» and a name of the
+    work («code», «position» or «name») among them."""
+    rows: list[JournalRow] = []
+    for place, raw in enumerate(payload, start=1):
+        if not isinstance(raw, dict) or not set(raw) <= set(ROW_FIELDS):
+            raise ValueError(f"KS-6a row {place} must be an object with the fields {', '.join(ROW_FIELDS)}")
+        text = {name: str(raw.get(name) or "").strip() for name in ROW_FIELDS if name != "qty"}
+        if not (text["code"] or text["position"] or text["name"]):
+            raise ValueError(f"KS-6a row {place} names no work: it needs a code, a position or a name")
+        qty = raw.get("qty")
+        if isinstance(qty, bool) or not isinstance(qty, (str, int, float, Decimal)):
+            raise ValueError(f"KS-6a row {place} has no volume in the field qty")
+        rows.append(JournalRow(qty=read_figure(qty, f"ks6a.{place}"), **text))
+    return rows
+
+
+def volumes_text(rows: Sequence[JournalRow]) -> str:
+    """The volumes of rows for a message, added up by unit: «5.5 × 100 м3, 3 м3»."""
+    by_unit: dict[str, Decimal] = {}
+    for row in rows:
+        by_unit[row.unit] = by_unit.get(row.unit, ZERO) + row.qty
+    return listed(amount(shown(qty), unit) for unit, qty in by_unit.items())

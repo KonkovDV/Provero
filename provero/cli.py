@@ -25,6 +25,7 @@ from typing import Any
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.gge_parser import decode_xml_bytes, parse_act_date
+from provero.journal import Journal, journal_of_json
 from provero.kernel import ProveroKernel
 from provero.messages_ru import detail_ru
 from provero.model_matches import ModelMatches, load_model_matches
@@ -145,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         "--ks6a",
         type=Path,
         default=None,
-        help="Журнал КС-6а с уже оплаченными объёмами: .json, .xlsx, .csv",
+        help="Журнал КС-6а с уже принятыми объёмами, без проверяемых актов: .json, .xlsx, .csv",
     )
     p_audit.add_argument(
         "--known-acts",
@@ -371,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
             gge_xml = decode_xml_bytes(args.gge.read_bytes(), args.gge.name)
             ks2_list = [read_ks2_text(p) for p in args.ks2]
 
-            prior_ks6a: dict[str, Decimal] | None = None
+            prior_ks6a: Journal | None = None
             if args.no_prior_acts and args.ks6a:
                 raise ValueError("--no-prior-acts and --ks6a exclude each other")
             if args.no_prior_acts:
@@ -380,15 +381,8 @@ def main(argv: list[str] | None = None) -> int:
                 if args.ks6a.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
                     prior_ks6a = load_tabular_ks6a(args.ks6a)
                 else:
-                    raw = loads_strict(args.ks6a.read_text(encoding="utf-8"))
-                    if not isinstance(raw, dict):
-                        raise ValueError("--ks6a JSON must be a flat object mapping code -> quantity")
-                    prior_ks6a = {}
-                    for k, v in raw.items():
-                        dec = _parse_optional_decimal(v, f"ks6a.{k}")
-                        if dec is None or not dec.is_finite() or dec < Decimal("0"):
-                            raise ValueError(f"Invalid KS-6a quantity for {k!r}: {v!r}")
-                        prior_ks6a[str(k)] = dec
+                    raw = loads_strict(args.ks6a.read_text(encoding="utf-8"), exact_fractions=True)
+                    prior_ks6a = journal_of_json(raw)
 
             supp_text = args.supplement.read_text(encoding="utf-8") if args.supplement else ""
             proposed_iban: TaintedValue | None = None

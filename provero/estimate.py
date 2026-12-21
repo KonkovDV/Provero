@@ -18,7 +18,15 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
-from provero.figures import HALF_KOPECK, KOPECK, ZERO, quotient, read_figure, read_index
+from provero.figures import (
+    HALF_KOPECK,
+    ZERO,
+    exact,
+    quotient,
+    read_figure,
+    read_index,
+    to_kopeck,
+)
 from provero.grades import GRADE_IN_NAME, grade_key
 from provero.keys import code_key, is_rate_code, position_key
 from provero.strict_xml import (
@@ -86,8 +94,9 @@ class EstimateItem:
     # or its place among them, «(2)», when the estimate gives them no numbers of their own.
     variant: str = ""
 
-    @property
+    @functools.cached_property
     def key(self) -> str:
+        """What names the position everywhere: «section::code», with its number when a rate repeats."""
         place = f"{self.section}::{self.code}" if self.section else self.code
         return f"{place}#{self.variant}" if self.variant else place
 
@@ -182,7 +191,7 @@ def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> Est
         unit=path_text(body, "Unit") or "",
         material_grade=named.group(0) if named else "",
         approved_qty=qty,
-        unit_price=unit_price.quantize(KOPECK),
+        unit_price=to_kopeck(unit_price),
         section=section,
         price_index=ratio or Decimal("1"),
         position=path_text(body, "Num") or "",
@@ -277,6 +286,7 @@ def _priced_apart(members: list[EstimateItem]) -> list[EstimateItem]:
     return out if len(out) == 1 else [dataclasses.replace(item, variant=item.position) for item in out]
 
 
+@exact
 def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
     """Parse Minstroy .gge (compact or hierarchical RIM/BIM/VOR) or Grand-Smeta XML."""
     root = parse_xml(gge_xml)
@@ -355,9 +365,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
             if raw_curr_price is not None:
                 unit_price = read_figure(raw_curr_price, f"{code}.unitPrice")
             elif raw_base_price is not None:
-                unit_price = (read_figure(raw_base_price, f"{code}.basePrice") * item_index).quantize(
-                    Decimal("0.01")
-                )
+                unit_price = to_kopeck(read_figure(raw_base_price, f"{code}.basePrice") * item_index)
             else:
                 raw_total_cost = child_text(node, *ESTIMATE_COST_FIELDS)
                 if raw_total_cost is None:
@@ -365,7 +373,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
                 total_cost = read_figure(raw_total_cost, f"{code}.Cost")
                 if approved_qty <= 0:
                     raise ValueError(f"Cannot derive unitPrice when quantity <= 0 for {code}")
-                unit_price = quotient(total_cost, approved_qty, f"{code}.Cost").quantize(KOPECK)
+                unit_price = to_kopeck(quotient(total_cost, approved_qty, f"{code}.Cost"))
 
             positions.append(
                 EstimateItem(
