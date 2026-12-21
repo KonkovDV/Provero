@@ -140,6 +140,21 @@ def _vat_day_note(kernel_report: dict[str, Any]) -> str | None:
     )
 
 
+def _journal_note(kernel_report: dict[str, Any]) -> str | None:
+    """The journal's rate codes that the estimate does not have. The journal of a building covers all
+    its estimates, so such a code is no reason to stop; a slip in a code of this estimate looks the
+    same and leaves accepted volume out of the check, so a person reads the list."""
+    rows = kernel_report["audit"].get("ks6a_not_in_estimate") or []
+    if not rows:
+        return None
+    shown = ", ".join(str(row) for row in rows[:8])
+    more = f" и ещё {len(rows) - 8}" if len(rows) > 8 else ""
+    return (
+        f"В журнале КС-6а есть шифры, которых нет в этой смете: {shown}{more}. Их объёмы в проверку не "
+        "вошли. Убедитесь, что это работы по другой смете, а не опечатка в шифре."
+    )
+
+
 def _model_matches_rows(kernel_report: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Lines checked by a position a person confirmed, and proposals still waiting for a person."""
     applied = list(kernel_report["audit"].get("model_matches") or [])
@@ -278,9 +293,9 @@ def render_shadow_audit_markdown(
             f"{_fmt_rub(audit['total_claimed_vat_rub'])} и {_fmt_rub(audit['total_claimed_gross_rub'])} |"
         )
 
-    vat_note = _vat_day_note(kernel_report)
-    if vat_note:
-        lines.extend(["", f"> {vat_note}"])
+    for note in (_vat_day_note(kernel_report), _journal_note(kernel_report)):
+        if note:
+            lines.extend(["", f"> {note}"])
     lines.extend(["", f"{ADVICE_NOTE}", "", "## 2. Расхождения", ""])
     if not findings:
         lines.append(NO_FINDINGS_RU if audit.get("prior_volumes_known", False) else NO_FINDINGS_NO_KS6A_RU)
@@ -458,8 +473,8 @@ def render_shadow_audit_html(
             "</tr></thead><tbody>" + "".join(rows_html) + "</tbody></table></div>"
         )
 
-    vat_note = _vat_day_note(kernel_report)
-    vat_note_html = f"<p class='note'>{esc(vat_note)}</p>" if vat_note else ""
+    notes = (_vat_day_note(kernel_report), _journal_note(kernel_report))
+    notes_html = "".join(f"<p class='note'>{esc(note)}</p>" for note in notes if note)
 
     proto_block = ""
     if protocol_1c is not None:
@@ -530,7 +545,7 @@ def render_shadow_audit_html(
       <div class="kpi"><div class="kpi-v red">{esc(_fmt_rub(total_block))}</div><div class="kpi-l">Остановлено до оплаты</div></div>
     </div>
 
-    {vat_note_html}
+    {notes_html}
     <h2>Расхождения</h2>
     {findings_html}
     {_model_matches_html(kernel_report, esc)}

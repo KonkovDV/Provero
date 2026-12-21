@@ -18,13 +18,16 @@ import pytest
 from provero.gge_parser import (
     _ITEM_FIELDS,
     _LINE_FIELDS,
+    EstimateIndex,
     EstimateItem,
     _attr_ci,
     _attr_fields,
-    _resolve_estimate_item,
     audit_construction_package,
-    estimate_code_index,
-    estimate_position_index,
+    code_key,
+    has_no_rate_code,
+    is_rate_code,
+    one_item_per_price,
+    position_key,
 )
 from provero.unit_normalizer import conversion_factor, parse_unit
 from reliability_lab import scale
@@ -57,34 +60,62 @@ def test_one_pass_reads_every_field_as_the_case_insensitive_lookup_does(fields: 
 
 
 def _random_estimate(rng: random.Random) -> dict[str, EstimateItem]:
-    items: dict[str, EstimateItem] = {}
-    for n in range(rng.randint(1, 40)):
-        item = EstimateItem(
-            code=rng.choice(["ГЭСН 06-01-001-01", "гэсн06-01-001-01", "ФЕР 01-01", f"C-{n}"]),
-            name="",
+    codes = ["ГЭСН 06-01-001-01", "гэсн06-01-001-01", "ФЕР 01-01", "дог. цена", "--"]
+    return one_item_per_price(
+        EstimateItem(
+            code=rng.choice([*codes, f"C-{n}"]),
+            name=rng.choice(["", "Доставка", "Уборка"]),
             unit="м3",
             material_grade="",
             approved_qty=Decimal(10),
-            unit_price=Decimal("1.00"),
+            unit_price=rng.choice([Decimal("1.00"), Decimal("5.00")]),
             section=rng.choice(["", "", "1", "2"]),
-            position=rng.choice(["", "1", "2", "3", "4", str(n)]),
+            position=rng.choice(["", "1", "2", "3", "4", str(n), f"{n}."]),
         )
-        items.setdefault(item.key, item)
-    return items
+        for n in range(rng.randint(1, 40))
+    )
 
 
-def test_the_position_index_links_lines_as_the_scan_of_the_estimate_did() -> None:
+def _scan(items: dict[str, EstimateItem], code: str, section: str, position: str) -> EstimateItem | None:
+    """The estimate position a line names, found by reading the whole estimate for the line."""
+    number = position_key(position)
+    numbered = [i for i in items.values() if number and number in i.numbers]
+    # A section of the estimate narrows a number down; one it does not have says nothing.
+    if section and any(i.section == section for i in items.values()):
+        numbered_here = [i for i in numbered if i.section in (section, "")]
+    else:
+        numbered_here = numbered
+    if has_no_rate_code(code):
+        return numbered_here[0] if len(numbered_here) == 1 else None
+    same_code = [i for i in items.values() if code_key(i.code) == code_key(code)]
+    here = [i for i in same_code if i.section == section] or same_code
+    if len(here) == 1 and (is_rate_code(code) or not number):
+        return here[0]
+    cited = [i for i in here if any(i is n for n in numbered)]
+    if len(cited) == 1:
+        return cited[0]
+    if is_rate_code(code) or not number:
+        return None
+    # «дог. цена» is no rate code: the number decides, unless it points away from the only such position.
+    if not here:
+        return numbered_here[0] if len(numbered_here) == 1 else None
+    return here[0] if len(here) == 1 and not numbered_here else None
+
+
+def test_the_index_links_lines_as_a_scan_of_the_estimate_does() -> None:
     rng = random.Random(SEED)
+    linked = 0
     for _ in range(400):
         items = _random_estimate(rng)
-        by_code, by_position = estimate_code_index(items), estimate_position_index(items)
+        index = EstimateIndex(items)
         for _ in range(20):
-            code = rng.choice(["--", "—", "", " - ", "ГЭСН 06-01-001-01", "C-3", "нет такого"])
+            code = rng.choice(["--", "—", "", " - ", "ГЭСН 06-01-001-01", "Дог.цена", "C-3", "нет такого"])
             section = rng.choice(["", "1", "2", "3"])
-            position = rng.choice(["", "1", "2", "3", "4", "7"])
-            scanned = _resolve_estimate_item(items, by_code, code, section, position)
-            indexed = _resolve_estimate_item(items, by_code, code, section, position, by_position=by_position)
-            assert indexed is scanned
+            position = rng.choice(["", "1", "2.", "3", "4", "7"])
+            found = index.find(code, section, position)
+            assert found is _scan(items, code, section, position)
+            linked += found is not None
+    assert linked > 1000
 
 
 class _NoScan(dict[str, EstimateItem]):
@@ -102,16 +133,11 @@ def test_a_line_with_no_rate_code_is_linked_without_scanning_the_estimate() -> N
         unit_price=Decimal("1.00"),
         position="7",
     )
-    items = _NoScan({item.key: item})
-    found = _resolve_estimate_item(
-        items,
-        estimate_code_index(dict(items)),
-        "--",
-        "",
-        "7",
-        by_position=estimate_position_index(dict(items)),
-    )
-    assert found is item
+    index = EstimateIndex({item.key: item})
+    assert index.find("--", "", "7") is item  # the first line builds the index of position numbers
+    index.items = _NoScan({item.key: item})
+    assert index.find("--", "", "7.") is item
+    assert index.find("гэсн06-01-001-01", "", "") is item
 
 
 def test_a_hand_made_act_against_a_large_estimate_finds_exactly_its_one_overrun() -> None:

@@ -57,6 +57,9 @@ _JSON = {
 }
 
 
+_AND_MORE = re.compile(r" and (\d+) more$")
+
+
 def _unquote(value: str) -> str:
     """'A400' -> «A400» (a Python repr of a str becomes Russian quotes)."""
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
@@ -115,6 +118,30 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Код работ {code} есть в нескольких разделах сметы: в строке КС-2 нужно указать раздел",
         ),
         (
+            rf"^Work code (?P<code>{_Q}) is not in estimate section (?P<section>{_Q}) but in sections "
+            r"(?P<names>.+); KS-2 line must name one of them$",
+            "Кода работ {code} нет в разделе сметы {section}, он есть в других разделах: {names}. "
+            "В строке КС-2 нужен раздел из сметы",
+        ),
+        (
+            rf"^Work code (?P<code>{_Q}) is in one estimate section at several prices, units or grades "
+            r"\(positions (?P<names>.+)\); KS-2 line must cite the estimate position number$",
+            "Код работ {code} стоит в одном разделе сметы с разной ценой, единицей или маркой "
+            "(позиции {names}): в строке КС-2 нужен «Номер позиции по смете»",
+        ),
+        (
+            rf"^Work code (?P<code>{_Q}) is in one estimate section more than once, and not every position "
+            r"of it has a number of its own$",
+            "Код работ {code} стоит в одном разделе сметы несколько раз, и не у каждой позиции есть свой "
+            "номер: это могут быть разные работы или одна, выгруженная дважды. Выгрузите смету с номерами "
+            "позиций",
+        ),
+        (
+            rf"^Work code (?P<code>{_Q}) and position number (?P<number>{_Q}) name two different "
+            r"estimate positions$",
+            "Код работ {code} и номер позиции {number} в строке акта указывают на разные позиции сметы",
+        ),
+        (
             rf"^Act total (?P<printed>{_NUM}) RUB != sum of its lines (?P<lines>{_NUM}) RUB$",
             "«Итого» в акте {printed} ₽, а сумма его строк {lines} ₽",
         ),
@@ -146,6 +173,11 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Акт {act} повторяется в пакете: повторная подача заблокирована",
         ),
         (
+            rf"^Act (?P<act>{_Q}) is already among the accepted acts \(replay blocked\)$",
+            "Акт {act} уже есть среди принятых: повторная подача остановлена. Если акт подан впервые, "
+            "проверьте список принятых актов и номер этого акта",
+        ),
+        (
             rf"^Storno act (?P<act>{_Q}) references unknown or unverified base act (?P<ref>{_Q}) "
             r"\(not in known_prior_act_ids or prior verified acts\)$",
             "Сторно-акт {act} ссылается на неизвестный или непроверенный акт {ref}: "
@@ -156,6 +188,12 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             rf"(?P<ref>{_NUM}) / (?P=unit) \(price arbitrage blocked\)$",
             "Цена в сторно {price} ₽ за {unit} не совпадает с ценой сметы {ref} ₽ за {unit}: "
             "сторно по другой цене заблокировано",
+        ),
+        (
+            rf"^Storno price (?P<price>{_NUM}) / (?P<unit>.*?) does not match price (?P<paid>{_NUM}) / "
+            rf"(?P=unit) of act (?P<ref>{_Q}) \(price arbitrage blocked\)$",
+            "Цена в сторно {price} ₽ за {unit} не совпадает с ценой {paid} ₽ за {unit}, по которой работы "
+            "предъявлены в акте {ref}: сторно по другой цене заблокировано",
         ),
         (
             rf"^Storno material grade (?P<billed>{_Q}) does not match approved (?P<approved>{_Q})$",
@@ -173,10 +211,15 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         ),
         (
             rf"^KS-6a volume (?P<qty>{_NUM}) of work code (?P<code>{_Q}) matches no estimate position "
-            r"of that code \((?P<keys>.+)\)$",
+            r"of that code \((?P<names>.+)\)$",
             "В журнале КС-6а объём {qty} по шифру {code} не относится ни к одной позиции сметы с этим "
-            "шифром ({keys}): прошлый объём не учесть, повторное предъявление не проверить. Нужен журнал "
-            "по разделам сметы",
+            "шифром ({names}): прошлый объём не учесть, повторное предъявление не проверить. Нужен журнал "
+            "по разделам и номерам позиций сметы",
+        ),
+        (
+            rf"^KS-6a volume (?P<qty>{_NUM}) of rows without a rate code matches no estimate position$",
+            "В журнале КС-6а объём {qty} записан строками без шифра, и номер позиции по смете у них не "
+            "указан или не найден: прошлый объём не учесть, повторное предъявление не проверить",
         ),
         (
             r"^No KS-2 acts supplied; empty package cannot be marked VERIFIED$",
@@ -471,6 +514,9 @@ def _fields(groups: dict[str, str]) -> dict[str, str]:
         # 2026-01-31 -> «31 января 2026 года»: a dotted date would read as a decimal number below.
         year, month, day = groups["day"].split("-")
         fields["day"] = f"{int(day)} {_MONTHS[int(month) - 1]} {year} года"
+    if "names" in fields:
+        # «1, 2, 5 and 3 more» as gge_parser.listed writes it.
+        fields["names"] = _AND_MORE.sub(r" и ещё \1", groups["names"]).replace("(no section)", "вне разделов")
     if "jsonwhat" in fields:
         fields["jsonwhat"] = _JSON.get(groups["jsonwhat"], groups["jsonwhat"])
     if "unit" in fields:

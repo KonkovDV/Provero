@@ -696,15 +696,14 @@ def test_f07_late_doctype_after_2048_chars_rejected() -> None:
 
 
 def test_f10_f15_f16_dedup_duplicate_code_empty_package_and_salami() -> None:
-    # F-15: Duplicate code in .gge rejected
+    # F-15: a code given twice without position numbers never adds up to a larger limit
     dup_gge = '<GgeEstimate objectId="D"><Item code="A" unit="м3" qty="10" unitPrice="100"/><Item code="A" unit="м3" qty="99" unitPrice="100"/></GgeEstimate>'
-    assert (
-        audit_construction_package(
-            dup_gge,
-            ['<KS2Act actId="1"><Line code="A" unit="м3" qty="1" unitPrice="100" total="100"/></KS2Act>'],
-        ).verdict
-        == "BLOCKED_MALFORMED"
+    res_dup = audit_construction_package(
+        dup_gge,
+        ['<KS2Act actId="1"><Line code="A" unit="м3" qty="1" unitPrice="100" total="100"/></KS2Act>'],
     )
+    assert res_dup.verdict == "BLOCKED_OVERPAYMENT"
+    assert [f.finding_type for f in res_dup.findings] == ["AMBIGUOUS_SECTION_CODE"]
 
     # F-16: Empty acts list rejected
     ok_gge = '<GgeEstimate objectId="O"><Item code="A" unit="м3" grade="B25" qty="10" unitPrice="100.00"/></GgeEstimate>'

@@ -12,6 +12,7 @@ from reliability_lab.runner import (
     conservation_violations,
     contract_violations,
     journal_violations,
+    replay_violations,
     storno_violations,
 )
 
@@ -106,33 +107,54 @@ def test_the_correction_check_reads_the_acts_as_the_audit_does() -> None:
     ]
 
 
-def test_the_correction_check_leaves_out_a_billed_line_the_audit_stopped() -> None:
-    # A line in «1000 м3» that comes to ten quadrillion м3 is stopped (R-03) and bills nothing: the
-    # outside check does not count it either, so a correction that takes more than the rest is caught.
+def test_the_correction_check_leaves_out_a_line_the_audit_stopped() -> None:
+    # The first line of the correction is at another price and is stopped (R-14): it takes nothing
+    # back, so the second one, for all the act billed, is within the act. The outside check agrees;
+    # had the audit let both lines through, it would be caught.
     gge = '<GgeEstimate objectId="OBJ-R"><Item code="GESN-01" unit="м3" qty="1000" unitPrice="100.00"/></GgeEstimate>'
     act = (
         '<KS2Act actId="KS2-1">'
-        '<Line lineNo="1" code="GESN-01" unit="1000 м3" qty="9999999999999" unitPrice="1.00" total="9999999999999.00"/>'
-        '<Line lineNo="2" code="GESN-01" unit="м3" qty="10" unitPrice="100.00" total="1000.00"/>'
+        '<Line lineNo="1" code="GESN-01" unit="м3" qty="10" unitPrice="100.00" total="1000.00"/>'
         "</KS2Act>"
     )
     storno = (
         '<KS2Act actId="ST-1" actType="STORNO" refActId="KS2-1">'
-        '<Line lineNo="1" code="GESN-01" unit="м3" qty="-11" unitPrice="100.00" total="-1100.00"/>'
+        '<Line lineNo="1" code="GESN-01" unit="м3" qty="-8" unitPrice="50.00" total="-400.00"/>'
+        '<Line lineNo="2" code="GESN-01" unit="м3" qty="-10" unitPrice="100.00" total="-1000.00"/>'
         "</KS2Act>"
     )
-    res = audit_construction_package(
-        gge, [act, storno], prior_ks6a_cumulative={}, known_prior_act_ids={"KS2-1"}
-    )
+    res = audit_construction_package(gge, [act, storno], prior_ks6a_cumulative={})
     assert [(f.act_id, f.line_no, f.finding_type) for f in res.findings] == [
-        ("KS2-1", 1, "UNIT_MISMATCH"),
-        ("ST-1", 1, "STORNO_EXCEEDS_REF_ACT"),
+        ("ST-1", 1, "STORNO_PRICE_MISMATCH"),
     ]
-    missed = dataclasses.replace(
-        res, findings=[f for f in res.findings if f.finding_type != "STORNO_EXCEEDS_REF_ACT"]
-    )
+    assert storno_violations(gge, [act, storno], res) == []
+    missed = dataclasses.replace(res, findings=[])
     assert storno_violations(gge, [act, storno], missed) == [
         "a correction reverses more of GESN-01 than act KS2-1 billed"
+    ]
+
+
+def test_the_replay_check_wants_r11_exactly_where_a_number_repeats() -> None:
+    gge = '<GgeEstimate objectId="OBJ-D"><Item code="GESN-01" unit="м3" qty="1000" unitPrice="100.00"/></GgeEstimate>'
+    act = (
+        '<KS2Act actId="КС-7"><Line lineNo="1" code="GESN-01" unit="м3" qty="10" '
+        'unitPrice="100.00" total="1000.00"/></KS2Act>'
+    )
+    # The accepted act is written «KC-7», in Latin letters.
+    for acts, accepted, repeated in (
+        ([act], None, False),
+        ([act], {"KC-8"}, False),
+        ([act], {"KC-7"}, True),
+        ([act, act], None, True),
+    ):
+        res = audit_construction_package(gge, acts, prior_ks6a_cumulative={}, known_prior_act_ids=accepted)
+        assert any(f.finding_type == "DUPLICATE_ACT_ID" for f in res.findings) is repeated
+        assert replay_violations(acts, res, accepted) == []
+    # An audit that let the accepted act through is caught.
+    passed = audit_construction_package(gge, [act], prior_ks6a_cumulative={})
+    assert replay_violations([act], passed, {"KC-7"}) == [
+        "an accepted act KC-7 is checked again as a new one",
+        "R-11 disagrees with the numbers of the acts",
     ]
 
 

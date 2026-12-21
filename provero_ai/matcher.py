@@ -14,7 +14,7 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import MAX_EMAX, MIN_EMIN, Context, Decimal
 from functools import lru_cache
@@ -96,7 +96,7 @@ def load_policy(method: str) -> Policy | None:
     return Policy(**rule) if rule else None
 
 
-def candidates_from(items: dict[str, EstimateItem]) -> list[Candidate]:
+def candidates_from(items: Mapping[str, EstimateItem]) -> list[Candidate]:
     return [
         Candidate(key=i.key, code=i.code, name=i.name, unit=i.unit, section=i.section, position=i.position)
         for i in items.values()

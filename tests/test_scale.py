@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pickle
+from pathlib import Path
+
 from reliability_lab import scale
 
 
@@ -142,24 +145,25 @@ def test_the_differential_report_names_every_kind_of_input() -> None:
 def test_the_differential_sorts_changes_by_the_lines_they_touch() -> None:
     from reliability_lab.differential import classify
 
-    rule = ["h1", ["STORNO_EXCEEDS_REF_ACT"], {"ST|1": ["x", ["STORNO_EXCEEDS_REF_ACT"]]}, ""]
-    same = ["h0", [], {}, ""]
+    # An outcome: its digest, whether an expected finding is in it, its lines, the type of its error.
+    rule = ["h1", True, {"ST|1": ["x", ["STORNO_EXCEEDS_REF_ACT"], True]}, ""]
+    same = ["h0", False, {}, ""]
     # R-20 instead of R-13 on the same line is the new rule; a new finding on another line is not.
     before = [
         same,
-        ["h2", ["EXCESSIVE_STORNO"], {"ST|1": ["y", ["EXCESSIVE_STORNO"]]}, ""],
-        ["h3", [], {}, "InvalidOperation"],
+        ["h2", False, {"ST|1": ["y", ["EXCESSIVE_STORNO"], False]}, ""],
+        ["h3", False, {}, "InvalidOperation"],
         same,
         same,
     ]
     after = [
         same,
         rule,
-        ["h4", ["STORNO_EXCEEDS_REF_ACT"], {**rule[2], "A|2": ["z", ["DOUBLE_BILLING"]]}, ""],
-        ["h5", ["PRICE_OVERCHARGE"], {"A|1": ["w", ["PRICE_OVERCHARGE"]]}, ""],
+        ["h4", True, {**rule[2], "A|2": ["z", ["DOUBLE_BILLING"], False]}, ""],
+        ["h5", False, {"A|1": ["w", ["PRICE_OVERCHARGE"], False]}, ""],
         rule,
     ]
-    report = classify(before, after, ["a", "b", "c", "d", "e"], ["STORNO_EXCEEDS_REF_ACT"])
+    report = classify(before, after, ["a", "b", "c", "d", "e"])
     assert (report["differences"], report["explained"], report["mixed"], report["unexplained"]) == (
         4,
         2,
@@ -170,11 +174,43 @@ def test_the_differential_sorts_changes_by_the_lines_they_touch() -> None:
     assert report["first_unexplained"] == ["d"] and report["base_errors_fixed"] == 1
     # A false finding that the newer version no longer gives is explained too.
     gone = classify(
-        [["h7", ["UNVERIFIED_STORNO_REF"], {"S|0": ["q", ["UNVERIFIED_STORNO_REF"]]}, ""]],
-        [["h8", [], {}, ""]],
-        ["f"],
-        ["UNVERIFIED_STORNO_REF"],
+        [["h7", True, {"S|0": ["q", ["UNVERIFIED_STORNO_REF"], True]}, ""]], [["h8", False, {}, ""]], ["f"]
     )
     assert (gone["explained"], gone["unexplained"]) == (1, 0)
-    # Without --expect every change is unexplained.
-    assert classify(before, after, ["a", "b", "c", "d", "e"], None)["unexplained"] == 4
+    # An act refused as a whole is not read, so the findings on its lines go with it.
+    lines = {"R|1": ["p", ["PRICE_OVERCHARGE"], False], "R|2": ["q", ["UNIT_MISMATCH"], False]}
+    refused = ["h9", True, {"R|0": ["r", ["DUPLICATE_ACT_ID"], True]}, ""]
+    whole = classify([["h6", False, lines, ""]], [refused], ["g"])
+    assert (whole["explained"], whole["mixed"]) == (1, 0)
+
+
+def test_the_differential_expects_a_finding_by_its_type_and_text(tmp_path: Path) -> None:
+    from reliability_lab.differential import ROOT, outcomes
+
+    estimate = (
+        '<GgeEstimate objectId="D"><Item code="GESN-01" unit="м3" qty="5" unitPrice="100.00"/></GgeEstimate>'
+    )
+    act = (
+        '<KS2Act actId="1"><Line lineNo="1" code="{}" unit="м3" qty="1" unitPrice="100.00" total="100.00"/>'
+        "</KS2Act>"
+    )
+    data = {
+        "packages": [
+            ("clean", estimate, [act.format("GESN-01")], {"prior_ks6a_cumulative": {"GESN-02": 1}}),
+            ("unknown", estimate, [act.format("GESN-02")], {}),
+        ],
+        "parser_inputs": [("estimate", "<GgeEstimate/>")],
+    }
+    corpus = tmp_path / "corpus.pickle"
+    corpus.write_bytes(pickle.dumps(data))
+
+    def hits(*expect: str) -> list[bool]:
+        return [answer[1] for answer in outcomes(ROOT, corpus, list(expect), [])]
+
+    assert hits() == [False, False, False]
+    assert hits("UNKNOWN_CODE") == [False, True, False]
+    assert hits("UNKNOWN_CODE:GESN-02", "ValueError:zero <Item>") == [False, True, True]
+    assert hits("UNKNOWN_CODE:GESN-03", "UNIT_MISMATCH") == [False, False, False]
+    # A result field that the earlier version does not have can be left out of the comparison.
+    compared, left_out = (outcomes(ROOT, corpus, [], new) for new in ([], ["ks6a_not_in_estimate"]))
+    assert compared[0][0] != left_out[0][0]

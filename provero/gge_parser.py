@@ -6,13 +6,15 @@ Handles the real Russian construction data zoo using exact Decimal arithmetic (0
   Grand-Smeta XML (<Document><Chapters><Chapter><Position .../>), and Excel .xlsx / cp1251 CSV
   via provero.tabular_io.
 - Multi-section estimates: composite keys `section::code` isolate KS-6a accumulators per section
-  when multiple sections share a GESN/FER code.
+  when multiple sections share a GESN/FER code. A rate repeated in one section is one item with the
+  volumes added, or, at different prices, several items told apart by the position number an act cites.
 - Russian unit normalization & exact scaling (`100 м3` <-> `м³`, `1000 шт` <-> `шт.`, `кг` <-> `тн`)
   with strict rejection of non-positive unit scales.
 - Price indices (`PriceIndex > 0`) and VAT (`0 <= VatRate <= 100`) reconciliation.
 - Hardened corrective / storno acts (`actType="STORNO" refActId="..."`):
   * Requires verified `refActId` (present in `known_prior_act_ids` or earlier verified acts).
-  * Forbids positive rows inside STORNO and blocks duplicate `act_id` replay.
+  * Forbids positive rows inside STORNO and blocks a repeated `act_id`: twice in the package, or
+    already among the accepted acts.
   * Enforces unit price and material grade equality on STORNO lines (prevents price arbitrage).
   * Enforces non-negative cumulative floor (`cumulative >= 0`).
 - Duplicate `lineNo` rejection + sequential-index overpayment deduplication + explicit separation
@@ -23,17 +25,19 @@ from __future__ import annotations
 
 import codecs
 import dataclasses
+import functools
 import hashlib
 import re
 import time
 import unicodedata
 import xml.etree.ElementTree as ET  # nosec B405
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from provero.unit_normalizer import conversion_factor, short_text_cache
+from provero.unit_normalizer import conversion_factor, parse_unit, short_text_cache
 
 MAX_XML_BYTES = 10 * 1024 * 1024  # 10 MiB hard DoS limit
 MAX_XML_ELEMENTS = 50_000
@@ -78,12 +82,15 @@ ACT_VAT_FIELDS = ("vatTotal", "ndsTotal")
 ACT_SUM_FIELDS = ("actTotal",)
 ACT_GROSS_FIELDS = ("actTotalWithVat",)
 ACT_DATE_FIELDS = ("date", "actDate", "docDate")
+# How an act says that it corrects an earlier one; any other type is an ordinary act.
+STORNO_ACT_TYPES = frozenset({"STORNO", "CORRECTIVE", "СТОРНО", "КОРРЕКТИРОВКА", "КОРРЕКТИРОВОЧНЫЙ"})
 
 # Decimal constants of the hot loops: a Decimal is immutable, and building one from text each time
 # costs more than the arithmetic it takes part in. Each keeps the exponent of the literal it replaces.
 _ZERO = Decimal("0")
 _ZERO_00 = Decimal("0.00")
 _CENT = Decimal("0.01")
+_HALF_CENT = Decimal("0.005")
 
 # 425-FZ: works accepted from this day bear VAT at 22 %; earlier works and corrections of them, 20 %.
 VAT_22_FROM = date(2026, 1, 1)
@@ -121,33 +128,111 @@ def code_key(code: str) -> str:
     return "".join(unicodedata.normalize("NFKC", code).split()).upper().replace("Ё", "Е")
 
 
-def _ks6a_key(key: str) -> str:
-    """A KS-6a key («code» or «section::code») with its code part matched like any other code."""
-    section, sep, code = key.rpartition("::")
-    return f"{section}::{code_key(code)}" if sep else code_key(key)
+@short_text_cache(maxsize=65536)
+def position_key(number: str) -> str:
+    """«Номер позиции по смете» as the checker matches it: «1.», « 1» and «1» are one number."""
+    return "".join(unicodedata.normalize("NFKC", number).split()).upper().rstrip(".")
 
 
-def unplaced_ks6a_volume(code: str, items: list[EstimateItem], journal: dict[str, Decimal]) -> Decimal:
-    """The KS-6a volume of a code that no estimate position of it takes (R-21).
+@dataclass(frozen=True)
+class Ks6aJournal:
+    """The KS-6a journal as the check reads it: volumes accepted before this package.
 
-    `code` is a `code_key`, `items` the estimate positions with that code, `journal` the KS-6a keys as
-    `_ks6a_key` writes them. The check reads the volume of a position from its «section::code» key; a
-    code in a single position also falls back to the bare code. The journal may say more: a bare code
-    while the estimate holds the code in several sections, or a section the estimate does not have.
-    That volume would be left out of the check without a word, and work already paid for could be
-    billed again unseen. The official KS-6a form writes both the sections and their sum by code, so
-    only what exceeds the volume the positions take counts.
+    A key of the journal is «[section::]code[#position number]». `by_code` holds, for each rate code
+    of the estimate, what the journal states for a section and a position number, with "" where a key
+    names none. `strangers` are the keys that name nothing in the estimate, as the journal writes them:
+    their volume takes no part in the check, and the report names them. `nameless` is the volume of
+    those of them that name no rate either («--», «дог. цена»).
     """
-    keys = [_ks6a_key(item.key) for item in items]
-    whole = journal.get(code)
-    by_section = sum(
-        (qty for key, qty in journal.items() if "::" in key and key.rpartition("::")[2] == code), _ZERO
-    )
-    if len(keys) == 1:
-        taken = journal[keys[0]] if keys[0] in journal else (whole if whole is not None else _ZERO)
-    else:
-        taken = sum((journal.get(key, _ZERO) for key in keys), _ZERO)
-    return max(max(whole or _ZERO, by_section) - taken, _ZERO)
+
+    by_code: dict[str, dict[tuple[str, str], Decimal]]
+    strangers: tuple[str, ...] = ()
+    nameless: Decimal = _ZERO
+
+
+def read_journal(volumes: Mapping[str, Decimal], index: EstimateIndex) -> Ks6aJournal:
+    """Sort the journal's volumes by the estimate's rate codes.
+
+    Two keys that name one place, «1::ГЭСН06-01-001-01» and «1::ГЭСН 06-01-001-01», are two entries of
+    it, and their volumes add up: keeping only the last one would forget work already paid for.
+    """
+    by_code: dict[str, dict[tuple[str, str], Decimal]] = {}
+    strangers: list[str] = []
+    nameless = _ZERO
+    for raw_key, qty in volumes.items():
+        section, _, tail = raw_key.rpartition("::")
+        section, code, number = section.strip(), tail, ""
+        if code_key(tail) not in index.by_code and "#" in tail:
+            code, _, raw_number = tail.rpartition("#")
+            number = position_key(raw_number)
+        key = code_key(code)
+        placed = key in index.by_code
+        if not is_rate_code(code):
+            # «--» or «дог. цена» names no rate: the estimate position number says whose volume it is.
+            item = index.find(code, section, number)
+            if item is not None:
+                key, section = code_key(item.code), item.section
+            placed = item is not None or (placed and not number)
+            nameless += _ZERO if placed else qty
+        if not placed:
+            strangers.append(raw_key)
+            continue
+        places = by_code.setdefault(key, {})
+        places[(section, number)] = places.get((section, number), _ZERO) + qty
+    return Ks6aJournal(by_code, tuple(strangers), nameless)
+
+
+def prior_volumes(
+    items: list[EstimateItem], stated: Mapping[tuple[str, str], Decimal]
+) -> tuple[dict[str, Decimal], Decimal]:
+    """The volume every estimate position of one rate code had before this package, and the volume of
+    that code no position takes (R-21).
+
+    `items` are all positions with the code, `stated` what the journal says of it. A position takes
+    the volume the journal gives its section; where the estimate has the code several times in that
+    section, the volume of its own position numbers; a code in a single position takes everything
+    said without a section. The journal may say more: a bare code while the estimate holds it in
+    several places, or a section the estimate does not have. That volume would be left out of the
+    check without a word, and work already paid for could be billed again unseen. The official KS-6a
+    form writes positions, sections and their sums side by side, so a sum counts once, and only what
+    exceeds the volume the positions take is unplaced.
+    """
+    sums: dict[str, Decimal] = {}  # section -> the volume stated for it, by itself or by its positions
+    numbered: dict[str, Decimal] = {}
+    for (section, number), qty in stated.items():
+        if number:
+            numbered[section] = numbered.get(section, _ZERO) + qty
+        else:
+            sums[section] = qty
+    for section, qty in numbered.items():
+        sums[section] = max(sums.get(section, _ZERO), qty)
+    whole = sums.pop("", _ZERO)
+    total = max(whole, sum(sums.values(), _ZERO))
+
+    in_section = Counter(item.section for item in items)
+    # A number two positions share says nothing about either.
+    owners = Counter((item.section, n) for item in items for n in item.numbers)
+    owners_anywhere = Counter(n for item in items for n in item.numbers)
+    taken: dict[str, Decimal] = {}
+    for item in items:
+        if item.section and item.section in sums:
+            if in_section[item.section] == 1:
+                taken[item.key] = sums[item.section]
+            else:
+                own = (n for n in item.numbers if owners[(item.section, n)] == 1)
+                taken[item.key] = sum((stated.get((item.section, n), _ZERO) for n in own), _ZERO)
+        elif len(items) == 1 or (not item.section and in_section[""] == 1):
+            taken[item.key] = whole
+        else:
+            own = (n for n in item.numbers if owners_anywhere[n] == 1)
+            taken[item.key] = sum((stated.get(("", n), _ZERO) for n in own), _ZERO)
+    return taken, max(total - sum(taken.values(), _ZERO), _ZERO)
+
+
+def act_key(act_id: str) -> str:
+    """An act number as the checker compares it: a space, the case or a Cyrillic letter that looks
+    like a Latin one does not make a repeated act a new one («КС-2» typed in either alphabet)."""
+    return code_key(act_id.strip().removeprefix("№")).translate(_GRADE_LOOKALIKES)
 
 
 _ActEntry = tuple[int, str, "ParsedKS2Act | Exception"]
@@ -164,23 +249,33 @@ def corrections_after_their_acts(entries: list[_ActEntry]) -> list[_ActEntry]:
     first_place: dict[str, int] = {}
     for i, (_, _, act) in enumerate(entries):
         if isinstance(act, ParsedKS2Act) and not act.is_storno:
-            first_place.setdefault(act.act_id, i)
+            first_place.setdefault(act_key(act.act_id), i)
     waiting: dict[str, list[_ActEntry]] = {}
     ordered: list[_ActEntry] = []
     for i, entry in enumerate(entries):
         act = entry[2]
-        if isinstance(act, ParsedKS2Act) and act.is_storno and first_place.get(act.ref_act_id, -1) > i:
-            waiting.setdefault(act.ref_act_id, []).append(entry)
-            continue
+        if isinstance(act, ParsedKS2Act) and act.is_storno:
+            ref = act_key(act.ref_act_id)
+            if first_place.get(ref, -1) > i:
+                waiting.setdefault(ref, []).append(entry)
+                continue
         ordered.append(entry)
-        if isinstance(act, ParsedKS2Act) and not act.is_storno and first_place.get(act.act_id) == i:
-            ordered.extend(waiting.pop(act.act_id, []))
+        if isinstance(act, ParsedKS2Act) and not act.is_storno:
+            number = act_key(act.act_id)
+            if first_place.get(number) == i:
+                ordered.extend(waiting.pop(number, []))
     return ordered
 
 
 def has_no_rate_code(code: str) -> bool:
     """«--», «—» or nothing where the rate code should be: a hand-made act."""
     return code.strip(" -\u2013\u2014") == ""
+
+
+def is_rate_code(code: str) -> bool:
+    """Whether the text names a rate: every code of a rate base has a digit («ГЭСН06-01-001-01»).
+    «дог. цена», «КП», «по расчёту» stand in the code column of many works at once."""
+    return any(ch.isdigit() for ch in code)
 
 
 @short_text_cache(maxsize=4096)
@@ -255,6 +350,19 @@ def price_rounding_slack(scale: Decimal) -> Decimal:
     return PRICE_ROUNDING_RUB + PRICE_ROUNDING_RUB / scale
 
 
+def price_gap(price: Decimal, reference: Decimal, qty: Decimal, slack: Decimal) -> Decimal:
+    """What `qty` at `price` costs above the same quantity at `reference`; zero while it is rounding.
+
+    Rounding is a kopeck of each side a unit (`slack`), or two kopecks on the whole line. The second
+    counts for a small volume of a dear rate: the price of 0,0523 of «100 м3» in an official estimate
+    is its total, kept to the kopeck, divided by the volume, and may miss the true price by ten kopecks.
+    """
+    gap = (price - reference) * qty
+    if (price - reference).copy_abs() <= slack or gap.copy_abs() <= LINE_ARITHMETIC_TOLERANCE_RUB:
+        return _ZERO_00
+    return gap.quantize(_CENT)
+
+
 def vat_rate_on(estimate_rate: Decimal | None, act_date: date | None) -> Decimal | None:
     """The VAT rate an act is checked at.
 
@@ -297,10 +405,22 @@ class EstimateItem:
     price_index: Decimal = Decimal("1")
     # «Номер позиции по смете»: Cost/Num of the official schema, Number of Grand-Smeta.
     position: str = ""
+    # The numbers of the other positions this item stands for: one rate given several times in a
+    # section at one price (`one_item_per_price`).
+    more_positions: tuple[str, ...] = ()
+    # What tells the item apart from another one of the same rate and section: its position number,
+    # or its place among them, «(2)», when the estimate gives them no numbers of their own.
+    variant: str = ""
 
     @property
     def key(self) -> str:
-        return f"{self.section}::{self.code}" if self.section else self.code
+        place = f"{self.section}::{self.code}" if self.section else self.code
+        return f"{place}#{self.variant}" if self.variant else place
+
+    @functools.cached_property
+    def numbers(self) -> frozenset[str]:
+        """The position numbers an act line or a journal row may cite this item by."""
+        return frozenset(filter(None, map(position_key, (self.position, *self.more_positions))))
 
 
 @dataclass(frozen=True)
@@ -380,6 +500,9 @@ class ConstructionAuditResult:
     # False when no KS-6a journal was given: the volumes of earlier acts are unknown, so a repeated
     # bill for work already paid could not be checked (an empty journal says «no earlier acts»).
     prior_volumes_known: bool = True
+    # Journal rows that name nothing in the estimate: works of another estimate, or a slip in a code.
+    # Their volumes take no part in the check, and the report says so.
+    ks6a_not_in_estimate: list[str] = field(default_factory=list)
     # Lines whose own code found nothing and which were checked against an estimate position a model
     # proposed and a person confirmed (provero_ai, version 0.2; see provero/model_matches.py).
     model_matches: list[dict[str, object]] = field(default_factory=list)
@@ -403,6 +526,7 @@ class ConstructionAuditResult:
             "estimated_material_risk_rub": str(self.estimated_material_risk_rub),
             "storno_adjustments_applied": self.storno_adjustments_applied,
             "prior_volumes_known": self.prior_volumes_known,
+            "ks6a_not_in_estimate": list(self.ks6a_not_in_estimate),
             "model_matches": list(self.model_matches),
             "estimate_sha256": self.estimate_sha256,
             "checked_acts": list(self.checked_acts),
@@ -645,6 +769,17 @@ def _path_text(node: ET.Element, *path: str) -> str | None:
     return cur.text.strip()
 
 
+def _quotient(total: Decimal, qty: Decimal, where: str) -> Decimal:
+    """total / qty, or the input error of a figure that no estimate holds."""
+    try:
+        result = total / qty
+    except ArithmeticError:  # a divisor so small that the result overflows
+        result = MAX_FIGURE
+    if result >= MAX_FIGURE:
+        raise ValueError(f"Value out of range for {where}: {total} / {qty}")
+    return result
+
+
 def _estimate_price_ratio(root: ET.Element) -> Decimal | None:
     """Current to base price ratio of the whole estimate (EstimatePrice), for items priced in base only."""
     for estimate in root.iter():
@@ -664,7 +799,7 @@ def _estimate_price_ratio(root: ET.Element) -> Decimal | None:
                 return None
             base += _dec(raw_base, "EstimatePrice.PriceBase")
             current += _dec(raw_current, "EstimatePrice.PriceCurrent")
-        return (current / base) if base > 0 else None
+        return _quotient(current, base, "EstimatePrice") if base > 0 else None
     return None
 
 
@@ -704,11 +839,13 @@ def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> Est
     )
     base_total = _path_text(item, "Totals", "Base")
     if current_total is not None and qty > 0:
-        unit_price = _dec(current_total, f"{code}.Totals.Current") / qty
+        where = f"{code}.Totals.Current"
+        unit_price = _quotient(_dec(current_total, where), qty, where)
     elif per_unit_current is not None:
         unit_price = _dec(per_unit_current, f"{code}.PerUnit.Current")
     elif base_total is not None and ratio is not None and qty > 0:
-        unit_price = _dec(base_total, f"{code}.Totals.Base") * ratio / qty
+        where = f"{code}.Totals.Base"
+        unit_price = _quotient(_dec(base_total, where) * ratio, qty, where)
     else:
         raise ValueError(f"Missing price or Cost for estimate item {code}")
     named = _GRADE_IN_NAME.search(name)
@@ -718,11 +855,99 @@ def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> Est
         unit=_path_text(body, "Unit") or "",
         material_grade=named.group(0) if named else "",
         approved_qty=qty,
-        unit_price=unit_price.quantize(Decimal("0.01")),
+        unit_price=unit_price.quantize(_CENT),
         section=section,
         price_index=ratio or Decimal("1"),
         position=_path_text(body, "Num") or "",
     )
+
+
+def _price_doubt(item: EstimateItem) -> Decimal:
+    """How far the item's price may stand from the true one: half a kopeck a unit, and half a kopeck
+    on the item's whole volume when the price was divided out of a rounded total."""
+    return _HALF_CENT + _HALF_CENT / max(item.approved_qty, _SMALLEST_VOLUME)
+
+
+# A smaller volume is worth less than a kopeck at any price an estimate holds.
+_SMALLEST_VOLUME = Decimal("1e-9")
+
+
+def _same_work(item: EstimateItem, place: int) -> tuple[object, ...]:
+    """What positions of one code and section must share to be one work: the unit with its scale and
+    the grade. A «code» with no digit in it («дог. цена», «--») names no rate, so the name counts too."""
+    try:
+        unit = parse_unit(item.unit)
+        measure: tuple[object, ...] = (unit.dimension, unit.scale_to_base)
+    except ValueError:  # «0 м3»: the line's own check reports the unit
+        measure = (item.unit,)
+    name: object = ""
+    if not is_rate_code(item.code):
+        name = " ".join(unicodedata.normalize("NFKC", item.name).lower().split()) or place
+    return (*measure, grade_key(item.material_grade), name)
+
+
+def one_item_per_price(positions: Iterable[EstimateItem]) -> dict[str, EstimateItem]:
+    """The estimate's positions by key, with a rate given several times in one section put together.
+
+    A real estimate repeats a rate within a section: the same concrete under ten footings, the same
+    material under every work that uses it. Positions of one code, unit, grade and price are one item
+    here: their volumes add up, and the act is checked against the sum. Prices are one when they differ
+    by rounding only (`_price_doubt`). Positions of one code that differ in price, unit or grade stay
+    apart, with keys «section::code#position number»: the act line cites the number of the one it bills.
+
+    The position numbers are what shows two positions and not one exported twice. Without a number of
+    its own for each, nothing is added up: a limit doubled by a faulty export would let the same work
+    be paid for twice.
+    """
+    groups: dict[tuple[str, str], list[EstimateItem]] = {}
+    for item in positions:
+        groups.setdefault((item.section, code_key(item.code)), []).append(item)
+    items: dict[str, EstimateItem] = {}
+    for members in groups.values():
+        for item in members if len(members) == 1 else _priced_apart(members):
+            if item.key in items:
+                raise ValueError(
+                    f"Duplicate estimate item code {item.code!r} in section {item.section or '<root>'!r}"
+                )
+            items[item.key] = item
+    return items
+
+
+def _priced_apart(members: list[EstimateItem]) -> list[EstimateItem]:
+    """The positions of one code and section, those of one price put together, in estimate order."""
+    numbers = {position_key(item.position) for item in members}
+    if "" in numbers or len(numbers) < len(members):
+        return [dataclasses.replace(item, variant=f"({n})") for n, item in enumerate(members, start=1)]
+    works: dict[tuple[object, ...], list[tuple[Decimal, int]]] = {}
+    for place, item in enumerate(members):
+        works.setdefault(_same_work(item, place), []).append((item.unit_price - _price_doubt(item), place))
+    together: list[list[int]] = []
+    for lows in works.values():
+        # Each price is an interval, the price give or take its doubt. Taken from the lowest up, an
+        # interval joins the group while all of them still have a common point.
+        high = None
+        for low, place in sorted(lows):
+            top = members[place].unit_price + _price_doubt(members[place])
+            if high is not None and low <= high:
+                together[-1].append(place)
+                high = min(high, top)
+            else:
+                together.append([place])
+                high = top
+    out: list[EstimateItem] = []
+    for places in sorted(sorted(p) for p in together):
+        first = members[places[0]]
+        # The largest volume has the price that rounding its total moved the least.
+        largest = max(places, key=lambda p: (members[p].approved_qty, -p))
+        out.append(
+            dataclasses.replace(
+                first,
+                approved_qty=sum((members[p].approved_qty for p in places), _ZERO),
+                unit_price=members[largest].unit_price,
+                more_positions=tuple(members[p].position for p in places[1:]),
+            )
+        )
+    return out if len(out) == 1 else [dataclasses.replace(item, variant=item.position) for item in out]
 
 
 def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
@@ -753,7 +978,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
     )
     doc_index = _positive_index(raw_doc_idx, "docIndex", Decimal("1"))
 
-    items: dict[str, EstimateItem] = {}
+    positions: list[EstimateItem] = []
     official_ratio = _estimate_price_ratio(root)
 
     def _walk(node: ET.Element, current_section: str, current_index: Decimal) -> None:
@@ -776,11 +1001,7 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
             idx = _positive_index(sec_idx_raw, f"section.{sec}.index", idx)
 
         if tag_l == "item" and (official := _official_item(node, sec, official_ratio)) is not None:
-            if official.key in items:
-                raise ValueError(
-                    f"Duplicate estimate item code {official.code!r} in section {sec or '<root>'!r}"
-                )
-            items[official.key] = official
+            positions.append(official)
             return
 
         if tag_l in {"item", "position"}:
@@ -817,22 +1038,21 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
                 total_cost = _dec(raw_total_cost, f"{code}.Cost")
                 if approved_qty <= 0:
                     raise ValueError(f"Cannot derive unitPrice when quantity <= 0 for {code}")
-                unit_price = (total_cost / approved_qty).quantize(Decimal("0.01"))
+                unit_price = _quotient(total_cost, approved_qty, f"{code}.Cost").quantize(_CENT)
 
-            item = EstimateItem(
-                code=code,
-                name=name,
-                unit=unit,
-                material_grade=grade,
-                approved_qty=approved_qty,
-                unit_price=unit_price,
-                section=sec,
-                price_index=item_index,
-                position=attrs.get("number", ""),
+            positions.append(
+                EstimateItem(
+                    code=code,
+                    name=name,
+                    unit=unit,
+                    material_grade=grade,
+                    approved_qty=approved_qty,
+                    unit_price=unit_price,
+                    section=sec,
+                    price_index=item_index,
+                    position=attrs.get("number", ""),
+                )
             )
-            if item.key in items:
-                raise ValueError(f"Duplicate estimate item code {code!r} in section {sec or '<root>'!r}")
-            items[item.key] = item
             return
 
         for child in node:
@@ -840,11 +1060,11 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
 
     _walk(root, "", doc_index)
 
-    if not items:
+    if not positions:
         raise ValueError("Estimate XML contains zero <Item>/<Position> records")
     return ParsedEstimate(
         object_id=object_id,
-        items=items,
+        items=one_item_per_price(positions),
         vat_rate_pct=vat_rate,
         source_format=source_format,
     )
@@ -862,7 +1082,7 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     act_id = (_attr_ci(root, "actId", "id", "number") or "KS2-UNKNOWN").strip()
     act_type = (_attr_ci(root, "actType", "type") or "REGULAR").upper()
     ref_act_id = (_attr_ci(root, "refActId", "refAct") or "").strip()
-    is_storno = act_type in {"STORNO", "CORRECTIVE", "КОРРЕКТИРОВКА"}
+    is_storno = act_type in STORNO_ACT_TYPES
     if is_storno and not ref_act_id:
         raise ValueError(f"Storno KS-2 act {act_id} requires non-empty refActId attribute")
 
@@ -880,7 +1100,9 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
 
     lines: list[KS2Line] = []
     seen_line_nos: set[int] = set()
-    for idx, node in enumerate(root.findall(".//Line"), start=1):
+    # <Line>, <line> or <x:Line>: a line the check left out would be paid without it.
+    nodes = (node for node in root.iter() if node is not root and _tag_l(node.tag) == "line")
+    for idx, node in enumerate(nodes, start=1):
         attrs, present = _attr_fields(node, _LINE_FIELDS)
         code = attrs.get("code", "")
         line_no = int(attrs.get("line_no") or idx)
@@ -943,73 +1165,138 @@ def text_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def estimate_code_index(items: dict[str, EstimateItem]) -> dict[str, list[EstimateItem]]:
-    """Estimate positions by normalised rate code, as the audit looks them up."""
-    by_code: dict[str, list[EstimateItem]] = {}
-    for item in items.values():
-        by_code.setdefault(code_key(item.code), []).append(item)
-    return by_code
+class EstimateIndex:
+    """The estimate as an act line finds its position in it.
 
-
-def estimate_position_index(items: dict[str, EstimateItem]) -> dict[str, list[EstimateItem]]:
-    """Estimate positions by the number an act cites, in estimate order.
-
-    A hand-made act with «--» for the rate code links a line by this number alone. Looking it up here
-    costs one dict read per line; scanning the estimate for it cost a pass over every position for
-    every line, O(lines x positions): minutes for a crafted act of 50 000 such lines.
+    The rate code decides, within the section the line names; a section the estimate does not have
+    says nothing. The position number the line cites tells apart positions of one rate, and is the only
+    link of a line without a rate code. Each lookup reads dicts: a scan of the estimate would cost
+    O(lines x positions), minutes for a crafted act of 50 000 lines.
     """
-    by_position: dict[str, list[EstimateItem]] = {}
-    for item in items.values():
-        by_position.setdefault(item.position, []).append(item)
-    return by_position
+
+    def __init__(self, items: Mapping[str, EstimateItem]) -> None:
+        self.items = items
+        self._apart: dict[tuple[str, str | None], tuple[str, str]] = {}
+        self.by_code: dict[str, list[EstimateItem]] = {}
+        self.in_section: dict[tuple[str, str], list[EstimateItem]] = {}
+        for item in items.values():
+            key = code_key(item.code)
+            self.by_code.setdefault(key, []).append(item)
+            self.in_section.setdefault((key, item.section), []).append(item)
+
+    @functools.cached_property
+    def _sections(self) -> frozenset[str]:
+        return frozenset(item.section for item in self.items.values())
+
+    @functools.cached_property
+    def _numbered(self) -> dict[tuple[str | None, str | None, str], list[EstimateItem]]:
+        """Positions by (code, section, number); None stands for any code or any section. Two of
+        each are enough to know that a number does not name one position."""
+        found: dict[tuple[str | None, str | None, str], list[EstimateItem]] = {}
+        for item in self.items.values():
+            for number in item.numbers:
+                for code in (code_key(item.code), None):
+                    for section in (item.section, None):
+                        same = found.setdefault((code, section, number), [])
+                        if len(same) < 2:
+                            same.append(item)
+        return found
+
+    def _by_number(self, section: str, number: str) -> list[EstimateItem]:
+        """The positions with this number in the section and outside any section."""
+        if section in self._sections and section:
+            return self._numbered.get((None, section, number), []) + self._numbered.get(
+                (None, "", number), []
+            )
+        return self._numbered.get((None, None, number), [])
+
+    def find(self, code: str, section: str = "", position: str = "") -> EstimateItem | None:
+        """The one position that this code, section and position number name together, or None."""
+        number = position_key(position)
+        if has_no_rate_code(code):
+            return _only(self._by_number(section, number)) if number else None
+        key = code_key(code)
+        in_section = self.in_section.get((key, section))
+        here = in_section or self.by_code.get(key, [])
+        if len(here) == 1 and (is_rate_code(code) or not number):
+            return here[0]
+        if not number:
+            return None
+        cited = _only(self._numbered.get((key, section if in_section else None, number), []))
+        if cited is not None or is_rate_code(code):
+            return cited
+        # «дог. цена» in the code column: the number is the better witness, but never against the code.
+        others = self._by_number(section, number)
+        if not here:
+            return _only(others)
+        return here[0] if len(here) == 1 and not others else None
+
+    def find_line(self, line: KS2Line) -> EstimateItem | None:
+        """The estimate position an act line links to by its own code, section or cited position."""
+        return self.find(line.code, line.section, line.estimate_position)
+
+    def why_not_found(self, line: KS2Line) -> tuple[str, str]:
+        """The finding type and its detail for a line `find_line` gives no position for."""
+        code = line.code
+        if has_no_rate_code(code):
+            # A hand-made act writes «--» where the rate code should be: nothing to match by.
+            return "UNKNOWN_CODE", f"KS-2 line has no rate code ({code!r}) to match the approved estimate"
+        key = code_key(code)
+        if key not in self.by_code:
+            return "UNKNOWN_CODE", f"Work code {code!r} is absent from approved estimate"
+        apart_by, names = self._told_apart(
+            (key, line.section if (key, line.section) in self.in_section else None)
+        )
+        if apart_by == "section" and line.section:
+            why = (
+                f"is not in estimate section {line.section!r} but in sections {names}; "
+                f"KS-2 line must name one of them"
+            )
+        elif apart_by == "section":
+            why = "exists in multiple estimate sections; KS-2 line must specify explicit section attribute"
+        elif apart_by == "number":
+            why = (
+                f"is in one estimate section at several prices, units or grades (positions {names}); "
+                f"KS-2 line must cite the estimate position number"
+            )
+        elif apart_by == "nothing":
+            why = (
+                "is in one estimate section more than once, and not every position of it has a number "
+                "of its own"
+            )
+        else:
+            why = f"and position number {line.estimate_position!r} name two different estimate positions"
+        return "AMBIGUOUS_SECTION_CODE", f"Work code {code!r} {why}"
+
+    def _told_apart(self, place: tuple[str, str | None]) -> tuple[str, str]:
+        """What tells apart the positions of a code, in one section or in all of them, and its values
+        for a message: the «section», the position «number», «nothing», or "" for a single position.
+        Found once, not for every line of an act that repeats one ambiguous code."""
+        if place not in self._apart:
+            code, section = place
+            here = self.by_code[code] if section is None else self.in_section[(code, section)]
+            sections = list(dict.fromkeys(item.section or "(no section)" for item in here))
+            numbers = {position_key(item.position) for item in here} - {""}
+            if len(here) == 1:
+                self._apart[place] = ("", "")
+            elif len(sections) > 1:
+                self._apart[place] = ("section", listed(sections))
+            elif len(numbers) < len(here):
+                self._apart[place] = ("nothing", "")
+            else:
+                self._apart[place] = ("number", listed(item.position for item in here))
+        return self._apart[place]
 
 
-def find_estimate_item(
-    items: dict[str, EstimateItem],
-    by_code: dict[str, list[EstimateItem]],
-    line: KS2Line,
-    by_position: dict[str, list[EstimateItem]] | None = None,
-) -> EstimateItem | None:
-    """The estimate position an act line links to by its own code, section or cited position."""
-    return _resolve_estimate_item(
-        items, by_code, line.code, line.section, line.estimate_position, by_position=by_position
-    )
+def _only(found: list[EstimateItem]) -> EstimateItem | None:
+    return found[0] if len(found) == 1 else None
 
 
-def _resolve_estimate_item(
-    estimate_items: dict[str, EstimateItem],
-    by_code: dict[str, list[EstimateItem]],
-    code: str,
-    section: str,
-    position: str = "",
-    *,
-    by_position: dict[str, list[EstimateItem]] | None = None,
-) -> EstimateItem | None:
-    """Resolve an estimate item by section and code, by code alone if it is unambiguous (codes
-    compared without spaces and case), or, for a line with no rate code, by the position it cites.
-
-    `by_position` is `estimate_position_index(estimate_items)`; without it the estimate is scanned.
-    """
-    if section:
-        composite = f"{section}::{code}"
-        if composite in estimate_items:
-            return estimate_items[composite]
-    if code in estimate_items:
-        return estimate_items[code]
-    matches = by_code.get(code_key(code), [])
-    if section:
-        in_section = [m for m in matches if m.section == section]
-        if len(in_section) == 1:
-            return in_section[0]
-    if len(matches) == 1:
-        return matches[0]
-    if position and has_no_rate_code(code):
-        # No rate code in the act: the estimate position number it cites is the only link left.
-        candidates = by_position.get(position, ()) if by_position is not None else estimate_items.values()
-        cited = [m for m in candidates if m.position == position and m.section in ("", section or m.section)]
-        if len(cited) == 1:
-            return cited[0]
-    return None
+def listed(names: Iterable[str], limit: int = 8) -> str:
+    """Names for a detail text, «1, 2, 5», the rest of a long list as a count."""
+    shown = list(names)
+    text = ", ".join(shown[:limit])
+    return f"{text} and {len(shown) - limit} more" if len(shown) > limit else text
 
 
 def audit_construction_package(
@@ -1077,10 +1364,10 @@ def audit_construction_package(
             per_seq_cap[key] = max(per_seq_cap.get(key, _ZERO_00), cap)
 
     # Validate KS-6a cumulative prior values strictly (non-negative finite Decimals)
-    cumulative: dict[str, Decimal] = {}
+    prior: dict[str, Decimal] = {}
     try:
         for k, v in (prior_ks6a_cumulative or {}).items():
-            cumulative[_ks6a_key(str(k))] = _dec(v, f"ks6a.{k}")
+            prior[str(k)] = _dec(v, f"ks6a.{k}")
     except ValueError as exc:
         elapsed = (time.perf_counter() - t0) * 1000.0
         return ConstructionAuditResult(
@@ -1132,15 +1419,14 @@ def audit_construction_package(
             raise ValueError(f"VatRate must be in [0, 100], got {vat_rate_pct}")
         parsed_est = dataclasses.replace(parsed_est, vat_rate_pct=vat_rate_pct)
     estimate = parsed_est.items
-    by_code = estimate_code_index(estimate)
-    by_position = estimate_position_index(estimate)
-    # The journal as given, before the acts of this package add to it: R-21 reads it.
-    journal = dict(cumulative)
-    unplaced_checked: set[str] = set()
-    # Computed once per pair of units and once per estimate position, not once per line: an act
-    # repeats a few units and bills the same positions month after month.
+    index = EstimateIndex(estimate)
+    journal = read_journal(prior, index)
+    # The volume of each estimate position so far: what the journal gives it, then the acts of this
+    # package. The codes whose journal volumes are already sorted by position are in `placed_codes`.
+    billed_volume: dict[str, Decimal] = {}
+    placed_codes: set[str] = set()
+    # Computed once per pair of units, not once per line: an act repeats a few units.
     unit_scales: dict[tuple[str, str], tuple[Decimal | None, Decimal]] = {}
-    ks6a_keys: dict[str, tuple[bool, str, str]] = {}
 
     if not ks2_acts_xml:
         elapsed = (time.perf_counter() - t0) * 1000.0
@@ -1165,15 +1451,18 @@ def audit_construction_package(
             elapsed_ms=elapsed,
         )
 
-    verified_act_ids: set[str] = set(known_prior_act_ids or ())
-    seen_act_ids: set[str] = set()
+    # Acts are told apart by `act_key`: a letter of the other alphabet makes no new act.
+    accepted_act_keys = {act_key(number) for number in known_prior_act_ids or ()}
+    verified_act_keys = set(accepted_act_keys)
+    seen_act_keys: set[str] = set()
     acts_clean = 0
     act_dates: dict[str, date] = {}
     # (claimed sum, VAT rate) of every act that reached the line checks, for the package totals
     act_vat_bases: list[tuple[Decimal, Decimal | None]] = []
-    # What each act of this package billed per estimate position, in estimate units, and what the
-    # corrections naming it have reversed so far: a correction undoes lines of the act it names.
-    billed_by_act: dict[str, dict[str, Decimal]] = {}
+    # What each act of this package billed per estimate position, in estimate units, with the highest
+    # price it billed it at, and what the corrections naming it have reversed so far: a correction
+    # undoes lines of the act it names, at the price that act was paid by.
+    billed_by_act: dict[str, dict[str, tuple[Decimal, Decimal]]] = {}
     reversed_by_storno: dict[tuple[str, str], Decimal] = {}
 
     entries: list[_ActEntry] = []
@@ -1204,8 +1493,11 @@ def audit_construction_package(
         act = parsed
 
         act_id = act.act_id
-        # Block act_id replay (including replay of a STORNO act!)
-        if act_id in seen_act_ids:
+        own_key, ref_act_key = act_key(act_id), act_key(act.ref_act_id)
+        # Block a repeated act (a STORNO act too): one the customer has already accepted, or one that
+        # is in this package twice. Its volume may still fit the estimate, so the number is the only
+        # thing that tells a second payment for the same works from the next month's act.
+        if own_key in accepted_act_keys or own_key in seen_act_keys:
             _record_finding(
                 AuditFinding(
                     finding_type="DUPLICATE_ACT_ID",
@@ -1213,25 +1505,29 @@ def audit_construction_package(
                     line_no=0,
                     gge_code="ACT-ID",
                     overpayment_rub=Decimal("0.00"),
-                    detail=f"Duplicate actId {act_id!r} detected in package (replay blocked)",
+                    detail=(
+                        f"Act {act_id!r} is already among the accepted acts (replay blocked)"
+                        if own_key in accepted_act_keys
+                        else f"Duplicate actId {act_id!r} detected in package (replay blocked)"
+                    ),
                     val_level="VAL-2",
                 ),
                 seq_idx=0,
             )
             continue
-        seen_act_ids.add(act_id)
+        seen_act_keys.add(own_key)
         # The day the VAT rate is taken on: the day of acceptance when 1C gives it, else the act's.
         vat_day = act.act_date
         if accepted_on is not None:
             vat_day = accepted_on if vat_day is None else max(vat_day, accepted_on)
         if vat_day is not None:
-            act_dates[act_id] = vat_day
+            act_dates[own_key] = vat_day
         # A correction is taxed as the works it corrects: an act of 2025 keeps 20 % in 2026.
-        rate_date = act_dates.get(act.ref_act_id) if act.is_storno else vat_day
+        rate_date = act_dates.get(ref_act_key) if act.is_storno else vat_day
         act_rate = vat_rate_on(parsed_est.vat_rate_pct, rate_date)
 
         # Verify refActId exists before allowing STORNO to touch KS-6a cumulative (N-01)
-        if act.is_storno and act.ref_act_id not in verified_act_ids:
+        if act.is_storno and ref_act_key not in verified_act_keys:
             _record_finding(
                 AuditFinding(
                     finding_type="UNVERIFIED_STORNO_REF",
@@ -1251,11 +1547,10 @@ def audit_construction_package(
 
         act_claimed_sum = Decimal("0.00")
         act_expected_sum = Decimal("0.00")
-        # What this act bills per estimate position. Every act of the package bounds the corrections
-        # naming it, also one whose lines all stopped: it billed nothing a correction could take back.
-        act_billed: dict[str, Decimal] = {}
+        # What this act bills per estimate position: it bounds the corrections that name it.
+        act_billed: dict[str, tuple[Decimal, Decimal]] = {}
         if not act.is_storno:
-            billed_by_act[act_id] = act_billed
+            billed_by_act[own_key] = act_billed
 
         for seq_idx, line in enumerate(act.lines, start=1):
             total_claimed += line.claimed_total
@@ -1264,9 +1559,7 @@ def audit_construction_package(
             act_expected_sum += expected_line_total
             line_cap = max(line.claimed_total.copy_abs(), expected_line_total.copy_abs())
 
-            ref = _resolve_estimate_item(
-                estimate, by_code, line.code, line.section, line.estimate_position, by_position=by_position
-            )
+            ref = index.find_line(line)
             if ref is None and seq_idx in act_matches:
                 # The act's own code links to nothing, and a person confirmed the position a model
                 # proposed. Money is checked against it as against any other position.
@@ -1284,19 +1577,7 @@ def audit_construction_package(
                     }
                 )
             if ref is None:
-                if len(by_code.get(code_key(line.code), [])) > 1 and not line.section:
-                    detail = (
-                        f"Work code {line.code!r} exists in multiple estimate sections; "
-                        f"KS-2 line must specify explicit section attribute"
-                    )
-                    ftype = "AMBIGUOUS_SECTION_CODE"
-                elif line.code.strip(" -\u2013\u2014") == "":
-                    # A hand-made act writes «--» where the rate code should be: nothing to match by.
-                    detail = f"KS-2 line has no rate code ({line.code!r}) to match the approved estimate"
-                    ftype = "UNKNOWN_CODE"
-                else:
-                    detail = f"Work code {line.code!r} is absent from approved estimate"
-                    ftype = "UNKNOWN_CODE"
+                ftype, detail = index.why_not_found(line)
                 _record_finding(
                     AuditFinding(
                         finding_type=ftype,
@@ -1375,29 +1656,16 @@ def audit_construction_package(
                 )
                 continue
 
-            # Strict per-section KS-6a key isolation when multiple sections share a code (N-11)
-            if ref.key not in ks6a_keys:
-                ks6a_keys[ref.key] = (
-                    len(by_code.get(code_key(ref.code), [])) > 1,
-                    _ks6a_key(ref.key),
-                    code_key(ref.code),
-                )
-            multi_section_code, ref_key, ref_code = ks6a_keys[ref.key]
-            if multi_section_code:
-                cum_key = ref_key
-            else:
-                cum_key = (
-                    ref_key if ref_key in cumulative else (ref_code if ref_code in cumulative else ref_key)
-                )
-            prev_qty = cumulative.get(cum_key, _ZERO)
-
-            # R-21: journal volume of this code that no estimate position of it takes is not in
-            # prev_qty. Billing the code then cannot be checked against what was paid: stop and ask
-            # for a journal by the estimate's sections. Once per code and package.
-            if ref_code not in unplaced_checked:
-                unplaced_checked.add(ref_code)
-                positions = by_code.get(ref_code, [ref])
-                unplaced = unplaced_ks6a_volume(ref_code, positions, journal)
+            # The first line of a rate code sorts the journal's volume of it by estimate position
+            # (N-11: each section, and each price of a repeated rate, has a volume of its own).
+            # R-21: volume that no position takes would be missing from prev_qty, and work already
+            # paid for could be billed again unseen: stop and ask for a journal the estimate can place.
+            ref_code = code_key(ref.code)
+            if ref_code not in placed_codes:
+                placed_codes.add(ref_code)
+                positions = index.by_code[ref_code]
+                volumes, unplaced = prior_volumes(positions, journal.by_code.get(ref_code, {}))
+                billed_volume.update(volumes)
                 if unplaced > _ZERO:
                     _record_finding(
                         AuditFinding(
@@ -1409,21 +1677,53 @@ def audit_construction_package(
                             detail=(
                                 f"KS-6a volume {format(unplaced.normalize(), 'f')} of work code {ref.code!r} "
                                 f"matches no estimate position of that code "
-                                f"({', '.join(item.key for item in positions)})"
+                                f"({listed(item.key for item in positions)})"
                             ),
                             val_level="VAL-2",
                         ),
                         seq_idx=0,
                         cap=_ZERO_00,
                     )
+            # The same for a line that a position number alone links: journal rows without a code that
+            # no position takes may be this very work.
+            if journal.nameless > _ZERO and "" not in placed_codes and not is_rate_code(line.code):
+                placed_codes.add("")
+                _record_finding(
+                    AuditFinding(
+                        finding_type="KS6A_UNPLACED_VOLUME",
+                        act_id="KS6A",
+                        line_no=0,
+                        gge_code="--",
+                        overpayment_rub=_ZERO_00,
+                        detail=(
+                            f"KS-6a volume {format(journal.nameless.normalize(), 'f')} of rows without a "
+                            f"rate code matches no estimate position"
+                        ),
+                        val_level="VAL-2",
+                    ),
+                    seq_idx=0,
+                    cap=_ZERO_00,
+                )
+            prev_qty = billed_volume[ref.key]
 
             # Hardened STORNO line verification (N-01: checks price, material, and floor)
             if line.is_storno:
-                price_delta = (price_per_ref_unit - ref.unit_price).copy_abs()
-                if price_delta > price_slack:
-                    arbitrage_gap = (
-                        (ref.unit_price - price_per_ref_unit).copy_abs() * qty_in_ref_units.copy_abs()
-                    ).quantize(Decimal("0.01"))
+                # The volume goes back at the price it was paid by: the act of this package that the
+                # correction names knows it, for an act of an earlier package the estimate's price
+                # stands. An act that billed the position at several prices gives the highest one:
+                # at a lower one it would return less than was paid.
+                corrected = billed_by_act.get(ref_act_key, {}).get(ref.key)
+                paid_price = ref.unit_price if corrected is None else corrected[1]
+                arbitrage_gap = price_gap(
+                    price_per_ref_unit, paid_price, qty_in_ref_units, price_slack
+                ).copy_abs()
+                if arbitrage_gap:
+                    source = (
+                        f"does not match approved estimate price {ref.unit_price} / {ref.unit}"
+                        if corrected is None
+                        else f"does not match price {paid_price.quantize(_CENT)} / {ref.unit} "
+                        f"of act {act.ref_act_id!r}"
+                    )
                     _record_finding(
                         AuditFinding(
                             finding_type="STORNO_PRICE_MISMATCH",
@@ -1432,9 +1732,8 @@ def audit_construction_package(
                             gge_code=line.code,
                             overpayment_rub=arbitrage_gap,
                             detail=(
-                                f"Storno price {price_per_ref_unit.quantize(Decimal('0.01'))} / {ref.unit} "
-                                f"does not match approved estimate price {ref.unit_price} / {ref.unit} "
-                                f"(price arbitrage blocked)"
+                                f"Storno price {price_per_ref_unit.quantize(_CENT)} / {ref.unit} "
+                                f"{source} (price arbitrage blocked)"
                             ),
                             val_level="VAL-2",
                         ),
@@ -1467,9 +1766,9 @@ def audit_construction_package(
                 # is another act's volume, and reversing it at this act's rate moves money between
                 # VAT rates (a 2025 act at 20 % against works billed in 2026 at 22 %). An act from an
                 # earlier package is checked against the KS-6a journal below, as before.
-                if act.ref_act_id in billed_by_act:
-                    reversed_key = (act.ref_act_id, ref.key)
-                    billed = billed_by_act[act.ref_act_id].get(ref.key, _ZERO)
+                if ref_act_key in billed_by_act:
+                    reversed_key = (ref_act_key, ref.key)
+                    billed = corrected[0] if corrected is not None else _ZERO
                     reversed_qty = reversed_by_storno.get(reversed_key, _ZERO) - qty_in_ref_units
                     if reversed_qty > billed:
                         _record_finding(
@@ -1510,11 +1809,11 @@ def audit_construction_package(
                         cap=Decimal("0.00"),
                     )
                 else:
-                    cumulative[cum_key] = new_qty
+                    billed_volume[ref.key] = new_qty
                     storno_count += 1
-                    if act.ref_act_id in billed_by_act:
-                        reversed_by_storno[(act.ref_act_id, ref.key)] = (
-                            reversed_by_storno.get((act.ref_act_id, ref.key), _ZERO) - qty_in_ref_units
+                    if ref_act_key in billed_by_act:
+                        reversed_by_storno[(ref_act_key, ref.key)] = (
+                            reversed_by_storno.get((ref_act_key, ref.key), _ZERO) - qty_in_ref_units
                         )
                 continue
 
@@ -1567,10 +1866,8 @@ def audit_construction_package(
                 )
 
             # 4. Unit price overcharge check (VAL-2, scaled into reference estimate units)
-            if price_per_ref_unit > ref.unit_price + price_slack:
-                price_overpay = ((price_per_ref_unit - ref.unit_price) * qty_in_ref_units).quantize(
-                    Decimal("0.01")
-                )
+            price_overpay = price_gap(price_per_ref_unit, ref.unit_price, qty_in_ref_units, price_slack)
+            if price_overpay > _ZERO:
                 _record_finding(
                     AuditFinding(
                         finding_type="PRICE_OVERCHARGE",
@@ -1610,8 +1907,9 @@ def audit_construction_package(
                         seq_idx=seq_idx,
                         cap=line_cap,
                     )
-            cumulative[cum_key] = new_qty
-            act_billed[ref.key] = act_billed.get(ref.key, _ZERO) + qty_in_ref_units
+            billed_volume[ref.key] = new_qty
+            volume, top_price = act_billed.get(ref.key, (_ZERO, _ZERO))
+            act_billed[ref.key] = (volume + qty_in_ref_units, max(top_price, price_per_ref_unit))
 
         # Act-level cumulative arithmetic drift check (anti-salami-slicing)
         act_drift = (act_claimed_sum - act_expected_sum).copy_abs()
@@ -1725,7 +2023,7 @@ def audit_construction_package(
         if not any(f.act_id == act_id for f in findings[act_findings_before:]):
             acts_clean += 1
             if not act.is_storno:
-                verified_act_ids.add(act_id)
+                verified_act_keys.add(own_key)
 
     # Deduplicated totals per unique sequential line key (confirmed vs material risk reserve)
     all_keys = set(per_seq_confirmed_raw) | set(per_seq_risk_raw)
@@ -1777,6 +2075,7 @@ def audit_construction_package(
         total_claimed_gross_rub=gross_rub,
         storno_adjustments_applied=storno_count,
         prior_volumes_known=prior_ks6a_cumulative is not None,
+        ks6a_not_in_estimate=list(journal.strangers),
         model_matches=model_matches,
         estimate_sha256=estimate_sha256,
         checked_acts=checked_acts,

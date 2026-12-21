@@ -32,9 +32,7 @@ GGE = (
 
 def _emitted_types() -> set[str]:
     source = (ROOT / "provero" / "gge_parser.py").read_text(encoding="utf-8")
-    return set(re.findall(r'finding_type="([A-Z0-9_]+)"', source)) | set(
-        re.findall(r'ftype = "([A-Z0-9_]+)"', source)
-    )
+    return set(re.findall(r'(?:finding_type=|return )"([A-Z0-9_]{6,})"', source))
 
 
 def test_every_rule_of_the_core_is_in_the_catalogue_once() -> None:
@@ -163,24 +161,22 @@ def test_a_correction_reverses_only_what_its_act_billed() -> None:
         known_prior_act_ids={"KS2-2025"},
     )
     assert earlier.verdict == "VERIFIED"
-    # The named act is in the package and also in the accepted list, and none of its lines found a
-    # position. It billed nothing, so a correction may take nothing back from it: the same answer as
-    # when one of its lines had found a position elsewhere in the estimate.
-    for lines in (["GESN-99"], ["GESN-99", "GESN-02"]):
-        named = "".join(
-            f'<Line lineNo="{n}" code="{code}" unit="м3" qty="10" unitPrice="100.00" total="1000.00"/>'
-            for n, code in enumerate(lines, start=1)
-        )
-        result = audit_construction_package(
-            gge,
-            [f'<KS2Act actId="KS2-2025" date="2025-12-20">{named}</KS2Act>', storno("ST-1", "GESN-01", 5)],
-            prior_ks6a_cumulative={"GESN-01": Decimal("100")},
-            known_prior_act_ids={"KS2-2025"},
-        )
-        assert [(f.act_id, f.finding_type) for f in result.findings] == [
-            ("KS2-2025", "UNKNOWN_CODE"),
-            ("ST-1", "STORNO_EXCEEDS_REF_ACT"),
-        ]
+    # The named act is in the package and also in the accepted list: it is not billed again (R-11), and
+    # the journal bounds the correction as for any accepted act.
+    result = audit_construction_package(
+        gge,
+        [old, storno("ST-1", "GESN-01", 5)],
+        prior_ks6a_cumulative={"GESN-01": Decimal("100")},
+        known_prior_act_ids={"KS2-2025"},
+    )
+    assert [(f.act_id, f.finding_type) for f in result.findings] == [("KS2-2025", "DUPLICATE_ACT_ID")]
+    assert result.storno_adjustments_applied == 1
+    # An act of the package with a finding is not accepted yet: nothing may be reversed against it.
+    unknown = act("KS2-2025", "GESN-99", 10, 'date="2025-12-20"')
+    assert findings(unknown, storno("ST-1", "GESN-01", 5)) == [
+        ("KS2-2025", "UNKNOWN_CODE"),
+        ("ST-1", "UNVERIFIED_STORNO_REF"),
+    ]
 
 
 def test_the_order_of_files_does_not_decide_a_correction() -> None:
