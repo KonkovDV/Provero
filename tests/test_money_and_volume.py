@@ -242,7 +242,8 @@ def test_a_journal_in_another_measure_stops_the_work_it_is_about() -> None:
     result = _audit(_estimate(), act, journal=rows)
     assert _money(result) == [("KS6A", "KS6A_UNPLACED_VOLUME", Decimal("0.00"))]
     detail = detail_ru(result.findings[0].detail)
-    assert "5 т" in detail and "м³" in detail and "KS-6a" not in detail
+    # A unit in quotes is what the document says, letter for letter.
+    assert "5 т" in detail and "«м3»" in detail and "KS-6a" not in detail
     assert _audit(_estimate(), act, journal=[JournalRow(RATE, Decimal(0), unit="т")]).verdict == "VERIFIED"
 
 
@@ -336,3 +337,83 @@ def test_a_figure_has_at_most_forty_digits(figure: str, known: bool) -> None:
     assert (result.verdict != "BLOCKED_MALFORMED") is known
     if not known:
         assert "больше 40 цифр" in detail_ru(result.findings[0].detail)
+
+
+# ---- The numbers an act gives itself and its lines -----------------------------------------------------
+
+
+@pytest.mark.parametrize("number", ["0", "-5", "1_000", "１２", "1.0", "1234567890", "9" * 50, "первая"])
+def test_a_line_number_is_a_whole_number_from_one(number: str) -> None:
+    # Zero stands for the act as a whole in a finding, and 1C takes no protocol with a number below it.
+    act = _act("7", _line("10", "100.00", lineNo=number))
+    with pytest.raises(ValueError, match="a whole number from 1 is needed") as refused:
+        parse_ks2_act_full(act)
+    assert detail_ru(str(refused.value)) == (
+        f"неверный номер строки «{number[:40]}» в акте 7: нужно целое число от 1"
+    )
+    assert _money(_audit(_estimate(), act)) == [("ACT-1", "MALFORMED_XML", Decimal("0.00"))]
+
+
+def test_a_line_number_may_have_leading_zeros() -> None:
+    assert parse_ks2_act_full(_act("7", _line("10", "100.00", lineNo="007"))).lines[0].line_no == 7
+
+
+def test_the_number_of_an_act_cannot_flood_the_report() -> None:
+    # It is repeated in every finding: a million characters in a small file would make gigabytes.
+    lines = [_line("1", "200.00", lineNo=str(n)) for n in range(1, 4)]
+    assert len(_audit(_estimate(), _act("7" * 200, *lines)).findings) == 3
+    result = _audit(_estimate(), _act("8" * 201, *lines))
+    assert [(f.act_id, f.finding_type) for f in result.findings] == [("ACT-1", "MALFORMED_XML")]
+    assert len(result.findings[0].detail) < 200
+    assert "номер акта длиннее 200 знаков, его начало: «8888" in detail_ru(result.findings[0].detail)
+    with pytest.raises(ValueError, match="longer than 200 characters"):
+        parse_ks2_act_full(_act("9", _line("-1", "100.00"), corrects="8" * 201))
+
+
+# ---- What the documents bear out ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "act, supported",
+    [
+        (_act("1", _line("10", "100.00")), "1000.00"),
+        (_act("1", _line("110", "100.00")), "10000.00"),  # up to the volume of the estimate
+        (_act("1", _line("10", "120.00")), "1000.00"),  # at the price of the estimate
+        (_act("1", _line("10", "100.00", "5000.00")), "1000.00"),  # what quantity and price make
+        (_act("1", _line("10", "100.00", "900.00")), "900.00"),  # never more than was asked for
+        (_act("1", _line("10", "100.00", code="ГЭСН99-01")), "0.00"),
+        (_act("1", _line("10", "100.00", unit="компл")), "0.00"),
+        # The grade is checked on the site: until then the line is owed in full.
+        (_act("1", _line("10", "100.00", grade="B15")), "1000.00"),
+        # The printed total stands above the lines: its excess is no part of what they ask for.
+        (_act("1", _line("10", "100.00")).replace("<KS2Act", '<KS2Act actTotal="9000.00"', 1), "1000.00"),
+    ],
+)
+def test_what_the_documents_bear_out(act: str, supported: str) -> None:
+    result = _audit(_estimate(grade="B25"), act)
+    assert result.supported_rub == Decimal(supported)
+
+
+def test_a_work_the_journal_leaves_in_doubt_is_borne_out_by_nothing() -> None:
+    # The journal states a volume of this work in tonnes: whether any of the estimate is left, nobody
+    # can say. The act's other work stands.
+    gge = _estimate().replace(
+        "</GgeEstimate>", '<Item code="ГЭСН07-01" unit="шт" qty="9" unitPrice="5"/></GgeEstimate>'
+    )
+    act = _act("1", _line("10", "100.00"), _line("2", "5.00", code="ГЭСН07-01", unit="шт"))
+    result = _audit(gge, act, journal=[JournalRow(RATE, Decimal(5), unit="т")])
+    assert [f.finding_type for f in result.findings] == ["KS6A_UNPLACED_VOLUME"]
+    assert (result.total_claimed_rub, result.supported_rub) == (Decimal("1010.00"), Decimal("10.00"))
+
+
+def test_what_was_not_checked_is_listed_from_the_package_down_to_its_acts() -> None:
+    acts = [_act("1", _line("1", "100.00")), _act("2", _line("1", "100.00"))]
+    result = audit_construction_package(_estimate(grade="B25"), acts)
+    assert [(gap.kind, gap.act_id) for gap in result.not_checked] == [
+        ("NO_JOURNAL", ""),
+        ("NO_ACCEPTED_ACTS", ""),
+        ("GRADE_NOT_STATED", "1"),
+        ("NO_ACT_TOTAL", "1"),
+        ("GRADE_NOT_STATED", "2"),
+        ("NO_ACT_TOTAL", "2"),
+    ]

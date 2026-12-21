@@ -82,7 +82,7 @@ class Package:
     estimate: str
     acts: list[str]
     journal: Journal | None
-    accepted: set[str] = field(default_factory=set)
+    accepted: set[str] | None = field(default_factory=set)
     accepted_on: date | None = None
     vat_rate_pct: Decimal | None = None
     right: bool = False  # nothing in it is wrong
@@ -331,9 +331,9 @@ class _Maker:
             edge = max(2, len(totals) // 2)  # half a kopeck a line, and two kopecks at least
             wrong = rng.choice((1, edge, edge + 1, 90_000)) if self.slip(0.3) else 0
             net = fields["actTotal"] = claimed + sign * Decimal(wrong) / 100
-        if rate is not None and rng.random() < 0.4:
+        if rng.random() < 0.4:  # an act states its VAT whether the customer has named a rate or not
             wrong = rng.choice((1, 2)) if self.slip(0.3) else 0
-            vat = fields["vatTotal"] = (claimed * rate / 100).quantize(CENT) + sign * wrong
+            vat = fields["vatTotal"] = (claimed * (rate or 20) / 100).quantize(CENT) + sign * wrong
         if rng.random() < 0.3:  # with the VAT row, or with none: then the total holds VAT or does not
             if vat is None:
                 vat = (net * (rate or ZERO) * rng.choice((0, 1)) / 100).quantize(CENT)
@@ -349,9 +349,12 @@ class _Maker:
             number = rng.choice(("КС-1", "KC-0")) if self.slip(0.05) else f"КС-{a}"
             if lines := self._bill(number):
                 acts.append(self._act(number, lines))
-        accepted = {"КС-0", "КС-00"} if not self.noise or rng.random() < 0.7 else set()
-        for a in range(rng.choice((0, 0, 1, 2, 3))):
-            named = rng.choice((*self.billed, *self.billed, "КС-0"))
+        accepted: set[str] | None = {"КС-0", "КС-00"}
+        if rng.random() < 0.3:  # an earlier act is named only in packages with a slip
+            accepted = rng.choice((set(), None))
+        earlier = ("КС-0",) if accepted or self.noise else ()
+        for a in range(rng.choice((0, 0, 1, 2, 3)) if self.billed or earlier else 0):
+            named = rng.choice((*self.billed, *self.billed, *earlier))
             if self.slip(0.2):  # an act nobody has seen, or a correction: it cannot be corrected itself
                 named = rng.choice(("КС-77", "КС-1С"))
             if lines := self._take_back(named):

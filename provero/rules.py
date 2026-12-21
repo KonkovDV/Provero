@@ -73,9 +73,12 @@ RULES: dict[str, Rule] = {
     "KS6A_UNPLACED_VOLUME": Rule("R-21", "VAL-2"),
 }
 
+# These find money above the lines: in the totals and the VAT row an act prints under them.
+ABOVE_THE_LINES = frozenset({"ACT_TOTAL_MISMATCH", "VAT_MISMATCH"})
+
 # 425-FZ: works accepted from this day bear VAT at 22 %; earlier works and corrections of them, 20 %.
 VAT_22_FROM = date(2026, 1, 1)
-_GENERAL_VAT_RATES = (Decimal("20"), Decimal("22"))
+GENERAL_VAT_RATES = (Decimal("20"), Decimal("22"))
 
 
 class Breach(NamedTuple):
@@ -163,12 +166,9 @@ def units_do_not_convert(line: KS2Line, item: EstimateItem, asked: Decimal) -> B
     )
 
 
-def other_grade(line: KS2Line, item: EstimateItem) -> str | None:
-    """The grade the line states when it is not the approved one, else None."""
-    if not item.material_grade:
-        return None
-    stated = billed_grade(line, item.material_grade)
-    return stated if stated is not None and grade_key(stated) != grade_key(item.material_grade) else None
+def stated_grade(line: KS2Line, item: EstimateItem) -> str | None:
+    """The grade the line states for a work the estimate names a grade of, or None when it is silent."""
+    return billed_grade(line, item.material_grade) if item.material_grade else None
 
 
 # --- a line of an ordinary act ----------------------------------------------------------------------
@@ -208,7 +208,9 @@ def volume_above(
     )
 
 
-def grade_changed(line: KS2Line, item: EstimateItem, owed: Decimal, risk_ratio: Decimal) -> Breach | None:
+def grade_changed(
+    stated: str | None, item: EstimateItem, owed: Decimal, risk_ratio: Decimal
+) -> Breach | None:
     """R-04: another grade than the approved one; R-19: a better one, without money.
 
     The reserve is a share of what the line is owed once the proven overpayment is off: a rouble
@@ -216,8 +218,7 @@ def grade_changed(line: KS2Line, item: EstimateItem, owed: Decimal, risk_ratio: 
     price costs the customer nothing, but it is not what the design says: the designer agrees to the
     change before payment.
     """
-    stated = other_grade(line, item)
-    if stated is None:
+    if stated is None or grade_key(stated) == grade_key(item.material_grade):
         return None
     if grade_above(stated, item.material_grade):
         return Breach(
@@ -267,10 +268,9 @@ def correction_price(
     )
 
 
-def correction_grade(line: KS2Line, item: EstimateItem) -> Breach | None:
+def correction_grade(stated: str | None, item: EstimateItem) -> Breach | None:
     """R-15: a correction returns the material the estimate names."""
-    stated = other_grade(line, item)
-    if stated is None:
+    if stated is None or grade_key(stated) == grade_key(item.material_grade):
         return None
     return Breach(
         "STORNO_MATERIAL_MISMATCH",
@@ -350,7 +350,7 @@ def vat_rate_on(estimate_rate: Decimal | None, act_date: date | None) -> Decimal
     when the works were accepted: 22 % from 1 January 2026, 20 % before. Without a date, and for
     a reduced or zero rate, the estimate's rate stands.
     """
-    if estimate_rate is None or act_date is None or estimate_rate not in _GENERAL_VAT_RATES:
+    if estimate_rate is None or act_date is None or estimate_rate not in GENERAL_VAT_RATES:
         return estimate_rate
     return Decimal("22") if act_date >= VAT_22_FROM else Decimal("20")
 

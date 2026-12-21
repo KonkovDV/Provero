@@ -48,6 +48,7 @@ REQUIRED = [
     "provero/evidence_ledger.py",
     "provero/onec_bridge.py",
     "provero/report_generator.py",
+    "provero/page.py",
     "provero/messages_ru.py",
     "provero/unit_normalizer.py",
     "provero/tabular_io.py",

@@ -114,6 +114,30 @@ def test_contracts_catch_vat_totals_and_false_substitutions() -> None:
     )
 
 
+def test_contracts_catch_a_wrong_sum_borne_out_and_a_silent_gap() -> None:
+    good = _demo()
+    generous = dataclasses.replace(good, supported_rub=good.total_claimed_rub)
+    assert contract_violations(generous, generous, 1) == [
+        "the sum the documents bear out is not the claim less the proven overpayment"
+    ]
+    [accepted, total] = good.not_checked
+    assert (accepted.kind, total.kind) == ("NO_ACCEPTED_ACTS", "NO_ACT_TOTAL")
+    for gaps in ([accepted, total, total], [dataclasses.replace(total, act_id="KS2-08")]):
+        told = dataclasses.replace(good, not_checked=gaps)
+        assert contract_violations(told, told, 1) == ["a gap named twice or in an act that was not checked"]
+    silent = dataclasses.replace(good, prior_volumes_known=False)
+    assert contract_violations(silent, silent, 1) == ["the answer does not say that no journal was given"]
+
+
+def test_the_reference_model_works_out_what_was_not_checked() -> None:
+    acts = [_act("KS2-1", 10)]
+    res = audit_construction_package(ESTIMATE, acts)
+    assert [gap.kind for gap in res.not_checked] == ["NO_JOURNAL", "NO_ACCEPTED_ACTS", "NO_ACT_TOTAL"]
+    assert disagreements(ESTIMATE, acts, res) == []
+    [problem] = disagreements(ESTIMATE, acts, dataclasses.replace(res, not_checked=res.not_checked[:2]))
+    assert problem.startswith("not checked: [('NO_ACCEPTED_ACTS', '', ()), ('NO_JOURNAL', '', ())], ")
+
+
 def test_a_line_cannot_lose_more_than_it_asks() -> None:
     acts = [_act("KS2-1", 110)]
     res = audit_construction_package(ESTIMATE, acts, prior_ks6a_cumulative={})
@@ -214,10 +238,13 @@ def test_the_reference_model_wants_r21_exactly_where_volume_has_no_position(
     assert disagreements(TWO_SECTIONS, acts, res, journal) == []
     # The same answer to the other journal is wrong: a finding lost, or one without cause.
     other = {"2::GESN-01": Decimal(20)} if doubted else {"GESN-01": Decimal(200)}
+    # With it goes what the documents bear out: nothing for a work whose volumes are in doubt.
     finding = "KS6A_UNPLACED_VOLUME of 0.00 RUB in act KS6A"
-    assert disagreements(TWO_SECTIONS, acts, res, other) == [
-        f"the core reports {finding} without cause" if doubted else f"the core missed {finding}"
-    ]
+    assert disagreements(TWO_SECTIONS, acts, res, other) == (
+        [f"the core reports {finding} without cause", "the documents bear out 1000.00, the core says 0.00"]
+        if doubted
+        else [f"the core missed {finding}", "the documents bear out 0.00, the core says 1000.00"]
+    )
 
 
 def test_the_reference_model_sees_a_kopeck() -> None:

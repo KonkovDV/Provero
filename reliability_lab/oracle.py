@@ -34,6 +34,8 @@ SUM_TOLERANCE = 2 * KOPECK  # a line's total, a printed total, a price on a whol
 ACT_TOLERANCE = Fraction(1)  # the drift of an act and its VAT row
 # (act, line, type, money): what two findings must share to be one.
 Finding = tuple[str, int, str, Fraction]
+# (kind, act, lines): something no rule could look at, because a document does not say.
+Gap = tuple[str, str, tuple[int, ...]]
 # SHA-256 of an act -> the place of a line in it -> (its number, the position a person confirmed).
 Matches = Mapping[str, Mapping[int, tuple[int, str]]]
 
@@ -50,10 +52,12 @@ def positive(rub: Fraction) -> Fraction:
 @dataclass
 class Answer:
     findings: list[Finding] = field(default_factory=list)
+    gaps: set[Gap] = field(default_factory=set)
+    owed: Fraction = Fraction(0)  # by all the lines: what the documents bear out of the claim
     reserve: Fraction = Fraction(0)
     claimed: Fraction = Fraction(0)
     returned_lines: int = 0
-    doubted_codes: set[str] = field(default_factory=set)
+    doubted: set[str] = field(default_factory=set)  # R-21 is one finding for each thing left unsaid
     # By position, in base units: what was billed before the package, and what is after it.
     before: dict[str, Fraction] = field(default_factory=dict)
     after: dict[str, Fraction] = field(default_factory=dict)
@@ -232,7 +236,9 @@ class ReferenceModel:
                 if wrong_price:
                     asked = min(total, worth) if wrong_sum else total
                     out.add(act.act_id, line.line_no, "STORNO_PRICE_MISMATCH", positive(asked - due))
+                    out.owed += min(total, due)
                     continue
+                out.owed += min(total, worth) if wrong_sum else total
                 if self._other_grade(line, reading.item) is not None:
                     out.add(act.act_id, line.line_no, "STORNO_MATERIAL_MISMATCH")
                     continue
@@ -278,6 +284,8 @@ class ReferenceModel:
                     if broken:
                         out.add(*where, finding_type, positive(owed - worth_of_it))
                         owed = min(owed, worth_of_it)
+                if not self._doubts(line, reading.item):
+                    out.owed += owed
                 if not any(broken for _, broken, _ in steps):
                     sound[act.act_id] = sound.get(act.act_id, Fraction(0)) + total - worth
                 stated = self._other_grade(line, reading.item)
@@ -294,8 +302,12 @@ class ReferenceModel:
             if known:
                 days[number] = max(known)
         for placed in corrections + ordinary:
-            drift = sound.get(placed.act.act_id, Fraction(0))
-            self._sums(placed.act, drift, days.get(placed.number), out)
+            drift, day = sound.get(placed.act.act_id, Fraction(0)), days.get(placed.number)
+            rate = None if self.vat_rate is None else Fraction(self.vat_rate)
+            if rate in (20, 22) and day is not None:
+                rate = Fraction(22 if day.year >= 2026 else 20)
+            self._sums(placed.act, drift, rate, out)
+            out.gaps |= self._gaps(placed, rate, day)
         return out
 
     def _admitted(
@@ -346,6 +358,7 @@ class ReferenceModel:
             )
             kind = "AMBIGUOUS_SECTION_CODE" if known else "UNKNOWN_CODE"
             out.add(act.act_id, line.line_no, kind, positive(total))
+            out.owed += min(total, Fraction(0))
             return None
         size = size_of(line.unit, item.unit)
         if size is None:
@@ -355,8 +368,12 @@ class ReferenceModel:
                 out.add(act.act_id, line.line_no, "ARITHMETIC_MISMATCH", positive(total - worth))
                 left = min(total, worth)
             out.add(act.act_id, line.line_no, "UNIT_MISMATCH", positive(left))
+            out.owed += min(left, Fraction(0))
             return None
-        self._doubt(line, item, out)
+        for doubt in self._doubts(line, item):
+            if doubt not in out.doubted:
+                out.doubted.add(doubt)
+                out.add("KS6A", 0, "KS6A_UNPLACED_VOLUME")
         return Reading(
             item,
             Fraction(line.billed_qty) * size,
@@ -364,8 +381,8 @@ class ReferenceModel:
             KOPECK / size,
         )
 
-    def _doubt(self, line: KS2Line, item: EstimateItem, out: Answer) -> None:
-        """R-21, once for each thing the journal could not place."""
+    def _doubts(self, line: KS2Line, item: EstimateItem) -> list[str]:
+        """R-21: what the journal says of this work and could not be placed or converted."""
         doubts = []
         if code_key(item.code) in self.lost_codes:
             doubts.append(code_key(item.code))
@@ -373,10 +390,7 @@ class ReferenceModel:
             doubts.append(f"unit of {item.key}")
         if self.nameless and not is_rate_code(line.code):
             doubts.append("--")
-        for doubt in doubts:
-            if doubt not in out.doubted_codes:
-                out.doubted_codes.add(doubt)
-                out.add("KS6A", 0, "KS6A_UNPLACED_VOLUME")
+        return doubts
 
     @staticmethod
     def _lines_of(placed: Placed | None, key: str) -> list[Reading]:
@@ -394,13 +408,34 @@ class ReferenceModel:
         stated = billed_grade(line, item.material_grade) if item.material_grade else None
         return stated if stated is not None and grade_key(stated) != grade_key(item.material_grade) else None
 
-    def _sums(self, act: ParsedKS2Act, drift: Fraction, day: date | None, out: Answer) -> None:
+    @staticmethod
+    def _gaps(placed: Placed, rate: Fraction | None, day: date | None) -> set[Gap]:
+        """What the act leaves unsaid of its lines' grades, its totals and its VAT."""
+        act, gaps = placed.act, set()
+        silent = [
+            line.line_no
+            for line, item in zip(act.lines, placed.items, strict=True)
+            if item is not None and item.material_grade and size_of(line.unit, item.unit) is not None
+            and billed_grade(line, item.material_grade) is None
+        ]  # fmt: skip
+        has_vat, has_gross = act.declared_vat_rub is not None, act.printed_gross is not None
+        for kind, unsaid in (
+            ("GRADE_NOT_STATED", bool(silent)),
+            ("NO_ACT_TOTAL", act.printed_total is None and not has_gross),
+            ("NO_VAT_RATE", has_vat and rate is None),
+            ("NO_VAT_DAY", has_vat and rate in (20, 22) and day is None),
+            ("NO_VAT_ROW", rate is not None and not has_vat and not has_gross),
+        ):
+            if unsaid:
+                gaps.add((kind, act.act_id, tuple(silent) if kind == "GRADE_NOT_STATED" else ()))
+        return gaps
+
+    @staticmethod
+    def _sums(act: ParsedKS2Act, drift: Fraction, rate: Fraction | None, out: Answer) -> None:
         if abs(drift) > ACT_TOLERANCE:
             out.add(act.act_id, 0, "ACT_ARITHMETIC_DRIFT", positive(drift))
+            out.owed -= positive(drift)
         lines = sum((Fraction(line.claimed_total) for line in act.lines), Fraction(0))
-        rate = None if self.vat_rate is None else Fraction(self.vat_rate)
-        if rate in (20, 22) and day is not None:
-            rate = Fraction(22 if day.year >= 2026 else 20)
         if rate is not None and act.declared_vat_rub is not None:
             extra = Fraction(act.declared_vat_rub) - kopecks(lines * rate / 100)
             if abs(extra) > ACT_TOLERANCE:
@@ -483,6 +518,16 @@ def disagreements(
     ):
         if Fraction(core_says) != model_says:
             found.append(f"{what} is {core_says}, the reference model gives {_decimal(Fraction(model_says))}")
+    # A total typed with parts of a kopeck leaves findings rounded to the kopeck, each by half of one.
+    if abs(Fraction(res.supported_rub) - answer.owed) > KOPECK / 2 * (len(answer.findings) + 1):
+        found.append(f"the documents bear out {float(answer.owed):.2f}, the core says {res.supported_rub}")
+    gaps = {(kind, act, lines) for kind, act, lines in answer.gaps}
+    if prior_ks6a_cumulative is None:
+        gaps.add(("NO_JOURNAL", "", ()))
+    if known_prior_act_ids is None and (prior_ks6a_cumulative is None or len(prior_ks6a_cumulative)):
+        gaps.add(("NO_ACCEPTED_ACTS", "", ()))
+    if (listed := Counter((gap.kind, gap.act_id, gap.lines) for gap in res.not_checked)) != Counter(gaps):
+        found.append(f"not checked: {sorted(listed)}, the reference model gives {sorted(gaps)}")
     if (strangers := {_place(name) for name in res.ks6a_not_in_estimate}) != model.strangers:
         found.append(f"journal works not in the estimate: {strangers} against {model.strangers}")
     if res.verdict == "VERIFIED":

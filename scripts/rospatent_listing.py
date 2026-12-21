@@ -55,6 +55,7 @@ ORDER = [
     "provero/evidence_ledger.py",
     "provero/model_matches.py",
     "provero/report_generator.py",
+    "provero/page.py",
     "provero/anonymizer.py",
     "provero/camel_guard.py",
     "provero/strict_json.py",

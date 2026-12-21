@@ -35,6 +35,10 @@ LINE_FIELDS = field_map(
 )
 # How an act says that it corrects an earlier one; any other type is an ordinary act.
 STORNO_ACT_TYPES = frozenset({"STORNO", "CORRECTIVE", "СТОРНО", "КОРРЕКТИРОВКА", "КОРРЕКТИРОВОЧНЫЙ"})
+# An act's number is repeated in every finding and in every row of the protocol: a number of a million
+# characters would turn a small file into a report of gigabytes. 1C keeps a number in far fewer.
+MAX_ACT_NUMBER = 200
+_LINE_NUMBER = re.compile(r"[0-9]{1,9}")
 _ACT_DATE_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _ACT_DATE_RU = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
 
@@ -50,6 +54,21 @@ def parse_act_date(raw: str, act_id: str) -> date:
     except ValueError:
         pass
     raise ValueError(f"Invalid date of KS-2 act {act_id}: {raw!r}")
+
+
+def _act_number(raw: str) -> str:
+    number = raw.strip()
+    if len(number) > MAX_ACT_NUMBER:
+        raise ValueError(f"KS-2 act number is longer than {MAX_ACT_NUMBER} characters: {number[:40]!r}...")
+    return number
+
+
+def _line_number(raw: str, act_id: str) -> int:
+    """A line's own number, from 1: zero stands for the act as a whole in a finding, and 1C takes no
+    protocol with a line number below it."""
+    if _LINE_NUMBER.fullmatch(raw) and (number := int(raw)) > 0:
+        return number
+    raise ValueError(f"Invalid lineNo {raw[:40]!r} in KS-2 act {act_id}: a whole number from 1 is needed")
 
 
 @dataclass(frozen=True)
@@ -89,9 +108,9 @@ class ParsedKS2Act:
 def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     """Parse contractor KS-2 (ordinary or explicit STORNO) XML into canonical Decimal lines."""
     root = parse_xml(ks2_xml)
-    act_id = (attribute(root, "actId", "id", "number") or "KS2-UNKNOWN").strip()
+    act_id = _act_number(attribute(root, "actId", "id", "number") or "KS2-UNKNOWN")
     act_type = (attribute(root, "actType", "type") or "REGULAR").upper()
-    ref_act_id = (attribute(root, "refActId", "refAct") or "").strip()
+    ref_act_id = _act_number(attribute(root, "refActId", "refAct") or "")
     is_storno = act_type in STORNO_ACT_TYPES
     if is_storno and not ref_act_id:
         raise ValueError(f"Storno KS-2 act {act_id} requires non-empty refActId attribute")
@@ -115,7 +134,7 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     for idx, node in enumerate(nodes, start=1):
         attrs, present = attribute_fields(node, LINE_FIELDS)
         code = attrs.get("code", "")
-        line_no = int(attrs.get("line_no") or idx)
+        line_no = _line_number(attrs["line_no"], act_id) if "line_no" in attrs else idx
         if line_no in seen_line_nos:
             raise ValueError(f"Duplicate lineNo {line_no} detected in KS-2 act {act_id}")
         seen_line_nos.add(line_no)

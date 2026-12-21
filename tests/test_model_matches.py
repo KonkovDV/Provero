@@ -238,7 +238,7 @@ def test_the_report_says_who_confirmed_and_whether_the_file_was_signed() -> None
     assert report["model_matches"]["confirmations"][0]["confirmed_by"] == "Иванова"
     assert report["model_matches"]["signed"] is False
     text = render_shadow_audit_markdown(report)
-    assert "Иванова, 2026-12-20T10:00:00+00:00" in text
+    assert "Иванова, 20.12.2026 10:00 UTC" in text
     assert "не подписан ключом заказчика" in text
 
 

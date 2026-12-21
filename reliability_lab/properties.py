@@ -1,9 +1,9 @@
 """What must hold for any package, whatever is in it: the promises of docs/FORMAL_MODEL.md as checks.
 
-`contract_violations` and `line_money_violations` look at one answer. `relation_violations` asks the
-core again in a way that must not matter: the files in another order, a host program with decimal
-settings of its own, the acts month by month instead of all at once. Such a question needs no expected
-answer, so it holds the core to account where nobody has worked one out.
+`contract_violations`, `line_money_violations` and `tolerance_violations` look at one answer.
+`relation_violations` asks the core again in a way that must not matter: the files in another order,
+a host program with decimal settings of its own, the acts month by month instead of all at once. Such
+a question needs no expected answer, so it holds the core to account where nobody has worked one out.
 
 `run_reference_suite` puts random packages (reliability_lab/packages.py) through all of this and
 through the reference model (reliability_lab/oracle.py). Run it on its own for a longer check:
@@ -21,6 +21,7 @@ import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
+from fractions import Fraction
 from typing import Any
 
 from provero.act import ActEntry, ParsedKS2Act, in_order_of_events, parse_ks2_act_full
@@ -31,6 +32,7 @@ from provero.journal import JournalRow, rows_of_mapping
 from provero.keys import act_key
 from provero.linking import EstimateIndex
 from provero.strict_xml import text_sha256
+from provero.unit_normalizer import common_base
 from reliability_lab.oracle import disagreements
 from reliability_lab.packages import random_package
 
@@ -83,8 +85,21 @@ def contract_violations(
         found.append("act counts do not add up")
     if res.verdict == "VERIFIED" and res.acts_clean != res.acts_checked:
         found.append("fine to pay with an act that has findings")
-    # A correction lowers the claim, so only a package without one can be held to its own total.
     on_top = sum((rub for kind, rub in money if kind in _ON_TOP), _ZERO)
+    # What the documents bear out is the rest of the claim. Only a work whose volume in the journal
+    # could not be counted (R-21) is left out of it as well.
+    rest = res.total_claimed_rub - (proven - on_top)
+    in_doubt = any(kind == "KS6A_UNPLACED_VOLUME" for kind, _ in money)
+    if res.checked_acts and (res.supported_rub > rest if in_doubt else res.supported_rub != rest):
+        found.append("the sum the documents bear out is not the claim less the proven overpayment")
+    # Silence is no answer: what no rule looked at is named once, and for an act of this package.
+    gaps = [(gap.kind, gap.act_id, gap.lines) for gap in res.not_checked]
+    known = {str(a["act_id"]) for a in res.checked_acts}
+    if len(set(gaps)) != len(gaps) or any(act and act not in known for _, act, _ in gaps):
+        found.append("a gap named twice or in an act that was not checked")
+    if res.checked_acts and res.prior_volumes_known == any(kind == "NO_JOURNAL" for kind, _, _ in gaps):
+        found.append("the answer does not say that no journal was given")
+    # A correction lowers the claim, so only a package without one can be held to its own total.
     if not any(a["is_storno"] for a in res.checked_acts) and res.checked_acts:
         if res.total_overpayment_rub - on_top > res.total_claimed_rub + _CENT:
             found.append("more stopped than claimed, VAT aside")
@@ -145,6 +160,52 @@ def line_money_violations(acts: Sequence[str], res: ConstructionAuditResult) -> 
     ]
 
 
+def tolerance_bound(sizes: Sequence[tuple[Decimal, Decimal, Decimal]]) -> Fraction:
+    """How far an act may stand above the estimate and still be fine to pay (theorem 4).
+
+    Each line of the act is its quantity and the sizes of the act's unit and the estimate's. A line may
+    be dearer by a kopeck of each side a unit, or by two kopecks as a whole, and is kept to the kopeck;
+    the lines together may be off by a rouble, and «Итого» by half a kopeck a line.
+    """
+    kopeck, lines = Fraction(1, 100), len(sizes)
+    price = sum(
+        (max(Fraction(qty) * (1 + Fraction(own) / Fraction(approved)) * kopeck, 2 * kopeck)
+         for qty, own, approved in sizes),
+        Fraction(0),
+    )  # fmt: skip
+    return price + lines * kopeck / 2 + 1 + max(2 * kopeck, lines * kopeck / 2)
+
+
+def tolerance_violations(gge: str, acts: Sequence[str], res: ConstructionAuditResult) -> list[str]:
+    """An act that is fine to pay asks for no more than its volume costs by the estimate and the
+    tolerances of the rules add up to."""
+    if res.verdict != "VERIFIED":
+        return []
+    index = EstimateIndex(parse_estimate_full(gge).items)
+    found = []
+    for act in map(parse_ks2_act_full, acts):
+        if act.is_storno:
+            continue
+        cost, sizes = Fraction(0), []
+        for line in act.lines:
+            item = index.find_line(line)
+            measure = common_base(line.unit, item.unit) if item is not None else None
+            if item is None or measure is None:
+                return [f"act {act.act_id} line {line.line_no} is fine to pay without an estimate position"]
+            sizes.append((line.billed_qty, *measure))
+            cost += (
+                Fraction(line.billed_qty)
+                * Fraction(measure[0])
+                / Fraction(measure[1])
+                * Fraction(item.unit_price)
+            )
+        asked = max(sum((line.claimed_total for line in act.lines), _ZERO), act.printed_total or _ZERO)
+        above = Fraction(asked) - cost
+        if above > tolerance_bound(sizes):
+            found.append(f"act {act.act_id} is fine to pay {float(above):.2f} RUB above the estimate")
+    return found
+
+
 # --- one question asked in several ways ---------------------------------------------------------------
 
 
@@ -170,8 +231,12 @@ def relation_violations(
     while order == list(acts) and len(set(acts)) > 1:
         rng.shuffle(order)
     other = audit_construction_package(gge, order, **settings)
+    # Of two acts with one number the first is checked, so another order checks another of the two.
+    all_checked = not any(f.finding_type == "DUPLICATE_ACT_ID" for f in res.findings)
     if other.verdict != res.verdict:
         found.append(f"the files in another order give {other.verdict} instead of {res.verdict}")
+    elif all_checked and Counter(other.not_checked) != Counter(res.not_checked):
+        found.append("the files in another order leave other things unchecked")
     elif all(act.act_date is not None for act in read) and _named(other) != _named(res):
         found.append("the files of dated acts in another order give other findings")
 
@@ -286,6 +351,7 @@ def run_reference_suite(rng: random.Random, packages: int) -> dict[str, Any]:
         problems = (
             contract_violations(res, rerun, len(acts))
             + line_money_violations(acts, res)
+            + tolerance_violations(gge, acts, res)
             + disagreements(gge, acts, res, **settings)
             + relation_violations(gge, acts, res, rng, **settings)
             + model_match_violations(gge, acts, res, **settings)

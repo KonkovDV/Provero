@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from typing import NamedTuple
 
 from provero.act import ActEntry, KS2Line, ParsedKS2Act, in_order_of_events, parse_ks2_act_full
 from provero.estimate import EstimateItem, ParsedEstimate, parse_estimate_full
@@ -26,6 +27,8 @@ from provero.journal import Journal, checked_journal, read_journal, volumes_text
 from provero.keys import act_key, code_key, is_rate_code
 from provero.linking import EstimateIndex
 from provero.rules import (
+    ABOVE_THE_LINES,
+    GENERAL_VAT_RATES,
     RULES,
     Approved,
     Breach,
@@ -44,6 +47,7 @@ from provero.rules import (
     journal_volume_unplaced,
     line_arithmetic,
     price_above,
+    stated_grade,
     units_do_not_convert,
     vat_of,
     vat_rate_on,
@@ -66,6 +70,19 @@ class AuditFinding:
     val_level: str = "VAL-2"
 
 
+@dataclass(frozen=True)
+class NotChecked:
+    """What no rule could look at, because a document does not say. The kinds are in docs/RULES.md.
+
+    A finding says that two documents disagree, an empty list of findings that they do not, and this
+    list says about what: silence of the program is never to be read as «checked».
+    """
+
+    kind: str
+    act_id: str = ""
+    lines: tuple[int, ...] = ()
+
+
 @dataclass
 class ConstructionAuditResult:
     """Structured deterministic audit output for a construction package."""
@@ -79,6 +96,10 @@ class ConstructionAuditResult:
     confirmed_overpayment_rub: Decimal = Decimal("0.00")
     estimated_material_risk_rub: Decimal = Decimal("0.00")
     total_claimed_rub: Decimal = Decimal("0.00")
+    # What the estimate and the journal bear out of the lines' sum: every line at its total less its
+    # findings (the reserve for a changed grade aside), and nothing for a work whose volume in the
+    # journal could not be counted (R-21).
+    supported_rub: Decimal = Decimal("0.00")
     vat_rate_pct: Decimal | None = None
     total_claimed_vat_rub: Decimal | None = None
     total_claimed_gross_rub: Decimal | None = None
@@ -90,6 +111,7 @@ class ConstructionAuditResult:
     # Journal rows that name nothing in the estimate: works of another estimate, or a slip in a code.
     # Their volumes take no part in the check, and the report says so.
     ks6a_not_in_estimate: list[str] = field(default_factory=list)
+    not_checked: list[NotChecked] = field(default_factory=list)
     # Lines whose own code found nothing and which were checked against an estimate position a model
     # proposed and a person confirmed (provero_ai, version 0.2; see provero/model_matches.py).
     model_matches: list[dict[str, object]] = field(default_factory=list)
@@ -108,12 +130,16 @@ class ConstructionAuditResult:
             "acts_checked": self.acts_checked,
             "acts_clean": self.acts_clean,
             "total_claimed_rub": str(self.total_claimed_rub),
+            "supported_rub": str(self.supported_rub),
             "total_overpayment_rub": str(self.total_overpayment_rub),
             "confirmed_overpayment_rub": str(self.confirmed_overpayment_rub),
             "estimated_material_risk_rub": str(self.estimated_material_risk_rub),
             "storno_adjustments_applied": self.storno_adjustments_applied,
             "prior_volumes_known": self.prior_volumes_known,
             "ks6a_not_in_estimate": list(self.ks6a_not_in_estimate),
+            "not_checked": [
+                {"kind": gap.kind, "act_id": gap.act_id, "lines": list(gap.lines)} for gap in self.not_checked
+            ],
             "model_matches": list(self.model_matches),
             "estimate_sha256": self.estimate_sha256,
             "checked_acts": list(self.checked_acts),
@@ -147,7 +173,20 @@ class _Position:
     prior: Decimal  # billed before this package: the journal less the corrections of earlier acts
     # Billed so far: `prior` less the corrections of this package's acts, plus the lines read.
     volume: Decimal
-    billed: bool = False  # whether a line has been checked against it
+    in_doubt: bool  # the journal states a volume for this work that could not be counted (R-21)
+    doubt_reported: bool = False  # once, with the first line of the work
+
+
+class _Reading(NamedTuple):
+    """A line at the position it bills, in base units."""
+
+    line: KS2Line
+    position: _Position
+    price: Price
+    volume: Decimal
+    worth: Decimal  # its quantity times its price, to the kopeck
+    wrong_sum: Breach | None  # R-05: its total is not that
+    grade: str | None  # the grade it states, where the estimate names one
 
 
 @dataclass
@@ -178,6 +217,8 @@ class _ActInWork(_File):
     returned: dict[str, Decimal] = field(default_factory=dict)
     # The lines checked against a position a person confirmed, as the protocol names them.
     model_matches: list[dict[str, object]] = field(default_factory=list)
+    # The lines that do not name the grade of a material the estimate names it of.
+    without_grade: list[int] = field(default_factory=list)
 
 
 class _PackageAudit:
@@ -201,11 +242,12 @@ class _PackageAudit:
         self.accepted_on = accepted_on
         self.proven = ZERO_RUB
         self.reserve = ZERO_RUB
+        self.doubtful = ZERO_RUB  # owed by the lines whose work the journal leaves in doubt
         self.storno_applied = 0
         self._positions: dict[str, _Position] = {}
         # What the journal could not place is reported once: for a rate code, and for its nameless rows.
         self._doubted_codes: set[str] = set()
-        self._doubted_nameless = not self.journal.nameless
+        self._doubted_nameless = False
         # Acts are told apart by `act_key`: a letter of the other alphabet makes no new act.
         self._accepted_acts = {act_key(number) for number in accepted_acts}
         self._acts_seen: set[str] = set()
@@ -323,30 +365,33 @@ class _PackageAudit:
             finding_type, detail = self.index.why_not_found(line)
             self._add(work, Breach(finding_type, detail, max(asked, ZERO_RUB)), line.code, line.line_no)
             return
-        expected = to_kopeck(line.billed_qty * line.unit_price)
-        wrong_sum = line_arithmetic(line, expected)
+        worth = to_kopeck(line.billed_qty * line.unit_price)
+        wrong_sum = line_arithmetic(line, worth)
         sizes = common_base(line.unit, item.unit)
         if sizes is None:
             self._add(work, wrong_sum, line.code, line.line_no)
             left = asked if wrong_sum is None else asked - wrong_sum.rub
             self._add(work, units_do_not_convert(line, item, left), line.code, line.line_no)
             return
-        position = self._positions.get(item.key) or self._open(item, sizes[1])
-        volume, price = line.billed_qty * sizes[0], Price(line.unit_price, sizes[0])
-        check = self._check_correction if work.act.is_storno else self._check_billed
-        check(work, line, position, price, volume, expected, wrong_sum)
+        reading = _Reading(
+            line,
+            position=self._positions.get(item.key) or self._open(item, sizes[1]),
+            price=Price(line.unit_price, sizes[0]),
+            volume=line.billed_qty * sizes[0],
+            worth=worth,
+            wrong_sum=wrong_sum,
+            grade=stated_grade(line, item),
+        )
+        if reading.grade is None and item.material_grade:
+            work.without_grade.append(line.line_no)
+        if work.act.is_storno:
+            self._check_correction(work, reading)
+        else:
+            self._check_billed(work, reading)
 
-    def _check_billed(
-        self,
-        work: _ActInWork,
-        line: KS2Line,
-        position: _Position,
-        price: Price,
-        volume: Decimal,
-        expected: Decimal,
-        wrong_sum: Breach | None,
-    ) -> None:
+    def _check_billed(self, work: _ActInWork, reading: _Reading) -> None:
         """A line of an ordinary act: price, volume and grade, each on what the rules before it left."""
+        line, position, price, volume, worth, wrong_sum, grade = reading
         approved, code, line_no = position.approved, line.code, line.line_no
         owed = line.claimed_total if wrong_sum is None else line.claimed_total - wrong_sum.rub
         dear = price_above(approved, price, volume, owed)
@@ -359,24 +404,17 @@ class _PackageAudit:
         position.volume += volume
         if wrong_sum is None and dear is None and too_much is None:
             work.sound_claimed += line.claimed_total
-            work.sound_expected += expected
+            work.sound_expected += worth
         self._add(work, wrong_sum, code, line_no)
-        self._doubt_journal(work, line, position)
-        self._add(work, grade_changed(line, approved.item, owed, self.risk_ratio), code, line_no)
+        if self._doubt_journal(work, line, position):
+            self.doubtful += owed
+        self._add(work, grade_changed(grade, approved.item, owed, self.risk_ratio), code, line_no)
         self._add(work, dear, code, line_no)
         self._add(work, too_much, code, line_no)
 
-    def _check_correction(
-        self,
-        work: _ActInWork,
-        line: KS2Line,
-        position: _Position,
-        price: Price,
-        volume: Decimal,
-        expected: Decimal,
-        wrong_sum: Breach | None,
-    ) -> None:
+    def _check_correction(self, work: _ActInWork, reading: _Reading) -> None:
         """A line of a correction: it returns volume only when its price, grade and volume hold."""
+        line, position, price, volume, worth, wrong_sum, grade = reading
         act, corrected, code, line_no = work.act, work.corrected, line.code, line.line_no
         approved, key = position.approved, position.approved.item.key
         billed, paid = ZERO, None
@@ -386,16 +424,16 @@ class _PackageAudit:
         wrong_price = correction_price(act, approved, price, paid, volume, asked)
         if wrong_price is None and wrong_sum is None:
             work.sound_claimed += line.claimed_total
-            work.sound_expected += expected
+            work.sound_expected += worth
         elif wrong_price is not None and wrong_sum is not None:
             # At a price above the one it was paid by, the line owes the return at the price paid.
-            owed = max(expected, (approved.price if paid is None else paid).of(volume))
+            owed = max(worth, (approved.price if paid is None else paid).of(volume))
             wrong_sum = wrong_sum._replace(rub=max(line.claimed_total - owed, ZERO_RUB))
         self._add(work, wrong_sum, code, line_no)
         self._doubt_journal(work, line, position)
         if self._add(work, wrong_price, code, line_no):
             return
-        if self._add(work, correction_grade(line, approved.item), code, line_no):
+        if self._add(work, correction_grade(grade, approved.item), code, line_no):
             return
         if corrected is None:
             if self._add(
@@ -425,7 +463,8 @@ class _PackageAudit:
         """The running totals of a position, from the first line that bills it."""
         approved = Approved(item, Price(item.unit_price, unit_size), item.approved_qty * unit_size)
         prior = self.journal.volumes.get(item.key, ZERO)
-        position = self._positions[item.key] = _Position(approved, prior, prior)
+        in_doubt = code_key(item.code) in self.journal.unplaced or item.key in self.journal.other_unit
+        position = self._positions[item.key] = _Position(approved, prior, prior, in_doubt)
         return position
 
     def _bill(self, work: _ActInWork) -> dict[str, tuple[Decimal, Price]]:
@@ -446,11 +485,12 @@ class _PackageAudit:
                 work.bill[item.key] = (volume + line.billed_qty * sizes[0], top)
         return work.bill
 
-    def _doubt_journal(self, work: _ActInWork, line: KS2Line, position: _Position) -> None:
-        """R-21: the journal states a volume for the work this line bills, and it could not be counted."""
+    def _doubt_journal(self, work: _ActInWork, line: KS2Line, position: _Position) -> bool:
+        """R-21: the journal states a volume for the work this line bills, and it could not be counted.
+        True for every such line; the finding is one for each thing the journal leaves unsaid."""
         item, journal = position.approved.item, self.journal
-        if not position.billed:
-            position.billed = True
+        if position.in_doubt and not position.doubt_reported:
+            position.doubt_reported = True
             code = code_key(item.code)
             if code in journal.unplaced and code not in self._doubted_codes:
                 self._doubted_codes.add(code)
@@ -460,10 +500,12 @@ class _PackageAudit:
             if item.key in journal.other_unit:
                 breach = journal_unit_does_not_convert(item, volumes_text(journal.other_unit[item.key]))
                 self._add(work, breach, item.code, act_id="KS6A")
-        if not self._doubted_nameless and not is_rate_code(line.code):
-            # Journal rows without a code that no position takes may be this very work.
+        # Journal rows without a code that no position takes may be this very work.
+        nameless = bool(journal.nameless) and not is_rate_code(line.code)
+        if nameless and not self._doubted_nameless:
             self._doubted_nameless = True
             self._add(work, journal_volume_nameless(volumes_text(journal.nameless)), "--", act_id="KS6A")
+        return position.in_doubt or nameless
 
     # --- the sums of an act ---
 
@@ -493,6 +535,7 @@ class _PackageAudit:
         rate = next(iter(rates)) if len(rates) == 1 else None
         vat = vat_of(claimed, rate) if rate is not None else None
         findings = [finding for file in files for finding in file.findings]
+        above = sum((f.overpayment_rub for f in findings if f.finding_type in ABOVE_THE_LINES), ZERO_RUB)
         return ConstructionAuditResult(
             object_id=self.estimate.object_id,
             estimate_format=self.estimate.source_format,
@@ -506,11 +549,13 @@ class _PackageAudit:
             confirmed_overpayment_rub=self.proven,
             estimated_material_risk_rub=self.reserve,
             total_claimed_rub=claimed,
+            supported_rub=claimed - (self.proven - above) - to_kopeck(self.doubtful),
             vat_rate_pct=rate,
             total_claimed_vat_rub=vat,
             total_claimed_gross_rub=None if vat is None else claimed + vat,
             storno_adjustments_applied=self.storno_applied,
             ks6a_not_in_estimate=list(self.journal.strangers),
+            not_checked=[gap for work in works for gap in _not_checked(work)],
             model_matches=[match for work in works for match in work.model_matches],
             checked_acts=[_act_record(work) for work in works],
         )
@@ -525,6 +570,22 @@ def _match_record(line: KS2Line, item: EstimateItem) -> dict[str, object]:
         "estimate_key": item.key,
         "estimate_name": item.name,
     }
+
+
+def _not_checked(work: _ActInWork) -> Iterator[NotChecked]:
+    """What an act does not say, and so the rule that would have looked at it."""
+    act, rate = work.act, work.vat_rate
+    if work.without_grade:
+        yield NotChecked("GRADE_NOT_STATED", act.act_id, tuple(work.without_grade))
+    if act.printed_total is None and act.printed_gross is None:
+        yield NotChecked("NO_ACT_TOTAL", act.act_id)
+    if act.declared_vat_rub is not None:
+        if rate is None:
+            yield NotChecked("NO_VAT_RATE", act.act_id)
+        elif work.vat_day is None and rate in GENERAL_VAT_RATES:
+            yield NotChecked("NO_VAT_DAY", act.act_id)
+    elif rate is not None and act.printed_gross is None:
+        yield NotChecked("NO_VAT_ROW", act.act_id)
 
 
 def _verdict(findings: Sequence[AuditFinding]) -> str:
@@ -567,7 +628,7 @@ def _checked(
     journal: Journal | None,
     vat_rate_pct: Decimal | None,
     risk_ratio: Decimal,
-    accepted_acts: Iterable[str],
+    accepted_acts: Iterable[str] | None,
     matches: Mapping[str, Mapping[int, tuple[int, str]]],
     accepted_on: date | None,
 ) -> ConstructionAuditResult:
@@ -605,11 +666,16 @@ def _checked(
         estimate,
         prior,
         risk_ratio=risk_ratio,
-        accepted_acts=accepted_acts,
+        accepted_acts=accepted_acts or (),
         matches=matches,
         accepted_on=accepted_on,
     ).run(entries)
     result.prior_volumes_known = journal is not None
+    if accepted_acts is None and (journal is None or len(journal)):
+        # An empty journal says that there were no earlier acts, and then there is no list to ask for.
+        result.not_checked.insert(0, NotChecked("NO_ACCEPTED_ACTS"))
+    if journal is None:
+        result.not_checked.insert(0, NotChecked("NO_JOURNAL"))
     return result
 
 
@@ -651,7 +717,7 @@ def audit_construction_package(
         prior_ks6a_cumulative,
         vat_rate_pct,
         material_substitution_risk_ratio,
-        known_prior_act_ids or (),
+        known_prior_act_ids,
         confirmed_matches or {},
         accepted_on,
     )

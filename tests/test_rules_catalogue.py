@@ -15,9 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from provero.gge_parser import audit_construction_package, grade_above
+from provero.gge_parser import audit_construction_package, grade_above, parse_ks2_act_full
 from provero.report_generator import _finding_label_ru
 from provero.rules import RULES as REGISTRY
+from provero.unit_normalizer import common_base
+from reliability_lab.properties import tolerance_bound
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE = (ROOT / "docs" / "RULES.md").read_text(encoding="utf-8")
@@ -264,40 +266,83 @@ def test_journal_volume_that_no_estimate_position_takes_stops_the_package() -> N
     assert [f.finding_type for f in split.findings] == ["DOUBLE_BILLING"]
 
 
+def _findings(gge: str, act: str) -> list[str]:
+    return [f.finding_type for f in audit_construction_package(gge, [act], prior_ks6a_cumulative={}).findings]
+
+
+def _above_the_estimate(gge: str, act: str, approved_price: str) -> tuple[Decimal, Decimal]:
+    """How far «Итого» stands above the cost of the act's volume, and how far theorem 4 lets it."""
+    parsed = parse_ks2_act_full(act)
+    [measure] = {common_base(line.unit, "м3") for line in parsed.lines}
+    assert measure is not None and parsed.printed_total is not None
+    volume = sum(line.billed_qty for line in parsed.lines) * measure[0]
+    bound = tolerance_bound([(line.billed_qty, *measure) for line in parsed.lines])
+    return parsed.printed_total - volume * Decimal(approved_price), Decimal(
+        bound.numerator
+    ) / bound.denominator
+
+
 def test_the_tolerances_add_up_to_the_stated_bound_and_no_more() -> None:
-    # docs/RULES.md: an act passes if it exceeds the estimate by at most
-    # sum(q * (0.01 + 0.01 / k)) + 1.00 + max(0.02, 0.005 * L). Build an act that takes every tolerance
-    # to the kopeck: it passes at exactly the bound, and one kopeck more anywhere is stopped.
+    # Theorem 4 of docs/FORMAL_MODEL.md: an act passes if «Итого» exceeds the estimate by at most
+    # sum(max(q * (0.01 + 0.01 * k), 0.02)) + 0.005 * L + 1.00 + max(0.02, 0.005 * L). Build an act that
+    # takes every tolerance to the kopeck: it passes, and one kopeck more anywhere is stopped.
     lines_count, qty, approved_price = 200, 10, Decimal("100.00")
-    gge = '<GgeEstimate objectId="OBJ-B"><Item code="X" unit="м3" qty="1000000" unitPrice="100.00"/></GgeEstimate>'
+    gge = '<GgeEstimate objectId="OBJ-B"><Item code="X1" unit="м3" qty="1000000" unitPrice="100.00"/></GgeEstimate>'
     price = approved_price + Decimal("0.02")  # R-02 at k = 1
     rows, claimed = [], Decimal("0")
     for n in range(lines_count):
         total = qty * price + (Decimal("0.02") if n < 50 else Decimal("0"))  # R-05 per line, R-06 per act
         claimed += total
         rows.append(
-            f'<Line lineNo="{n + 1}" code="X" unit="м3" qty="{qty}" unitPrice="{price}" total="{total}"/>'
+            f'<Line lineNo="{n + 1}" code="X1" unit="м3" qty="{qty}" unitPrice="{price}" total="{total}"/>'
         )
     printed = claimed + Decimal("0.005") * lines_count  # R-07
     act = f'<KS2Act actId="A" actTotal="{printed}">{"".join(rows)}</KS2Act>'
-    bound = lines_count * qty * Decimal("0.02") + Decimal("1.00") + Decimal("0.005") * lines_count
-
-    def findings(text: str) -> list[str]:
-        return [
-            f.finding_type for f in audit_construction_package(gge, [text], prior_ks6a_cumulative={}).findings
-        ]
-
-    assert findings(act) == []
-    assert printed - lines_count * qty * approved_price == bound == Decimal("42.00")
+    assert _findings(gge, act) == []
+    # Whole kopecks leave nothing to round, so the half a kopeck a line of the bound stays unused.
+    above, bound = _above_the_estimate(gge, act, "100.00")
+    assert (above, bound) == (Decimal("42.00"), Decimal("43.00"))
     # One kopeck more on the first line's price (its total follows), or on «Итого»: each is the one finding.
     first = rows[0]
     dearer_price = price + Decimal("0.01")
     dearer_line = first.replace(f'unitPrice="{price}"', f'unitPrice="{dearer_price}"').replace(
         f'total="{qty * price + Decimal("0.02")}"', f'total="{qty * dearer_price + Decimal("0.02")}"'
     )
-    assert findings(act.replace(first, dearer_line)) == ["PRICE_OVERCHARGE"]
+    assert _findings(gge, act.replace(first, dearer_line)) == ["PRICE_OVERCHARGE"]
     higher_total = act.replace(f'actTotal="{printed}"', f'actTotal="{printed + Decimal("0.01")}"')
-    assert findings(higher_total) == ["ACT_TOTAL_MISMATCH"]
+    assert _findings(gge, higher_total) == ["ACT_TOTAL_MISMATCH"]
+
+
+@pytest.mark.parametrize(
+    "unit, qty, price, dearer",
+    [
+        # A kopeck of the estimate counts a hundred times in the price of «100 м3»: k = 100.
+        ("100 м3", "3.0005", "10001.01", "10001.02"),
+        # A small volume of a dear unit: not the price but two kopecks on the whole line.
+        ("м3", "0.0523", "100.38", "100.39"),
+        # Lines whose cost is rounded up by almost half a kopeck each.
+        ("м3", "1.0000498", "100.02", "100.03"),
+    ],
+)
+def test_the_bound_is_reached_in_other_units_and_with_rounding(
+    unit: str, qty: str, price: str, dearer: str
+) -> None:
+    gge = '<GgeEstimate objectId="OBJ-B"><Item code="X1" unit="м3" qty="1000000" unitPrice="100.00"/></GgeEstimate>'
+
+    def act(price: str) -> str:
+        cost = (Decimal(qty) * Decimal(price)).quantize(Decimal("0.01"))
+        totals = [cost + (Decimal("0.02") if n < 50 else 0) for n in range(400)]
+        rows = "".join(
+            f'<Line lineNo="{n}" code="X1" unit="{unit}" qty="{qty}" unitPrice="{price}" total="{total}"/>'
+            for n, total in enumerate(totals, start=1)
+        )
+        return f'<KS2Act actId="A" actTotal="{sum(totals) + 2}">{rows}</KS2Act>'
+
+    assert _findings(gge, act(price)) == []
+    above, bound = _above_the_estimate(gge, act(price), "100.00")
+    # Four hundred lines reach the bound to within the parts of a kopeck nobody can bill.
+    assert bound - Decimal("0.01") * 400 < above <= bound
+    assert set(_findings(gge, act(dearer))) == {"PRICE_OVERCHARGE"}
 
 
 def test_a_journal_finding_does_not_make_the_act_unclean() -> None:
