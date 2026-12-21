@@ -17,6 +17,7 @@ import pytest
 
 from provero.gge_parser import audit_construction_package, grade_above
 from provero.report_generator import _finding_label_ru
+from provero.rules import RULES as REGISTRY
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE = (ROOT / "docs" / "RULES.md").read_text(encoding="utf-8")
@@ -31,8 +32,13 @@ GGE = (
 
 
 def _emitted_types() -> set[str]:
-    source = (ROOT / "provero" / "gge_parser.py").read_text(encoding="utf-8")
-    return set(re.findall(r'(?:finding_type=|return )"([A-Z0-9_]{6,})"', source))
+    """Every finding type the core can answer with, read from the code that builds the findings."""
+
+    def named(module: str, by: str) -> set[str]:
+        return set(re.findall(by, (ROOT / "provero" / f"{module}.py").read_text(encoding="utf-8")))
+
+    breach = r'Breach\(\s*"([A-Z0-9_]+)"'
+    return named("rules", breach) | named("audit", breach) | named("linking", r'return "([A-Z0-9_]{6,})"')
 
 
 def test_every_rule_of_the_core_is_in_the_catalogue_once() -> None:
@@ -41,6 +47,7 @@ def test_every_rule_of_the_core_is_in_the_catalogue_once() -> None:
     assert set(catalogued) == _emitted_types()
     numbers = [number for number, _, _, _ in RULES]
     assert numbers == sorted(set(numbers)), "rule numbers must be unique and in order"
+    assert {ftype: number for number, ftype, _, _ in RULES} == {t: r.number for t, r in REGISTRY.items()}
 
 
 def test_every_rule_has_a_russian_name_in_the_report() -> None:

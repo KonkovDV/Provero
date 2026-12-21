@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import Any
 
 from provero.messages_ru import detail_ru
+from provero.rules import RULES
 
 
 def _fmt_rub(val: str | Decimal | int | float) -> str:
@@ -78,29 +79,7 @@ ADVICE_NOTE = (
 
 
 # The number of each rule in docs/RULES.md: a refusal, a contract and 1C name the rule by it.
-RULE_IDS = {
-    "DOUBLE_BILLING": "R-01",
-    "PRICE_OVERCHARGE": "R-02",
-    "UNIT_MISMATCH": "R-03",
-    "MATERIAL_SUBSTITUTION": "R-04",
-    "ARITHMETIC_MISMATCH": "R-05",
-    "ACT_ARITHMETIC_DRIFT": "R-06",
-    "ACT_TOTAL_MISMATCH": "R-07",
-    "VAT_MISMATCH": "R-08",
-    "UNKNOWN_CODE": "R-09",
-    "AMBIGUOUS_SECTION_CODE": "R-10",
-    "DUPLICATE_ACT_ID": "R-11",
-    "UNVERIFIED_STORNO_REF": "R-12",
-    "EXCESSIVE_STORNO": "R-13",
-    "STORNO_PRICE_MISMATCH": "R-14",
-    "STORNO_MATERIAL_MISMATCH": "R-15",
-    "MALFORMED_XML": "R-16",
-    "MALFORMED_KS6A": "R-17",
-    "EMPTY_PACKAGE": "R-18",
-    "GRADE_ABOVE_ESTIMATE": "R-19",
-    "STORNO_EXCEEDS_REF_ACT": "R-20",
-    "KS6A_UNPLACED_VOLUME": "R-21",
-}
+RULE_IDS = {finding_type: rule.number for finding_type, rule in RULES.items()}
 
 
 def _rule_summary(findings: list[dict[str, Any]]) -> list[tuple[str, str, int, Decimal]]:

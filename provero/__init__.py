@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from provero.anonymizer import AnonymizeStats, ConstructionAnonymizer
+    from provero.audit import AuditFinding, ConstructionAuditResult, audit_construction_package
     from provero.camel_guard import AutonomyLevel, CaMeLGuard, PolicyDecision, TaintedValue
     from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
-    from provero.gge_parser import AuditFinding, ConstructionAuditResult, audit_construction_package
     from provero.kernel import ProveroKernel
     from provero.mandat_engine import AuthorityPackage, MandatResult, evaluate_mandat
     from provero.notary import NotaryCheckResult, verify_1c_protocol_independently
@@ -25,15 +25,15 @@ if TYPE_CHECKING:
 _LAZY = {
     "AnonymizeStats": "provero.anonymizer",
     "ConstructionAnonymizer": "provero.anonymizer",
+    "AuditFinding": "provero.audit",
+    "ConstructionAuditResult": "provero.audit",
+    "audit_construction_package": "provero.audit",
     "AutonomyLevel": "provero.camel_guard",
     "CaMeLGuard": "provero.camel_guard",
     "PolicyDecision": "provero.camel_guard",
     "TaintedValue": "provero.camel_guard",
     "EvidenceEntry": "provero.evidence_ledger",
     "MerkleEvidenceLedger": "provero.evidence_ledger",
-    "AuditFinding": "provero.gge_parser",
-    "ConstructionAuditResult": "provero.gge_parser",
-    "audit_construction_package": "provero.gge_parser",
     "ProveroKernel": "provero.kernel",
     "AuthorityPackage": "provero.mandat_engine",
     "MandatResult": "provero.mandat_engine",
@@ -61,19 +61,29 @@ _LAZY = {
 # without importing it by name; it still does, the module being loaded when it is first read.
 _SUBMODULES = frozenset(
     {
+        "act",
         "anonymizer",
+        "audit",
         "camel_guard",
         "cli",
+        "estimate",
         "evidence_ledger",
+        "figures",
         "gge_parser",
+        "grades",
+        "journal",
         "kernel",
+        "keys",
+        "linking",
         "mandat_engine",
         "messages_ru",
         "model_matches",
         "notary",
         "onec_bridge",
         "report_generator",
+        "rules",
         "strict_json",
+        "strict_xml",
         "tabular_io",
         "unit_normalizer",
         "wdl",

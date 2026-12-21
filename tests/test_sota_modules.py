@@ -63,24 +63,16 @@ def test_rfc8785_jcs_utf16_key_ordering_and_numbers() -> None:
 
 
 def test_notary_ast_isolation() -> None:
-    """Enforce KonkovDV/Poruchenie pattern: notary.py must NOT import primary parser/kernel."""
-    forbidden = {
-        "provero.gge_parser",
-        "provero.kernel",
-        "provero.onec_bridge",
-        "provero.tabular_io",
-        "provero.unit_normalizer",
-        "provero.camel_guard",
-        "provero.mandat_engine",
-        "provero.wdl",
-    }
+    """Enforce KonkovDV/Poruchenie pattern: notary.py must NOT import primary parser/kernel.
+
+    The one module it shares with the checker is the strict JSON reader; the test names what is
+    allowed, so a new module of the core cannot slip in."""
+    allowed = {"provero.strict_json"}
     tree = ast.parse((ROOT / "provero" / "notary.py").read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                assert alias.name not in forbidden, f"Forbidden import in notary.py: {alias.name}"
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            assert node.module not in forbidden, f"Forbidden import in notary.py: {node.module}"
+    imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    imported |= {node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    own = {name for name in imported if name.split(".")[0] in {"provero", "provero_ai", ""}}
+    assert own == allowed
 
 
 def test_merkle_compact_inclusion_and_consistency_proofs() -> None:

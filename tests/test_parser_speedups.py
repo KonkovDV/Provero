@@ -15,13 +15,11 @@ from typing import NoReturn
 
 import pytest
 
+from provero.act import LINE_FIELDS
+from provero.estimate import ITEM_FIELDS
 from provero.gge_parser import (
-    _ITEM_FIELDS,
-    _LINE_FIELDS,
     EstimateIndex,
     EstimateItem,
-    _attr_ci,
-    _attr_fields,
     audit_construction_package,
     code_key,
     has_no_rate_code,
@@ -29,6 +27,7 @@ from provero.gge_parser import (
     one_item_per_price,
     position_key,
 )
+from provero.strict_xml import attribute, attribute_fields
 from provero.unit_normalizer import conversion_factor, parse_unit
 from reliability_lab import scale
 
@@ -43,7 +42,7 @@ def _names_by_field(fields: dict[str, str]) -> dict[str, tuple[str, ...]]:
     return {slot: tuple(names) for slot, names in by_field.items()}
 
 
-@pytest.mark.parametrize("fields", [_LINE_FIELDS, _ITEM_FIELDS], ids=["act line", "estimate item"])
+@pytest.mark.parametrize("fields", [LINE_FIELDS, ITEM_FIELDS], ids=["act line", "estimate item"])
 def test_one_pass_reads_every_field_as_the_case_insensitive_lookup_does(fields: dict[str, str]) -> None:
     rng = random.Random(SEED)
     names = [*fields, "comment", "id", "Note"]
@@ -53,9 +52,9 @@ def test_one_pass_reads_every_field_as_the_case_insensitive_lookup_does(fields: 
             key = rng.choice(CASES)(rng.choice(names))
             attrs[key] = rng.choice(["", " ", "\t", "B25", " 12,5 ", "--", "ГЭСН 06-01-001-01", "0"])
         node = ET.Element("Line", attrs)
-        values, present = _attr_fields(node, fields)
+        values, present = attribute_fields(node, fields)
         for slot, aliases in _names_by_field(fields).items():
-            assert values.get(slot) == _attr_ci(node, *aliases), (attrs, slot)
+            assert values.get(slot) == attribute(node, *aliases), (attrs, slot)
             assert (slot in present) == any(k.lower() in aliases for k in attrs), (attrs, slot)
 
 

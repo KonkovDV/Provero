@@ -153,7 +153,11 @@ docker run --rm --read-only --network none provero:local audit \
 
 | Модуль | Что делает |
 | --- | --- |
-| [gge_parser.py](provero/gge_parser.py) | читает сметы и акты, сверяет строки, считает переплату |
+| [estimate.py](provero/estimate.py), [act.py](provero/act.py) | читают смету и акт: схемы Минстроя, «Гранд-Смета», 1С |
+| [linking.py](provero/linking.py), [journal.py](provero/journal.py) | находят позицию сметы для строки акта и объём, уже принятый по ней по КС-6а |
+| [rules.py](provero/rules.py) | правила R-01…R-21, каждое отдельной функцией: числа на входе, расхождение на выходе |
+| [audit.py](provero/audit.py) | один проход по актам: накопленные объёмы, суммы актов, переплата |
+| [figures.py](provero/figures.py), [keys.py](provero/keys.py), [grades.py](provero/grades.py) | точные числа и допуски; когда два написания шифра, номера или марки — одно и то же |
 | [tabular_io.py](provero/tabular_io.py) | читает Excel и CSV из 1С, защищён от файлов-ловушек (zip-бомб) |
 | [unit_normalizer.py](provero/unit_normalizer.py) | пересчитывает единицы: 100 м³ и м³, т и кг, 1000 шт. и шт. |
 | [kernel.py](provero/kernel.py) | собирает вердикт и применяет лимит, выше которого нужна подпись контролёра |
@@ -164,7 +168,7 @@ docker run --rm --read-only --network none provero:local audit \
 | [report_generator.py](provero/report_generator.py) | отчёт для финансового директора в Markdown и HTML |
 | [camel_guard.py](provero/camel_guard.py) | запрещает данным из файла подрядчика менять реквизиты и одобрять платежи; готов к распознаванию сканов |
 
-Остальные модули: [cli.py](provero/cli.py) — командная строка, [messages_ru.py](provero/messages_ru.py) — пояснения на русском, [wdl.py](provero/wdl.py) — описание правила проверки, [strict_json.py](provero/strict_json.py) — строгий разбор JSON. Модуль [provero_ai](provero_ai/) — экспериментальная подсказка позиции сметы для строки без шифра.
+Остальные модули: [cli.py](provero/cli.py) — командная строка, [messages_ru.py](provero/messages_ru.py) — пояснения на русском, [wdl.py](provero/wdl.py) — описание правила проверки, [strict_json.py](provero/strict_json.py) и [strict_xml.py](provero/strict_xml.py) — строгий разбор JSON и XML, [gge_parser.py](provero/gge_parser.py) — всё ядро проверки под одним именем. Модуль [provero_ai](provero_ai/) — экспериментальная подсказка позиции сметы для строки без шифра.
 
 Формат протокола для 1С описан схемой [schemas/1c_protocol.schema.json](schemas/1c_protocol.schema.json), и тесты сверяют с ней настоящий вывод программы.
 
