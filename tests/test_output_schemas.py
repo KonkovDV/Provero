@@ -152,7 +152,10 @@ def test_the_protocol_names_what_its_answer_depends_on(
         "1c-json",
     )
     params = protocol["ПараметрыПроверки"]
-    journal = {k: Decimal(str(v)) for k, v in json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8")).items()}
+    journal = {
+        k: Decimal(str(v))
+        for k, v in json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8")).items()
+    }
     assert params == {
         "КонтрольнаяСуммаКодаЯдраSHA256": core_sha256(),
         "КонтрольнаяСуммаЖурналаКС6аSHA256": journal_sha256(journal),

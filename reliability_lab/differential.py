@@ -701,7 +701,10 @@ def _changed(before: list[Outcome], after: list[Outcome]) -> list[int]:
 
 def _revision(rev: str) -> str:
     out = subprocess.run(  # nosec B603 B607
-        ["git", "-C", str(ROOT), "rev-parse", "--short", rev], capture_output=True, encoding="utf-8", check=True
+        ["git", "-C", str(ROOT), "rev-parse", "--short", rev],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
     )
     return out.stdout.strip()
 
