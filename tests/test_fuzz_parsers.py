@@ -40,6 +40,7 @@ from provero.kernel import ProveroKernel
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
 from provero.spreadsheet import read_xlsx_rows
+from provero.strict_xml import parse_xml
 from provero.tabular_io import load_tabular_ks6a, read_estimate_text, tabular_ks2_to_xml
 from provero.wdl import VerificationLevel, WDLContract
 
@@ -321,6 +322,26 @@ def test_xml_is_read_in_the_encoding_it_declares(tmp_path: Path, capsys: Any) ->
         decode_xml_bytes(b'<?xml version="1.0" encoding="no-such-codec"?><a/>', "x.xml")
     with pytest.raises(ValueError, match="not readable as utf-8"):
         decode_xml_bytes("<a>б</a>".encode("cp1251"), "x.xml")
+
+
+@pytest.mark.parametrize(
+    ("declaration", "place"),
+    [
+        ('<?xml version="1.0" encoding="UTF-8"?>', ""),
+        ("<?xml version='1.1'?>", ""),
+        ('<?xml version="2.0" encoding="UTF-8"?>', "line 1, column 15"),
+        ("<?xml version='1.01_000'?>", "line 1, column 15"),
+        ("<?xml\n  version = ''?>", "line 2, column 13"),
+    ],
+)
+def test_one_file_has_one_answer_on_every_release_of_expat(declaration: str, place: str) -> None:
+    """Expat 2.9 refuses XML that calls itself another version than 1.x, expat 2.8 reads it."""
+    act = declaration + "<KS2Act actId='A1'/>"
+    if not place:
+        assert parse_xml(act).tag == "KS2Act"
+        return
+    with pytest.raises(ValueError, match=f"^XML declaration not well-formed: {place}$"):
+        parse_xml(act)
 
 
 def test_cli_input_errors_are_in_russian_with_the_original_kept(tmp_path: Path, capsys: Any) -> None:

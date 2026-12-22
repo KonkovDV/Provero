@@ -144,12 +144,12 @@ def parse_csv(raw: bytes) -> tuple[Sheet, str]:
     text = decode_table(raw)
     stated = _SEPARATOR_LINE.match(text)
     separator = stated.group(1) if stated else _separator(text)
+    if separator != "\t" and (separator == '"' or separator.isalnum() or not separator.isprintable()):
+        # Whether the csv module takes a quote or a line end depends on the version of Python.
+        raise ValueError(f"CSV file names {separator!r} as its separator")
     rows = Sheet()
-    try:
-        # newline="" leaves line ends to the csv module: a bare carriage return is one of them.
-        reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"CSV file names {separator!r} as its separator") from exc
+    # newline="" leaves line ends to the csv module: a bare carriage return is one of them.
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator)
     try:
         if stated:
             next(reader, None)

@@ -17,6 +17,9 @@ MAX_XML_ELEMENTS = 50_000
 # above, would stop them with RecursionError instead of an input error.
 MAX_XML_DEPTH = 64
 _XML_DECLARED_ENCODING = re.compile(rb"""^\s*<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z0-9._-]+)["']""")
+# A version other than 1.x. Whether expat refuses it depends on its release, and one file must have one
+# answer on every computer.
+_OTHER_XML_VERSION = re.compile(r"""\A\ufeff?<\?xml\s+version\s*=\s*(["'])(?!1\.[0-9]+\1)""")
 
 
 def decode_xml_bytes(raw: bytes, name: str = "XML") -> str:
@@ -65,6 +68,10 @@ def parse_xml(xml_text: str) -> ET.Element:
     upper = xml_text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise ValueError("Disallowed XML DOCTYPE/ENTITY declaration detected")
+    if declared := _OTHER_XML_VERSION.match(xml_text):
+        before = declared.group(0)
+        line, column = before.count("\n") + 1, len(before) - before.rfind("\n") - 1
+        raise ValueError(f"XML declaration not well-formed: line {line}, column {column}")
     # Full-payload DOCTYPE/ENTITY rejection and the size cap are enforced above. The expat
     # message is kept word for word: callers prefix it and messages_ru translates it.
     try:

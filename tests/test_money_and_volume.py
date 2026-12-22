@@ -346,6 +346,18 @@ def test_corrections_without_dates_share_what_there_is_to_return() -> None:
         assert _undated(result) == []
 
 
+def test_a_correction_of_an_earlier_act_asks_for_the_journal() -> None:
+    back = _act("9", _line("-5", "100.00"), corrects="8")
+    for journal, said in (
+        (None, "Сторно -5 м³ к акту 8: передайте журнал КС-6а, по нему видно, сколько было принято"),
+        ({RATE: Decimal(4)}, "Сторно -5 м³ к акту 8 больше ранее предъявленного объёма 4 м³"),
+    ):
+        result = _audit(_estimate(), back, journal=journal, accepted={"8"})
+        assert [(f.finding_type, detail_ru(f.detail)) for f in result.findings] == [
+            ("EXCESSIVE_STORNO", said)
+        ]
+
+
 def test_a_correction_is_held_to_the_highest_price_only_for_what_its_own_does_not_cover() -> None:
     # Five are billed at 90. One correction returns them, the other a ten-thousandth of a cubic metre
     # more: at the highest price it is a tenth of a kopeck, whichever of the two comes first.

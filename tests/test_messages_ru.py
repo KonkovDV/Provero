@@ -267,6 +267,10 @@ def test_detail_ru_keeps_unknown_text() -> None:
             "Сторно -12 500,5 м³ к акту 7 больше ранее предъявленного объёма 0 м³",
         ),
         (
+            "Storno adjustment -5 м3 (ref 8) has nothing to be held against: no KS-6a journal was given",
+            "Сторно -5 м³ к акту 8: передайте журнал КС-6а, по нему видно, сколько было принято",
+        ),
+        (
             f"Claimed total {'9' * 5000}.00 != qty*price 1.00",
             f"Сумма строки {'99' + ' 999' * 1666},00 ₽ не равна произведению объёма на цену 1,00 ₽",
         ),

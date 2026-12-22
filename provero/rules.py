@@ -340,11 +340,17 @@ def correction_within_its_act(
 
 
 def correction_within_volume(
-    act: ParsedKS2Act, approved: Approved, volume: Decimal, before: Decimal
+    act: ParsedKS2Act, approved: Approved, volume: Decimal, before: Decimal, *, journal_given: bool
 ) -> Breach | None:
     """R-13: a correction of an earlier act cannot take back more than the journal shows as billed."""
     if before + volume >= ZERO:
         return None
+    if not journal_given:
+        return Breach(
+            "EXCESSIVE_STORNO",
+            f"Storno adjustment {approved.volume(volume)} (ref {act.ref_act_id}) has nothing to be held "
+            f"against: no KS-6a journal was given",
+        )
     return Breach(
         "EXCESSIVE_STORNO",
         f"Storno adjustment {approved.volume(volume)} (ref {act.ref_act_id}) "

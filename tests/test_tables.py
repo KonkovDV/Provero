@@ -326,6 +326,8 @@ def test_a_csv_file_is_read_as_a_spreadsheet_opens_it() -> None:
     [
         ("Шифр;Кол-во;Цена\n" + "1" * 200_000 + ";1;2", "Malformed CSV file"),
         ("sep=\r\nШифр;Кол-во;Цена\n", "as its separator"),
+        ('sep="\nШифр"Кол-во"Цена\n', "as its separator"),
+        ("sep=0\nШифр0Кол-во0Цена\n", "as its separator"),
         ("Шифр;Кол-во;Цена\n" * 50_001, "exceeds row limit"),
     ],
 )

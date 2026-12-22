@@ -290,10 +290,12 @@ class _PackageAudit:
         accepted_acts: Iterable[str],
         matches: Mapping[str, Mapping[int, tuple[int, str]]],
         accepted_on: date | None,
+        journal_given: bool,
     ) -> None:
         self.estimate = estimate
         self.index = EstimateIndex(estimate.items)
         self.journal = read_journal(journal, self.index)
+        self.journal_given = journal_given
         self.risk_ratio = risk_ratio
         self.matches = matches
         self.accepted_on = accepted_on
@@ -495,9 +497,10 @@ class _PackageAudit:
         if self._add(work, correction_grade(grade, approved.item), code, line_no):
             return
         if corrected is None:
-            if self._add(
-                work, correction_within_volume(act, approved, volume, position.prior), code, line_no
-            ):
+            too_much = correction_within_volume(
+                act, approved, volume, position.prior, journal_given=self.journal_given
+            )
+            if self._add(work, too_much, code, line_no):
                 return
             position.prior += volume
         else:
@@ -786,6 +789,7 @@ def _checked(
         accepted_acts=accepted_acts or (),
         matches=matches,
         accepted_on=accepted_on,
+        journal_given=journal is not None,
     ).run(entries)
     result.prior_volumes_known = journal is not None
     result.not_checked[:0] = _not_checked_in_any(estimate, journal, accepted_acts)

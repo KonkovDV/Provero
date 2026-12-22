@@ -297,6 +297,11 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Сторно {qty} {uq} к акту {ref} больше ранее предъявленного объёма {prev} {uq}",
         ),
         (
+            rf"^Storno adjustment (?P<qty>{_NUM}) (?P<unit>.*?) \(ref (?P<ref>.+?)\) has nothing to be held "
+            r"against: no KS-6a journal was given$",
+            "Сторно {qty} {uq} к акту {ref}: передайте журнал КС-6а, по нему видно, сколько было принято",
+        ),
+        (
             rf"^KS-6a volume (?P<volumes>.+) of work code (?P<code>{_Q}) matches no estimate position "
             r"of that code \((?P<names>.+)\)$",
             "В журнале КС-6а объём {volumes} по шифру {code} не относится ни к одной позиции сметы с этим "
