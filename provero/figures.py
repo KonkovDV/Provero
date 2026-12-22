@@ -103,6 +103,15 @@ def read_figure(
     return val
 
 
+def figure_or_none(text: str) -> Decimal | None:
+    """The number a text is, be it below zero; None for any other text and for a number the check
+    refuses."""
+    try:
+        return read_figure(text, "", allow_negative=True)
+    except ValueError:
+        return None
+
+
 def read_index(raw: str | None, field_name: str, default: Decimal) -> Decimal:
     if raw is None:
         return default

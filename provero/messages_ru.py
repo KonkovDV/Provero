@@ -62,6 +62,17 @@ _JSON = {
 }
 
 
+# What a file turned out to be (tabular_io).
+_FILE_KINDS = {
+    "a PDF": "файл PDF",
+    "an old Office file (.xls, .doc)": "файл старого Office (.xls или .doc)",
+    "an Office file of another kind or an archive (.xlsm, .docx, .ods, .zip)": (
+        "файл Office другого вида или архив (.xlsm, .docx, .ods, .zip)"
+    ),
+    "an RTF document": "документ RTF",
+    "a picture": "картинка",
+}
+
 _AND_MORE = re.compile(r" and (\d+) more$")
 
 
@@ -455,7 +466,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "в рублях, без НДС, не в базисных ценах и не нарастающим итогом ({column})",
         ),
         (
-            r"^(?:KS-2 table |KS-6a journal )?(?P<file>.+?) has several columns for the .+?: (?P<columns>.+)$",
+            r"^(?:KS-2 table |KS-6a journal |Estimate table )?(?P<file>.+?) has several columns for the .+?: "
+            r"(?P<columns>.+)$",
             "{file}: подходят сразу несколько граф ({columns}). Оставьте одну",
         ),
         (
@@ -486,6 +498,88 @@ _RULES: tuple[_Wording, ...] = tuple(
             r"save the sheet as values and load it again$",
             "{file}: в ячейках {cells} видно не то число, которое в них записано: так настроен формат. "
             "Сохраните лист как значения и загрузите снова",
+        ),
+        # An estimate laid out as a table (provero/estimate_table.py)
+        (
+            r"^Could not locate the columns of an estimate \(work, volume, cost\) in (?P<file>.+)$",
+            "{file}: не найдена таблица сметы. Нужны графы с наименованием или шифром работ, объёмом и "
+            "стоимостью. Локальную смету выгрузите из сметной программы в файл .gge",
+        ),
+        (
+            r"^(?P<file>.+) has (?P<n>\d+) sheets with an estimate: save the one in force on its own$",
+            "{file}: смета есть на нескольких листах ({n}). Сохраните отдельным файлом ту, которая действует",
+        ),
+        (
+            r"^Estimate table (?P<file>.+?) does not state the (?:volume|cost): (?P<columns>.+)$",
+            "{file}: в смете нет нужной графы. Программе нужны объём и стоимость каждой позиции: в рублях, без "
+            "НДС, не в базисных ценах и не по выполненным работам. В файле есть только {columns}",
+        ),
+        (
+            r"^(?P<file>.+) is a draft of a contract estimate: its prices are those before the purchase$",
+            "{file}: это проект сметы контракта, цены в нём до снижения на закупке. Нужна смета, "
+            "подписанная с контрактом",
+        ),
+        (
+            r"^(?P<file>.+) is a printed local estimate: the check reads one from its \.gge file$",
+            "{file}: это печатная форма локальной сметы. Выгрузите смету из сметной программы в файл .gge "
+            "или передайте смету контракта",
+        ),
+        (
+            r"^(?P<file>.+) is not an estimate: it calls itself (?P<what>.+)$",
+            "{file}: это не смета. Судя по заголовку, это другой документ: акт, справка КС-3 или журнал КС-6а",
+        ),
+        (
+            rf"^Estimate table (?P<file>.+?), row (?P<row>\d+): (?P<text>{_Q}) is no figure$",
+            "{file}, строка {row}: {text} не читается как число",
+        ),
+        (
+            r"^Estimate table (?P<file>.+?), row (?P<row>\d+) has a volume, a price or a cost below zero$",
+            "{file}, строка {row}: объём, цена или стоимость меньше нуля. Нужна смета, где исключённые работы "
+            "уже вычтены из объёмов",
+        ),
+        (
+            r"^Estimate table (?P<file>.+?), row (?P<row>\d+): (?P<qty>.+) by (?P<price>.+) is not (?P<cost>.+)$",
+            "{file}, строка {row}: объём {qty} на цену {price} не даёт стоимость {cost}",
+        ),
+        (
+            r"^Estimate table (?P<file>.+?), row (?P<row>\d+) has a cost of no named work$",
+            "{file}, строка {row}: стоимость есть, а работа не названа",
+        ),
+        (
+            r"^Estimate table (?P<file>.+?), row (?P<row>\d+) is not filled in: volume=.*$",
+            "{file}, строка {row}: заполнена не полностью. У позиции сметы нужны объём и стоимость",
+        ),
+        (
+            r"^Estimate table (?P<file>.+) has no position with a volume and a cost$",
+            "{file}: в смете нет ни одной позиции с объёмом и стоимостью",
+        ),
+        (
+            r"^Estimate table (?P<file>.+) states no total without VAT under its positions$",
+            "{file}: под позициями нет итога сметы без НДС. По нему программа проверяет, что прочитала каждую "
+            "строку один раз: добавьте строку «Итого»",
+        ),
+        (
+            rf"^Estimate table (?P<file>.+): the prices hold VAT, for the costs come to (?P<sum>{_NUM})$",
+            "{file}: цены в смете с НДС, стоимости позиций в сумме дают {sum} ₽ вместе с налогом. В актах "
+            "КС-2 цены без НДС: нужны графы цены и стоимости без НДС",
+        ),
+        (
+            rf"^Estimate table (?P<file>.+): the costs of the positions come to (?P<sum>{_NUM}), above its own "
+            rf"total (?P<total>{_NUM})$",
+            "{file}: стоимости позиций в сумме дают {sum} ₽, больше итога сметы {total} ₽. Либо строка стоит "
+            "дважды (например, заголовок с суммой и работы под ним), либо итог уменьшен коэффициентом, а цены "
+            "позиций нет",
+        ),
+        (
+            r"^Estimate cells (?P<cells>.+) in (?P<file>.+) show other digits than they hold \(a number "
+            r"format\): save the sheet as values and load it again$",
+            "{file}: в ячейках {cells} видно не то число, которое в них записано: так настроен формат. "
+            "Сохраните лист как значения и загрузите снова",
+        ),
+        (
+            r"^(?P<file>.+) is (?P<kind>.+), not a table \(\.xlsx, \.csv\) or XML$",
+            "{file}: это {kind}. Программа читает таблицы .xlsx и .csv и файлы XML: сохраните документ в одном "
+            "из этих форматов",
         ),
         (
             r"^KS-6a journal (?P<file>.+?) states only the volume of one period: (?P<columns>.+)$",
@@ -903,6 +997,8 @@ def _fields(groups: dict[str, str], figures: tuple[str, ...]) -> dict[str, str]:
             fields["column"] = fields["column"].replace(f"» is {english}", f"» {russian}")
     if "what" in fields:
         fields["what"] = _EXPAT.get(groups["what"], groups["what"])
+    if "kind" in fields:
+        fields["kind"] = _FILE_KINDS.get(groups["kind"], groups["kind"])
     if "day" in fields:
         # 2026-01-31 -> «31 января 2026 года»
         year, month, day = groups["day"].split("-")

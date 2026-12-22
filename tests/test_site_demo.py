@@ -55,6 +55,7 @@ def _protocol(answer: dict[str, Any]) -> dict[str, Any]:
     ("package", "tone", "verdict"),
     [
         ("overpaid", "stop", "BLOCKED_OVERPAYMENT"),
+        ("contract", "stop", "BLOCKED_OVERPAYMENT"),
         ("clean", "ok", "VERIFIED"),
         ("letter", "stop", "BLOCKED_SECURITY_INJECTION"),
     ],
@@ -122,6 +123,7 @@ def test_a_visitor_sees_the_reason_in_russian_when_a_file_does_not_fit(tmp_path:
     letter.write_text("просто текст\n", encoding="utf-8")
     numbers = {"package": "own", "estimate": str(estimate), "acts": [str(act)], "no_prior_acts": True}
     for changed, words in (
+        ({"estimate": str(act)}, "это не смета"),
         ({"acts": [str(letter)]}, "не найдена строка заголовков"),
         ({"journal": str(letter)}, "журнал"),
         ({"vat_rate": "много"}, "много"),
@@ -132,8 +134,10 @@ def test_a_visitor_sees_the_reason_in_russian_when_a_file_does_not_fit(tmp_path:
         assert answer["tone"] == "error" and "report" not in answer, changed
         text = re.sub(r"<[^>]+>", " ", answer["html"])
         assert words in text and "Traceback" not in text and str(tmp_path) not in text, text
-    # A table in the place of the estimate is an answer of the check itself: stop, and here is why.
-    answer = build_site.demo_answer({**numbers, "estimate": str(act)})
+    # An XML with no position in it is an answer of the check itself: stop, and here is why.
+    empty = tmp_path / "смета.xml"
+    empty.write_text("<Estimate/>", encoding="utf-8")
+    answer = build_site.demo_answer({**numbers, "estimate": str(empty)})
     assert answer["tone"] == "stop" and "Что не прочитано" in answer["html"] and "₽" not in answer["html"]
 
 

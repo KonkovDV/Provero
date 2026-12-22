@@ -23,6 +23,11 @@ scripts: demo.js
           <span class="choice-about">Акт на {{demo_act_rub}}, смета по схеме Минстроя и журнал КС-6а</span>
         </label>
         <label class="choice">
+          <input type="radio" name="package" value="contract">
+          <span class="choice-title">Госконтракт, всё в Excel</span>
+          <span class="choice-about">Смета контракта без шифров расценок, акт по ней и журнал КС-6а</span>
+        </label>
+        <label class="choice">
           <input type="radio" name="package" value="clean">
           <span class="choice-title">Верный акт из 1С в Excel</span>
           <span class="choice-about">Форма КС-2 в .xlsx и смета по схеме Минстроя</span>
@@ -63,8 +68,8 @@ scripts: demo.js
       <fieldset class="part own" data-for="own" hidden disabled>
         <legend class="sr-only">Ваши файлы</legend>
         <div class="files">
-          <label for="estimate">Смета: .gge или .xml
-            <input id="estimate" type="file" name="estimate" accept=".gge,.xml" required></label>
+          <label for="estimate">Смета: .gge, .xlsx, .csv или .xml
+            <input id="estimate" type="file" name="estimate" accept=".gge,.xlsx,.csv,.tsv,.xml" required></label>
           <label for="acts">Акты КС-2: .xlsx, .csv, .tsv или .xml
             <input id="acts" type="file" name="acts" accept=".xlsx,.csv,.tsv,.xml" multiple required></label>
           <label for="journal">Журнал КС-6а: .xlsx, .csv или .json

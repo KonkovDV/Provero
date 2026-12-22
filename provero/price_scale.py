@@ -203,13 +203,10 @@ class PriceScale:
     ) -> Decimal:
         """The estimate's own total: as far from what its positions come to as it was. `prices` are the
         new ones of `repeated_rates`."""
-        after = sum(
-            (
-                prices.get(place, self.exactly(position.price)) * position.item.approved_qty
-                for place, position in enumerate(positions)
-            ),
-            ZERO,
-        )
+        after = ZERO
+        for place, position in enumerate(positions):
+            own = (position.price, prices[place]) if place in prices and position.price else None
+            after += self.exactly(position.worth, own)
         return max(after + self._gap(total - worth_of(positions), total_doubt(positions)), ZERO)
 
     def hold_to(self, before: ParsedEstimate, after: ParsedEstimate) -> None:

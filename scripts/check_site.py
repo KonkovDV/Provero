@@ -153,6 +153,23 @@ _CLIPPED = """() => {
   return out;
 }"""
 
+# A word cut in two without a hyphen: a column too narrow for its text, on a phone most of all.
+_BROKEN_WORDS = """() => {
+  const out = [], range = document.createRange();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node && out.length < 5; node = walker.nextNode()) {
+    const box = node.parentElement;
+    if (!box.offsetParent || box.closest(".mono, code, pre, .sr-only, text")) { continue; }
+    for (const word of node.textContent.matchAll(/[А-Яа-яЁё]{4,}/g)) {
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      const lines = new Set(Array.from(range.getClientRects(), r => Math.round(r.top)));
+      if (lines.size > 1) { out.push("«" + word[0] + "» in " + box.tagName.toLowerCase()); break; }
+    }
+  }
+  return out;
+}"""
+
 _DEAD_ANCHORS = """() => {
   const here = location.origin + location.pathname, bad = [];
   for (const a of document.querySelectorAll("a[href]")) {
@@ -499,6 +516,8 @@ class Checker:
                     self.fail(where, clipped)
                 for text in page.evaluate(_BAD_NUMBERS):
                     self.fail(where, f"the text shows a broken number: {text}")
+                for word in page.evaluate(_BROKEN_WORDS) if width >= 360 else ():
+                    self.fail(where, f"a word is cut in two lines: {word}")
                 for small in page.evaluate(_SMALL_TARGETS):
                     self.fail(where, f"control smaller than 24×24 px: {small}")
                 if width == 1280:
@@ -699,6 +718,8 @@ class Checker:
             changed.write_text(text, encoding="utf-8")
             page.fill("#act", text)
             self.demo_run(page, f"demo.html, {where}", package="overpaid", acts=[str(changed)])
+        page.check("input[value=contract]")
+        self.demo_run(page, "demo.html, the public contract", package="contract")
         page.check("input[value=clean]")
         self.demo_files(
             page, "demo.html, the clean act", self.demo_run(page, "demo.html, the clean act", package="clean")
@@ -738,7 +759,7 @@ class Checker:
             encoding="utf-8",
         )
         official, simple = EXAMPLES / "lsr_bim_1_09.gge", EXAMPLES / "simple_estimate_sections.xml"
-        journal = EXAMPLES / "ks6a_prior.json"
+        journal, contract = EXAMPLES / "ks6a_prior.json", EXAMPLES / "contract_estimate.xlsx"
         cases: tuple[tuple[str, Path, list[Path], Path | None, dict[str, str]], ...] = (
             ("a 1C form and the Minstroy schema", official, [form], None, {"vat_rate": "22"}),
             ("an inflated act total", official, [inflated], None, {}),
@@ -750,6 +771,7 @@ class Checker:
                 {"known_acts": "7, 14-03"},
             ),
             ("two acts", simple, [form, EXAMPLES / "ks2_from_1c.xlsx"], None, {"accepted_on": "2026-04-02"}),
+            ("a contract estimate in a workbook", contract, [EXAMPLES / "contract_ks2.xlsx"], None, {}),
             ("half of a file", broken, [form], None, {}),
             ("an act in place of the estimate", form, [form], None, {}),
             ("a file with a script in its name", EXAMPLES / "demo_estimate.gge", [hostile], journal, {}),

@@ -235,6 +235,7 @@ _GROUP = re.compile(
     r"\bвыполнен|\bпринят|\bпредъявлен|\bпо (?:\w+ )?(?:смет|договор|контракт|проект)|\bотчетн|\bпериод"
     r"|с начала|\bостат|\bфакт|\bвсего|\bколво|\bколичеств|\bобъем|\bстоимост|\bцен[аы]\b|\bсумма|\bплан"
     r"|\bранее|\bпредыдущ|\bтекущ|нараст|накоп|\bгод|\bквартал|\bмесяц|\bсметн|\bдоговорн|\b(?:19|20)\d\d\b"
+    r"|\bперво ?начальн|\bкорректиров"
 )
 _TITLE = re.compile(
     r"\bn\b|\bакт\b|\bсправка|\bжурнал|\bведомость|\bобъект|\bстройка|\bприложение|\bформа\b|\bподряд"
@@ -287,7 +288,7 @@ def find_header(rows: Rows, needs: Callable[[set[str]], bool]) -> Header | None:
 
 # ---- What a figure column is of --------------------------------------------------------------------------
 
-_WITHOUT_VAT = re.compile(r"\bбез (?:учета )?ндс")
+WITHOUT_VAT = re.compile(r"\bбез (?:учета )?ндс")
 _BASE_PRICES = re.compile(r"\bбазис|\bбаз\.? ?(?:цен|уров)|в ценах (?:19|20)\d\d")
 
 
@@ -295,7 +296,7 @@ def unfit_money(caption: Caption) -> str:
     """Why a money column is not in the roubles the check compares, or "": «vat», «thousands» or
     «base prices»."""
     text = caption.full
-    if "ндс" in text and not _WITHOUT_VAT.search(text):
+    if "ндс" in text and not WITHOUT_VAT.search(text):
         return "vat"
     if re.search(r"\bтыс|\bмлн", text):
         return "thousands"
@@ -304,7 +305,7 @@ def unfit_money(caption: Caption) -> str:
 
 # Of another time or of a plan: never what the act bills, whatever else the caption says.
 _NOT_THIS_ACT = re.compile(r"\bплан|\bостат|\bостал|\bотклонен|\bпредыдущ|\bпрошл|\bранее|\bкоэф")
-_NO_VOLUME = re.compile(r"%|\bпроцент|\bна (?:1 |одну )?ед(?:иниц|\.)")
+NO_VOLUME = re.compile(r"%|\bпроцент|\bна (?:1 |одну )?ед(?:иниц|\.)")
 _OF_THE_ESTIMATE = re.compile(r"\bпо (?:\w+ )?(?:смет|договор|контракт|проект)|\bсметн|\bдоговорн|\bпроектн")
 _SINCE_THE_START = re.compile(r"с начала|\bнакоп|\bнараст")
 _THIS_PERIOD = re.compile(
@@ -340,7 +341,7 @@ def _work_rank(caption: Caption) -> int | None:
 def quantity_rank(caption: Caption) -> int | None:
     """The rank of a quantity column of an act; the quantity of the estimate is never the act's."""
     rank = _work_rank(caption)
-    return None if rank == 3 or _NO_VOLUME.search(caption.full) else rank
+    return None if rank == 3 or NO_VOLUME.search(caption.full) else rank
 
 
 def cost_rank(caption: Caption) -> int | None:
@@ -480,7 +481,10 @@ _WITH_VAT = r"\(?(?:с (?:учетом )?ндс|включая ндс)\)?"
 _TAIL = r"(?:,? ?\(?\d\d? ?%\)?)?(?:,? (?:в )?руб\w*\.?)? ?[:.]?"
 _ACT_SUM = re.compile(rf"итого{_OF_THE_ACT}{_TAIL}|(?:итого|всего){_OF_THE_ACT},? {_NET_OF_VAT}{_TAIL}")
 _ACT_GROSS = re.compile(rf"всего{_OF_THE_ACT}{_TAIL}|(?:итого|всего){_OF_THE_ACT},? {_WITH_VAT}{_TAIL}")
-_VAT = re.compile(r"^(?:итого |(?:в том числе|в т\. ?ч\.?|включая|кроме того),? )?(?:сумма )?ндс\b")
+_VAT = re.compile(
+    r"^(?:итого |(?:в том числе|в т\. ?ч\.?|включая|кроме того),? )?(?:сумма )?"
+    r"(?:ндс|налога? на добавленную стоимость)\b"
+)
 _ANY_TOTAL = re.compile(r"^(?:итого|всего)\b")
 _REDUCED = re.compile(r"коэф|\bпониж|\bсниж|\bтендер|\bаукцион")
 

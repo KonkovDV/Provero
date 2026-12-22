@@ -14,9 +14,9 @@ import hashlib
 import re
 from collections.abc import Callable
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
-from provero.figures import MAX_FIGURE
+from provero.figures import figure_or_none
 from provero.keys import act_key
 from provero.price_scale import PriceScale
 from provero.rules import VAT_22_FROM
@@ -140,13 +140,9 @@ _IN_WORDS = re.compile(rf"\b{_NUMERAL}(?:\s+{_NUMERAL}){{0,20}}\s+руб\w*", re
 
 
 def number(raw: str | None) -> Decimal | None:
-    """'3 250,00' -> Decimal('3250.00'); None for text that is not a number the check would read."""
-    try:
-        value = Decimal((raw or "").strip().replace("\u00a0", "").replace(" ", "").replace(",", "."))
-    except InvalidOperation:
-        return None
-    # A figure the check refuses (MAX_FIGURE) is no amount to scale, and scaling it could overflow.
-    return value if value.is_finite() and value.copy_abs() < MAX_FIGURE else None
+    """'3 250,00' -> Decimal('3250.00'); None for text that is not a number the check would read: a figure
+    it refuses is no amount to scale."""
+    return figure_or_none(raw or "")
 
 
 class Masker:

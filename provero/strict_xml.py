@@ -40,6 +40,16 @@ def decode_xml_bytes(raw: bytes, name: str = "XML") -> str:
         raise ValueError(f"{name}: not readable as {encoding}") from exc
 
 
+def xml_attributes(**values: str | None) -> str:
+    """The attributes of an element as XML writes them, those with no value left out. The readers of
+    tables put what they read into XML with these."""
+    return "".join(f' {name}="{_escaped(value)}"' for name, value in values.items() if value is not None)
+
+
+def _escaped(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
 def text_sha256(text: str) -> str:
     """SHA-256 of a document's text as the core reads it: binds a model matches file to its act."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

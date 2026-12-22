@@ -109,6 +109,11 @@ FOR_A_PROGRAMMER = {
 IN_BRACES = {
     "act_table.py": {"where": "KS-2 table акт.csv, row 7", "what": "unit price"},
     "audit.py": {"exc": "not well-formed (invalid token): line 1, column 0"},
+    "estimate_table.py": {
+        "where": "Estimate table смета.csv, row 7",
+        "table.where(i)": "Estimate table смета.csv, row 7",
+        "_COLUMNS[kind][1]": "cost",
+    },
     "strict_json.py": {"exc": "Expecting value: line 1 column 1 (char 0)"},
 }
 

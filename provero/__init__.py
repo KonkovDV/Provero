@@ -68,6 +68,7 @@ _SUBMODULES = frozenset(
         "camel_guard",
         "cli",
         "estimate",
+        "estimate_table",
         "evidence_ledger",
         "figures",
         "gge_parser",

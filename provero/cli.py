@@ -1,8 +1,8 @@
 """Command-line interface of Provero: runs on the customer's machine or in a Docker container without network.
 
 Subcommands:
-- `audit`: Deterministic KS-2 verification against the approved estimate
-  (supports .xml, .xlsx, and UTF-8/cp1251 .csv inputs).
+- `audit`: Deterministic KS-2 verification against the approved estimate; both may be XML or a table
+  (.xlsx, or .csv in UTF-8 or cp1251).
 - `mandat`: Deterministic corporate authority verification (Provero.Mandat) from normalized JSON.
 - `anonymize`: an offline copy of a package without names, on the customer's side.
 - `verify-protocol`: the notary, which checks a protocol for 1C apart from the core.
@@ -29,14 +29,14 @@ from typing import Any
 
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, TaintedValue
-from provero.gge_parser import decode_xml_bytes, parse_act_date
+from provero.gge_parser import parse_act_date
 from provero.journal import Journal
 from provero.kernel import ProveroKernel
 from provero.messages_ru import detail_ru
 from provero.model_matches import ModelMatches, load_model_matches
 from provero.onec_bridge import to_1c_protocol
 from provero.strict_json import MAX_JSON_BYTES, loads_strict
-from provero.tabular_io import read_ks2_text, read_ks6a_file
+from provero.tabular_io import read_estimate_text, read_ks2_text, read_ks6a_file
 from provero.wdl import VerificationLevel, WDLContract
 
 # The modules of the other commands (the authority check, the anonymizer, the notary, the HTML and
@@ -135,7 +135,7 @@ def _audit_options(audit: argparse.ArgumentParser) -> None:
         "--gge",
         required=True,
         type=Path,
-        help="Смета: XML по схеме Минстроя (.gge) или простой XML с ценами позиций",
+        help="Смета: XML по схеме Минстроя (.gge), таблица .xlsx, .csv, .tsv или простой XML с ценами позиций",
     )
     audit.add_argument(
         "--ks2",
@@ -274,7 +274,7 @@ def _anonymize_options(anonymize: argparse.ArgumentParser) -> None:
         "--gge",
         required=True,
         type=Path,
-        help="Смета: XML по схеме Минстроя (.gge) или простой XML с ценами позиций",
+        help="Смета: XML по схеме Минстроя (.gge), таблица .xlsx, .csv, .tsv или простой XML с ценами позиций",
     )
     anonymize.add_argument(
         "--ks2",
@@ -365,7 +365,7 @@ def _verify_options(verify: argparse.ArgumentParser) -> None:
 
 def run_audit(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
     """The check the options describe: the report of the kernel and the protocol for 1C made from it."""
-    gge_xml = decode_xml_bytes(args.gge.read_bytes(), args.gge.name)
+    gge_xml = read_estimate_text(args.gge)
     ks2_list = [read_ks2_text(p) for p in args.ks2]
 
     prior_ks6a: Journal | None = None

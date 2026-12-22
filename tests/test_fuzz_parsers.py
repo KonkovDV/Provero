@@ -40,7 +40,7 @@ from provero.kernel import ProveroKernel
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
 from provero.spreadsheet import read_xlsx_rows
-from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
+from provero.tabular_io import load_tabular_ks6a, read_estimate_text, tabular_ks2_to_xml
 from provero.wdl import VerificationLevel, WDLContract
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -180,6 +180,26 @@ def test_an_official_estimate_answers_damage_with_valueerror() -> None:
         answers_with_valueerror(parse_estimate_full, text)
         answers_with_valueerror(audit_construction_package, text, [act])
         answers_with_valueerror(ConstructionAnonymizer(price_scale=Decimal("0.9")).anonymize_xml_str, text)
+
+
+def test_a_damaged_contract_estimate_answers_with_valueerror(tmp_path: Path) -> None:
+    """An estimate laid out as a table, both as text and as the workbook the customer keeps."""
+    rng = random.Random(SEED + 13)
+    table = (
+        "Смета контракта;;;;;\n№ п/п;Наименование;Единица измерения;Количество;Цена, без НДС;Стоимость, без НДС\n"
+        "1;Устройство стяжек;м3;38,5;46 200,00;1 778 700,00\n1.1;Утеплитель;м2;1 120;400,00;448 000,00\n"
+        ";Итого:;;;;2 226 700,00\n;Сумма НДС (ставка 22 %);;;;489 874,00\n"
+    )
+    for name, source in (
+        ("estimate.csv", table.encode("cp1251")),
+        ("estimate.xlsx", (EXAMPLES / "contract_estimate.xlsx").read_bytes()),
+    ):
+        target = tmp_path / name
+        target.write_bytes(source)
+        assert parse_estimate_full(read_estimate_text(target)).items
+        for blob in mutations(source, rng, ROUNDS // 2):
+            target.write_bytes(blob)
+            answers_with_valueerror(read_estimate_text, target)
 
 
 def test_csv_and_ks6a_files_answer_damage_with_valueerror(tmp_path: Path) -> None:

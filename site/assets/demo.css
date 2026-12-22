@@ -30,10 +30,10 @@
   color: var(--navy);
 }
 
-/* What to check: four cards, the whole card is the radio button's label. */
+/* What to check: cards that fill each row, and the whole card is the radio button's label. */
 .choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -42,6 +42,7 @@
 }
 
 .choice {
+  flex: 1 1 min(300px, 100%);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 4px 10px;
@@ -338,7 +339,8 @@
   margin-bottom: 14px;
 }
 
-#answer td {
+/* Only a hash or a code may break anywhere: a column of words must not shrink to a letter a line. */
+#answer .mono {
   overflow-wrap: anywhere;
 }
 
@@ -358,6 +360,17 @@
 @media screen and (max-width: 760px) {
   #answer .wide table {
     min-width: 700px;
+  }
+
+  #answer th,
+  #answer td {
+    padding: 9px 5px;
+    font-size: 0.84rem;
+  }
+
+  #answer th {
+    font-size: 0.72rem;
+    letter-spacing: 0;
   }
 }
 

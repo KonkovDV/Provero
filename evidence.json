@@ -12,6 +12,7 @@
     "camel_guard.py",
     "cli.py",
     "estimate.py",
+    "estimate_table.py",
     "evidence_ledger.py",
     "figures.py",
     "gge_parser.py",
@@ -40,8 +41,8 @@
     "unit_normalizer.py",
     "wdl.py"
   ],
-  "package_module_count": 35,
-  "pytest_tests": 793,
+  "package_module_count": 36,
+  "pytest_tests": 856,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,

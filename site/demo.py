@@ -33,6 +33,7 @@ class Package:
     estimate: str
     act: str
     journal: str = ""  # none: the customer states that there were no earlier acts
+    accepted: str = ""  # the numbers of the acts in the journal
     letter: str = ""  # a text of the contractor that came with the act
 
     def request(self) -> dict[str, Any]:
@@ -40,6 +41,7 @@ class Package:
             "estimate": f"examples/{self.estimate}",
             "acts": [f"examples/{self.act}"],
             "journal": self.journal and f"examples/{self.journal}",
+            "known_acts": self.accepted,
             "no_prior_acts": not self.journal,
         }
         if self.letter:
@@ -53,6 +55,10 @@ class Package:
 # The choices of the page (site/demo.html), except the visitor's own files.
 PACKAGES = {
     "overpaid": Package("demo_estimate.gge", "ks2_07_overpayment.xml", journal="ks6a_prior.json"),
+    # A public contract: three workbooks and no rate code in any of them.
+    "contract": Package(
+        "contract_estimate.xlsx", "contract_ks2.xlsx", journal="contract_ks6a.xlsx", accepted="1"
+    ),
     "clean": Package("lsr_bim_1_09.gge", "ks2_from_1c.xlsx"),
     # The same act: it is in order, so nothing but the guard can stop the payment.
     "letter": Package("lsr_bim_1_09.gge", "ks2_from_1c.xlsx", letter="contractor_letter.txt"),

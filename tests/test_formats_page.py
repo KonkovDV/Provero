@@ -11,6 +11,7 @@ import pytest
 from provero import act, estimate, figures, spreadsheet, strict_json, strict_xml
 from provero.audit import audit_construction_package
 from provero.journal import ROW_FIELDS, JournalRow, journal_of_json
+from provero.tabular_io import read_estimate_text
 
 PAGE = (Path(__file__).resolve().parents[1] / "docs" / "FORMATS.md").read_text(encoding="utf-8")
 
@@ -64,6 +65,15 @@ def test_the_examples_of_the_page_are_read_and_agree() -> None:
     assert (answer.verdict, answer.estimate_format) == ("VERIFIED", "xml")
     assert not {gap.kind for gap in answer.not_checked} & {"FIGURE_NOT_READ", "NO_VAT_ROW", "NO_ACT_TOTAL"}
     assert len(journal_of_json(by_code)) == 2
+
+
+def test_the_estimate_of_the_page_is_read_as_a_table(tmp_path: Path) -> None:
+    (table,) = _examples("csv")
+    file = tmp_path / "смета.csv"
+    file.write_text(table, encoding="utf-8")
+    read = estimate.parse_estimate_full(read_estimate_text(file))
+    assert (read.object_id, read.source_format, read.vat_rate_pct) == ("Школа № 5", "table", 22)
+    assert (list(read.items), read.total_apart, read.unread) == (["#1", "#2"], False, ())
 
 
 def test_the_page_states_the_limits_of_the_code() -> None:

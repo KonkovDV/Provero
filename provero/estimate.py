@@ -1,7 +1,8 @@
 """The approved estimate: what a position is, and how each XML format states it.
 
 - the Minstroy schema of a local estimate (Order 783/pr, files .gge), to which estimate programs export;
-- a plain XML of sections and positions with their prices, for a system that writes the file itself.
+- a plain XML of sections and positions with their prices, for a system that writes the file itself. An
+  estimate laid out as a table becomes one (`provero.estimate_table`).
 
 A price is the one the document states: the total of a position over its volume, or a price per unit
 that is the whole price. It is never made up from direct costs or from an index that the estimate applies
@@ -20,7 +21,7 @@ import dataclasses
 import functools
 import unicodedata
 import xml.etree.ElementTree as ET  # nosec B405
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence, Sized
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import NamedTuple
@@ -29,6 +30,7 @@ from provero.figures import (
     HALF_KOPECK,
     ZERO,
     exact,
+    figure_or_none,
     quotient,
     read_figure,
     read_index,
@@ -98,6 +100,7 @@ _LABELS = frozenset(
     }
 )
 _INDEX_KEYS = frozenset(name.lower() for name in _INDEX_FIELDS)
+_COST_KEYS = frozenset(name.lower() for name in ESTIMATE_COST_FIELDS)
 # What a plain estimate says of itself and of its sections.
 _HEADER_FIELDS = (
     _LABELS
@@ -163,7 +166,7 @@ class ParsedEstimate:
     object_id: str
     items: dict[str, EstimateItem]
     vat_rate_pct: Decimal | None = None
-    source_format: str = "gge"  # or "xml", the plain one
+    source_format: str = "gge"  # or "xml", the plain one, or "table", the plain one made of a table
     # The same as `EstimateItem.unread`, stated outside the positions: for a section or for all of them.
     unread: tuple[str, ...] = ()
     # The estimate's own total in current prices is not what its positions come to.
@@ -176,7 +179,16 @@ class StatedPosition(NamedTuple):
     element: ET.Element
     item: EstimateItem
     price: Decimal  # what its amounts come to
+    worth: Decimal  # its cost in the estimate: the one it states, else the volume by the price
     derived: bool  # the price is worked out of a total or a base price, and the item has it to a kopeck
+
+
+class OwnTotal(NamedTuple):
+    """The total an estimate states for all of it: current prices, no VAT."""
+
+    element: ET.Element
+    attribute: str  # "" when the total is the text of the element
+    text: str
 
 
 @dataclass
@@ -221,9 +233,11 @@ def _official_item(item: ET.Element, section: str) -> StatedPosition | None:
     total = path_text(item, "Totals", "Current")
     if total is not None and qty > 0:
         where = f"{what}.Totals.Current"
-        unit_price = quotient(read_figure(total, where), qty, where)
+        worth = read_figure(total, where)
+        unit_price = quotient(worth, qty, where)
     else:
         unit_price = _whole_unit_price(item, body, what, qty)
+        worth = unit_price * qty
     named = GRADE_IN_NAME.search(name)
     position = EstimateItem(
         code=code,
@@ -235,7 +249,7 @@ def _official_item(item: ET.Element, section: str) -> StatedPosition | None:
         section=section,
         position=num,
     )
-    return StatedPosition(item, position, unit_price, derived=True)
+    return StatedPosition(item, position, unit_price, worth, derived=True)
 
 
 def _whole_unit_price(item: ET.Element, body: ET.Element, what: str, qty: Decimal) -> Decimal:
@@ -288,6 +302,8 @@ def _plain_item(node: ET.Element, section: str, index: _Index) -> StatedPosition
     if indexed and "index" not in fields:
         index.used = True
     taken = {"qty": qty, "price": price, "index": own_index if indexed else _ONE}
+    cost_stated = figure_in(fields.get("cost", ""))
+    own_cost = cost_stated is not None and comes_to(cost_stated, qty, price)
     unread = []
     for name, value in stated:
         field = ITEM_FIELDS.get(name.lower(), "")
@@ -295,7 +311,7 @@ def _plain_item(node: ET.Element, section: str, index: _Index) -> StatedPosition
         if figure is None or figure == 0:
             continue
         # A total beside the price may be the price itself, or its product with the volume to a rouble.
-        product = field == "cost" and (figure - price * qty).copy_abs() <= HALF_KOPECK * qty + 1
+        product = field == "cost" and comes_to(figure, qty, price)
         if not product and figure != taken.get("price" if field == "cost" else field, _ONE):
             unread.append(name)
     if read:
@@ -312,7 +328,14 @@ def _plain_item(node: ET.Element, section: str, index: _Index) -> StatedPosition
         position=number,
         unread=_names(unread),
     )
-    return StatedPosition(node, item, price, derived="price" not in fields)
+    worth = cost_stated if own_cost and cost_stated is not None else price * qty
+    return StatedPosition(node, item, price, worth, derived="price" not in fields)
+
+
+def comes_to(cost: Decimal, qty: Decimal, price: Decimal) -> bool:
+    """Whether a cost is the volume by the price, as far as rounding tells: the price is stated to a
+    kopeck, and the cost may be a whole rouble."""
+    return (cost - price * qty).copy_abs() <= HALF_KOPECK * qty + 1
 
 
 def _names(unread: Iterable[str]) -> tuple[str, ...]:
@@ -328,13 +351,16 @@ def _stated_index(node: ET.Element) -> _Index | None:
     return None
 
 
-def _said(elements: Iterable[ET.Element], read: Collection[ET.Element] = ()) -> Iterator[tuple[str, str]]:
-    """What elements say, each thing by the name to show: their attributes, and their texts but those
-    already read."""
+def _said(
+    elements: Iterable[ET.Element], read: Collection[ET.Element | tuple[ET.Element, str]] = ()
+) -> Iterator[tuple[str, str]]:
+    """What elements say, each thing by the name to show: their attributes and their texts, but the texts
+    of the elements and the attributes already read."""
     for element in elements:
         tag = local_tag(element.tag)
         for name, value in element.attrib.items():
-            yield f"{tag}.{name}", value
+            if (element, name) not in read:
+                yield f"{tag}.{name}", value
         if element.text and element not in read:
             yield tag, element.text
 
@@ -353,10 +379,7 @@ def says_something(value: str) -> bool:
 
 def figure_in(text: str) -> Decimal | None:
     """The figure a text is, a percentage too."""
-    try:
-        return read_figure(text.rstrip("% \n\t"), "", allow_negative=True)
-    except ValueError:
-        return None
+    return figure_or_none(text.rstrip("% \n\t"))
 
 
 def price_doubt(item: EstimateItem) -> Decimal:
@@ -519,35 +542,42 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
         object_id=object_id,
         items=one_item_per_price([position.item for position in positions]),
         vat_rate_pct=vat_rate,
-        source_format="gge" if official else "xml",
+        source_format="gge" if official else "table" if attribute(root, "layout") == "table" else "xml",
         unread=() if official else unread,
-        total_apart=official and _total_apart(root, positions),
+        total_apart=_total_apart(root, positions),
     )
 
 
 def _total_apart(root: ET.Element, positions: Sequence[StatedPosition]) -> bool:
     """Whether the estimate's total in current prices is not the sum of its positions."""
-    element = own_total(root)
-    total = ZERO if element is None else read_figure(element.text or "0", "EstimatePrice.Total")
+    stated = own_total(root)
+    total = ZERO if stated is None else read_figure(stated.text, "EstimatePrice.Total")
     return total > 0 and (total - worth_of(positions)).copy_abs() > total_doubt(positions)
 
 
-def own_total(root: ET.Element) -> ET.Element | None:
-    """The element of the Minstroy schema that holds the estimate's total in current prices."""
-    element: ET.Element | None = root
-    for name in ("Object", "Estimate", "EstimatePrice", "Total", "PriceCurrent"):
-        element = None if element is None else child_element(element, name)
-    return element
+def own_total(root: ET.Element) -> OwnTotal | None:
+    """Where an estimate states its own total: the element of the Minstroy schema, or a cost the root of
+    a plain estimate has for itself."""
+    for name, value in root.attrib.items():
+        if name.lower() in _COST_KEYS and value.strip():
+            return OwnTotal(root, name, value)
+    element = next((child for child in root if tag_key(child.tag) in _COST_KEYS and not len(child)), root)
+    if element is root:
+        for name in ("Object", "Estimate", "EstimatePrice", "Total", "PriceCurrent"):
+            if (inner := child_element(element, name)) is None:
+                return None
+            element = inner
+    return OwnTotal(element, "", element.text) if element.text and element.text.strip() else None
 
 
 def worth_of(positions: Iterable[StatedPosition]) -> Decimal:
-    """What the positions come to at the prices of the estimate."""
-    return sum((position.price * position.item.approved_qty for position in positions), ZERO)
+    """What the positions come to in the estimate."""
+    return sum((position.worth for position in positions), ZERO)
 
 
-def total_doubt(positions: Sequence[StatedPosition]) -> Decimal:
-    """How far a total may stand from its positions: each of these amounts may be a whole rouble."""
-    return Decimal(len(positions) + 1)
+def total_doubt(parts: Sized) -> Decimal:
+    """How far a total may stand from its parts: each of these amounts may be a whole rouble."""
+    return Decimal(len(parts) + 1)
 
 
 @exact
@@ -588,7 +618,13 @@ def _read(root: ET.Element) -> tuple[list[StatedPosition], bool, tuple[str, ...]
 
     walk(root, "", _Index())
     unread = [index.name for index in indices if not index.used and index.value != 1]
-    unread += _strangers(_said(around), _HEADER_FIELDS)
+    stated = own_total(root)
+    read = (
+        ()
+        if stated is None
+        else ((stated.element, stated.attribute) if stated.attribute else stated.element,)
+    )
+    unread += _strangers(_said(around, read), _HEADER_FIELDS)
     return positions, official, _names(unread)
 
 

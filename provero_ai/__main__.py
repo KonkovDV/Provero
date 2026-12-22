@@ -20,8 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from provero.gge_parser import decode_xml_bytes
-from provero.tabular_io import read_ks2_text
+from provero.tabular_io import read_estimate_text, read_ks2_text
 from provero_ai import __version__
 
 
@@ -68,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
         "--gge",
         type=Path,
         required=True,
-        help="Смета: XML по схеме Минстроя (.gge) или простой XML с ценами позиций",
+        help="Смета: XML по схеме Минстроя (.gge), таблица .xlsx или .csv, простой XML с ценами позиций",
     )
     p_match.add_argument("--ks2", type=Path, nargs="+", required=True, help="Акты КС-2: XML, XLSX или CSV")
     p_match.add_argument(
@@ -125,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
             from provero_ai.matcher import load_policy, trigram_scorer, vector_scorer
             from provero_ai.proposals import build, review_table
 
-            estimate = decode_xml_bytes(args.gge.read_bytes(), args.gge.name)
+            estimate = read_estimate_text(args.gge)
             acts = [read_ks2_text(p) for p in args.ks2]
             if args.scorer == "model":
                 from provero_ai.model import OnnxEmbedder

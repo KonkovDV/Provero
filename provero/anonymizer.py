@@ -75,7 +75,7 @@ from provero.table_layout import (
     is_figure,
     signer_label_cell,
 )
-from provero.tabular_io import TABLE_SUFFIXES
+from provero.tabular_io import TABLE_SUFFIXES, read_estimate_text
 
 # ---- XML ---------------------------------------------------------------------------------------------------
 
@@ -273,12 +273,12 @@ class ConstructionAnonymizer(Masker):
             for place, price in own_prices.items():
                 if stated[place].price:
                     prices |= dict.fromkeys(stated[place].element.iter(), (stated[place].price, price))
-            element = own_total(root)
-            if approved is not None and element is not None and (total := number(element.text)):
-                prices[element] = total, self.money.own_total(total, stated, own_prices)
+            whole = own_total(root)
+            if approved is not None and whole is not None and (total := number(whole.text)):
+                prices[whole.element] = total, self.money.own_total(total, stated, own_prices)
         # The Minstroy schema has a name for every amount; in a plain estimate a name of its own may
         # hold one.
-        plain = approved is not None and approved.source_format == "xml"
+        plain = approved is not None and approved.source_format != "gge"
         out = self._xml(
             root,
             _ESTIMATE_ROOT_ID_ATTRS,
@@ -571,8 +571,9 @@ class ConstructionAnonymizer(Masker):
     ) -> AnonymizeStats:
         """Anonymize an estimate, its acts and an optional KS-6a journal into `out_dir`."""
         # Every file is hidden before the first is written: a refusal leaves no half of a package.
+        # The copy of a table is the XML the check makes of it: the rows of the table and nothing else.
         suffix = ".gge" if gge_path.suffix.lower() == ".gge" else ".xml"
-        original = decode_xml_bytes(gge_path.read_bytes(), gge_path.name)
+        original = read_estimate_text(gge_path)
         estimate = self.anonymize_xml_str(original)
         copies = [(gge_path, f"estimate{suffix}", estimate)]
         acts = [_read_act(path.name, path.read_bytes()) for path in ks2_paths]
