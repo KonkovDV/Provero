@@ -474,7 +474,12 @@ def _proof(report: dict[str, Any], protocol: dict[str, Any] | None) -> Section:
     return Section("Как проверить, что отчёт не меняли", [Items(rows)])
 
 
-def _page(report: dict[str, Any], protocol: dict[str, Any] | None, made_at: str | None) -> Page:
+@exact
+def report_page(
+    report: dict[str, Any], protocol: dict[str, Any] | None = None, *, generated_at_utc: str | None = None
+) -> Page:
+    """What the report tells, block by block. The two formats below write all of it out; the demo page of
+    the site lays the same blocks out in its own look."""
     audit = report["audit"]
     label, tone = _verdict_ru(report)
     estimate = str(audit.get("estimate_format", "gge"))
@@ -493,7 +498,7 @@ def _page(report: dict[str, Any], protocol: dict[str, Any] | None, made_at: str 
         label=label,
         tone=tone,
         verdict=str(report["final_verdict"]),
-        about=f"Формат сметы: {FORMATS_RU.get(estimate, estimate)} · сформирован {_moment(made_at)} · "
+        about=f"Формат сметы: {FORMATS_RU.get(estimate, estimate)} · сформирован {_moment(generated_at_utc)} · "
         f"обращений к нейросети: {audit['llm_calls']}",
         sections=[section for section in sections if section is not None],
         closing=[SCOPE_NOTE, MADE_NOTE],
@@ -508,7 +513,7 @@ def render_shadow_audit_markdown(
     generated_at_utc: str | None = None,
 ) -> str:
     """The report as GitHub-flavoured Markdown."""
-    return Markdown().page(_page(kernel_report, protocol_1c, generated_at_utc))
+    return Markdown().page(report_page(kernel_report, protocol_1c, generated_at_utc=generated_at_utc))
 
 
 @exact
@@ -519,4 +524,4 @@ def render_shadow_audit_html(
     generated_at_utc: str | None = None,
 ) -> str:
     """The same report as a standalone printable HTML page."""
-    return Html().page(_page(kernel_report, protocol_1c, generated_at_utc))
+    return Html().page(report_page(kernel_report, protocol_1c, generated_at_utc=generated_at_utc))
