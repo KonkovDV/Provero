@@ -1,24 +1,24 @@
 {
   "schema": "provero.mutation.v1",
-  "core_sha256": "cb41a8af4a54f03e8f5a31423ca46a3161dd51407e46b6b4c60192892a227dd1",
+  "core_sha256": "45778ac1fd5e39fa6c390f2863c78db43220ea58716a4460851f078fd4964117",
   "packages": 3000,
   "seed": 20261221,
-  "mutants": 719,
+  "mutants": 745,
   "caught_by": {
-    "packages": 641,
-    "tests": 72,
-    "nobody": 6
+    "packages": 663,
+    "tests": 78,
+    "nobody": 4
   },
   "by_module": {
     "rules": {
-      "packages": 121,
-      "tests": 2,
+      "packages": 139,
+      "tests": 4,
       "nobody": 0
     },
     "audit": {
-      "packages": 372,
-      "tests": 18,
-      "nobody": 2
+      "packages": 377,
+      "tests": 21,
+      "nobody": 0
     },
     "linking": {
       "packages": 64,
@@ -26,12 +26,15 @@
       "nobody": 4
     },
     "journal": {
-      "packages": 84,
-      "tests": 24,
+      "packages": 83,
+      "tests": 25,
       "nobody": 0
     }
   },
   "by_tests_alone": [
+    "audit._Billed.give_back: if (left := self._left.get(price.each)) is not None: → if False:",
+    "audit._Billed.give_back: self._left[price.each] = max(left + volume, ZERO) → pass",
+    "audit._Billed.give_back: self._left[price.each] = max(left + volume, ZERO) → self._left[price.each] = max(left - volume, ZERO)",
     "audit._PackageAudit._admit: detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)' → detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if False else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)'",
     "audit._PackageAudit._admit: detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)' → detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if True else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)'",
     "audit._PackageAudit._admit: detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)' → detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key not in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)'",
@@ -74,6 +77,7 @@
     "journal.rows_of_json: rows.append(JournalRow(qty=read_figure(qty, f'ks6a.{place}'), **text)) → pass",
     "journal.rows_of_json: text = {name: str(raw.get(name) or '').strip() for name in ROW_FIELDS if name != 'qty'} → text = {name: str(raw.get(name) and '').strip() for name in ROW_FIELDS if name != 'qty'}",
     "journal.rows_of_json: text = {name: str(raw.get(name) or '').strip() for name in ROW_FIELDS if name != 'qty'} → text = {name: str(raw.get(name) or '').strip() for name in ROW_FIELDS if name == 'qty'}",
+    "journal.rows_of_mapping: stated = sums[code, section][1] if (code, section) in sums else ZERO → stated = sums[code, section][1] if False else ZERO",
     "linking.EstimateIndex._told_apart: elif len(numbers) < len(here): → elif False:",
     "linking.EstimateIndex._told_apart: elif len(numbers) < len(here): → elif True:",
     "linking.EstimateIndex._told_apart: elif len(numbers) < len(here): → elif len(numbers) <= len(here):",
@@ -103,23 +107,11 @@
     "linking.EstimateIndex.why_not_found: if apart_by == 'section' and line.section: → if apart_by != 'section' and line.section:",
     "linking.EstimateIndex.why_not_found: if apart_by == 'section' and line.section: → if apart_by == 'section' or line.section:",
     "rules.act_vat: return Breach('VAT_MISMATCH', f'Declared VAT {declared} RUB != expected {expected} RUB at {rate}%' + (f' for works of {on.isoformat()}' if on is not None else ''), _above(declared, expected)) → return Breach('VAT_MISMATCH', f'Declared VAT {declared} RUB != expected {expected} RUB at {rate}%' + (f' for works of {on.isoformat()}' if False else ''), _above(declared, expected))",
-    "rules.correction_price: source = f'approved estimate price {approved.item.unit_price} / {approved.item.unit}' if paid is None else f'price {approved.per_unit(paid)} of act {act.ref_act_id!r}' → source = f'approved estimate price {approved.item.unit_price} / {approved.item.unit}' if True else f'price {approved.per_unit(paid)} of act {act.ref_act_id!r}'"
+    "rules.correction_price: if paid is None: → if True:",
+    "rules.correction_price: if paid.left is not None: → if False:",
+    "rules.correction_price: source += f', which has {approved.volume(paid.left)} left at the storno price' → pass"
   ],
   "equivalent": [
-    {
-      "module": "provero/audit.py",
-      "line": 472,
-      "function": "_PackageAudit._bill",
-      "slip": "if work.bill is None: → if True:",
-      "reason": "это память о посчитанном: без неё ответ считается заново и получается тот же"
-    },
-    {
-      "module": "provero/audit.py",
-      "line": 483,
-      "function": "_PackageAudit._bill",
-      "slip": "if above > ZERO or (above == ZERO and price.unit_size < top.unit_size): → if above > ZERO or (above == ZERO and price.unit_size <= top.unit_size):",
-      "reason": "две равные цены за одну и ту же единицу — это одна цена"
-    },
     {
       "module": "provero/linking.py",
       "line": 46,

@@ -1,6 +1,6 @@
 # Заметят ли ошибку в ядре
 
-Отчёт собирает `make mutation`. Ядро с хешем `cb41a8af4a54f03e8f5a31423ca46a3161dd51407e46b6b4c60192892a227dd1`, случайных пакетов 3 000, seed 20261221.
+Отчёт собирает `make mutation`. Ядро с хешем `45778ac1fd5e39fa6c390f2863c78db43220ea58716a4460851f078fd4964117`, случайных пакетов 3 000, seed 20261221.
 
 Тесты проверяют программу, а этот прогон проверяет тесты. В ядро по одной вносят мелкие ошибки: `<` вместо `<=`,
 плюс вместо минуса, «и» вместо «или», допуск на копейку больше, пропущенную ветку, забытое накопление. Каждую
@@ -12,25 +12,21 @@
 
 | Модуль | Испорченных версий | Заметили пакеты | Заметили тесты | Не заметил никто |
 | :--- | ---: | ---: | ---: | ---: |
-| `provero/rules.py` | 123 | 121 | 2 | 0 |
-| `provero/audit.py` | 392 | 372 | 18 | 2 |
+| `provero/rules.py` | 143 | 139 | 4 | 0 |
+| `provero/audit.py` | 398 | 377 | 21 | 0 |
 | `provero/linking.py` | 96 | 64 | 28 | 4 |
-| `provero/journal.py` | 108 | 84 | 24 | 0 |
-| Всего | 719 | 641 | 72 | 6 |
+| `provero/journal.py` | 108 | 83 | 25 | 0 |
+| Всего | 745 | 663 | 78 | 4 |
 
 ## Чего не заметил никто
 
 Такая ошибка либо не меняет ни одного ответа, либо показывает случай, о котором никто не подумал, поэтому каждую
 разбирают отдельно. Не объяснённых среди них нет.
 
-- Это память о посчитанном: без неё ответ считается заново и получается тот же.
-  - `provero/audit.py`, `_PackageAudit._bill`: `if work.bill is None: → if True:`
-  - `provero/linking.py`, `EstimateIndex._told_apart`: `if place not in self._apart: → if True:`
-
-- Две равные цены за одну и ту же единицу — это одна цена.
-  - `provero/audit.py`, `_PackageAudit._bill`: `if above > ZERO or (above == ZERO and price.unit_size < top.unit_size): → if above > ZERO or (above == ZERO and price.unit_size <= top.unit_size):`
-
 - Двух позиций с одним номером достаточно, чтобы номер никого не называл: меняется только время.
   - `provero/linking.py`, `EstimateIndex._numbered`: `if len(same) < 2: → if True:`
   - `provero/linking.py`, `EstimateIndex._numbered`: `if len(same) < 2: → if len(same) < 3:`
   - `provero/linking.py`, `EstimateIndex._numbered`: `if len(same) < 2: → if len(same) <= 2:`
+
+- Это память о посчитанном: без неё ответ считается заново и получается тот же.
+  - `provero/linking.py`, `EstimateIndex._told_apart`: `if place not in self._apart: → if True:`
