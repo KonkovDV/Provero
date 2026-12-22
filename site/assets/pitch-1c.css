@@ -52,7 +52,8 @@
 
 /* Slide 1: title, applicant and the five-sentence summary. */
 .dk-title-grid { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 30px; align-items: start; }
-.deck-1c h1.title-hero { font-size: 52px; margin: 10px 0 6px; }
+.deck-1c h1.title-hero { font-size: 42px; margin: 10px 0 6px; }
+.deck-1c .title-mark { width: 50px; height: 50px; margin-right: 10px; }
 .dk-sub { font-size: 22px; color: #e2e8f0; margin: 0 0 18px; line-height: 1.3; }
 .dk-facts { margin: 0; display: grid; gap: 8px; }
 .dk-facts div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: baseline; }
@@ -99,8 +100,9 @@
 }
 .dk-steps li.dk-step-key { background: rgba(16, 185, 129, 0.16); border-color: rgba(52, 211, 153, 0.45); }
 
-/* Slide 2: problem tiles and the demo act. */
+/* Slides 2 and 4: tiles with a figure; slide 2: the demo act. */
 .dk-stat { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 14px; }
+.dk-stat-tight { grid-template-columns: 100px minmax(0, 1fr); }
 .dk-num { font-size: 27px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; color: var(--navy); }
 .dk-num.red { color: #b91c1c; }
 .dk-num.amber { color: #92400e; }
@@ -193,31 +195,31 @@ table.dk-table {
 .dk-table td.dk-win { color: var(--emerald-dark); font-weight: 600; }
 .dk-table.dk-team td { padding: 9px 11px; font-size: 14.5px; }
 
-/* Slide 6: the market from the bottom up. */
+/* Slide 7: the market from the bottom up. */
 .dk-formula { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: stretch; }
 .dk-op { align-self: center; font-size: 30px; font-weight: 800; color: var(--muted); }
 .dk-formula .box { display: flex; flex-direction: column; gap: 4px; }
 .dk-chart { display: block; width: 100%; height: auto; }
 
-/* Slide 7: experience in the founder's public repositories. */
+/* Slide 8: experience in the founder's public repositories. */
 .dk-repos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .dk-repos li { font-size: 14px; line-height: 1.4; color: var(--ink-2); padding: 6px 10px; border-radius: 8px; background: #ffffff; border: 1px solid var(--border); }
 .dk-repos a { font-weight: 700; }
 
-/* Slides 8 and 10: a line of dated steps. */
+/* Slides 9 and 11: a line of dated steps. */
 .dk-timeline { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .dk-timeline li { border-top: 4px solid #cbd5e1; padding: 8px 4px 0; font-size: 14px; line-height: 1.35; color: var(--ink-2); }
 .dk-timeline li.dk-done { border-top-color: var(--emerald); }
 .dk-timeline li.dk-next { border-top: 4px dashed #6366f1; }
 .dk-when { display: block; font-size: 13px; font-weight: 800; color: var(--ink); margin-bottom: 2px; }
 
-/* Slide 10 holds the most: its boxes keep the smaller type. */
+/* Slide 11 holds the most: its boxes keep the smaller type. */
 .deck-1c .dk-dense .box p, .deck-1c .dk-dense .box li { font-size: 13.5px; line-height: 1.38; }
 .deck-1c .dk-dense .box .dk-small { font-size: 12.5px; }
 .deck-1c .dk-dense .box h3 { font-size: 16px; }
 .deck-1c .dk-dense .dk-timeline li { font-size: 13px; }
 
-/* Slide 4: where each segment stands in the chain of payment. */
+/* Slide 5: where each segment stands in the chain of payment. */
 .dk-money { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1.2fr) 230px minmax(0, 0.8fr); align-items: center; gap: 8px; }
 .dk-node { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 9px 12px; font-size: 14.5px; font-weight: 600; color: var(--ink); line-height: 1.3; }
 .dk-node .dk-chip { margin-left: 4px; }
@@ -235,7 +237,7 @@ table.dk-table {
 .dk-flowarrow.dk-key { color: var(--emerald-dark); font-weight: 700; border-bottom-color: var(--emerald); }
 .dk-flowarrow.dk-key::after { border-left-color: var(--emerald); }
 
-/* Slide 11: contacts and the QR code. */
+/* Slide 12: contacts and the QR code. */
 .dk-contacts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 36px; align-items: center; }
 .dk-card dl { margin: 0; display: grid; gap: 10px; }
 .dk-card div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: baseline; }
@@ -272,7 +274,7 @@ table.dk-table {
   .dk-qr img { width: 180px; height: 180px; }
 }
 
-/* The same chain of steps on a white slide (slide 9). */
+/* The same chain of steps on a white slide (slides 4 and 10). */
 .dk-steps-light li { background: var(--surface); border-color: var(--border); color: var(--ink-2); }
 .dk-steps-light li strong { color: var(--ink); }
 .dk-steps-light li + li::before { color: var(--emerald-dark); }

@@ -1,6 +1,6 @@
 <!--page
 title: Слайды «Проверо.Строй» — «1С / AI StartUP Challenge»
-description: Презентация «Проверо.Строй» для программы «1С / AI StartUP Challenge»: проверка акта КС-2 до оплаты в 1С, модуль ИИ под контролем человека, интеграция с 1С. Одиннадцать слайдов, PDF 16:9.
+description: Презентация «Проверо.Строй» для программы «1С / AI StartUP Challenge»: проверка акта КС-2 до оплаты в 1С, модуль ИИ под контролем человека, жребий для обмеров на объекте, интеграция с 1С. Двенадцать слайдов, PDF 16:9.
 layout: deck
 styles: pitch.css pitch-1c.css
 scripts: pitch.js
@@ -9,7 +9,7 @@ scripts: pitch.js
     <div class="bar-group">
       <a href="index.html" class="bar-btn">← Витрина</a>
       <button id="btn-prev" class="bar-btn">← Назад</button>
-      <span id="counter" class="slide-counter">1 / 11</span>
+      <span id="counter" class="slide-counter">1 / 12</span>
       <button id="btn-next" class="bar-btn">Далее →</button>
       <button id="btn-mode" class="bar-btn">Все слайды (G)</button>
       <button id="btn-fs" class="bar-btn">Полный экран (F)</button>
@@ -26,13 +26,13 @@ scripts: pitch.js
     <section class="slide slide-dark active" data-slide="1">
       <div class="slide-top">
         <span class="kicker">Программа «1С / AI StartUP Challenge» · 2027</span>
-        <span class="slide-num-pill">01 / 11</span>
+        <span class="slide-num-pill">01 / 12</span>
       </div>
       <div class="slide-body">
         <div class="dk-title-grid">
           <div>
             <span class="tag u-3f4fa7f">MVP · ядро {{version}} · модуль ИИ</span>
-            <h1 class="title-hero">Проверо.Строй <span class="u-d276b37">(Provero)</span></h1>
+            <h1 class="title-hero"><img class="title-mark" src="assets/favicon.svg" alt="" width="64" height="64">Проверо.Строй <span class="u-d276b37">(Provero)</span></h1>
             <p class="dk-sub">Проверка акта КС-2 до оплаты в 1С</p>
             <dl class="dk-facts">
               <div><dt>Команда</dt><dd><span class="nobr">Дмитрий Коньков</span> и <span class="nobr">Елена Конькова</span>, Москва</dd></div>
@@ -44,10 +44,10 @@ scripts: pitch.js
             <div class="dk-label">Резюме</div>
             <ol>
               <li>«Проверо.Строй» сверяет акт КС-2 подрядчика со сметой и журналом КС-6а и до оплаты показывает переплату в рублях.</li>
-              <li>Суммы считают правила без нейросети, поэтому одни и те же файлы всегда дают один и тот же ответ.</li>
-              <li>Локальная модель ИИ находит в смете позицию для строки акта без шифра, подтверждает её человек.</li>
+              <li>Локальная модель ИИ находит в смете позицию для строки акта без шифра, подтверждает её человек, а суммы считают правила.</li>
+              <li>Какие позиции измерить на объекте, решает жребий по курсам Банка России: подстроить его не может ни подрядчик, ни заказчик.</li>
               <li>Программа работает у заказчика без интернета и отдаёт в 1С протокол, привязанный к смете и к каждому проверенному акту.</li>
-              <li>MVP проверяется при каждом изменении кода. Следующий шаг — пилот на архиве застройщика и модуль приёма протокола на платформе 1С.</li>
+              <li>MVP проверяется при каждом изменении кода, следующий шаг — пилот на архиве застройщика и запуск модуля на платформе 1С.</li>
             </ol>
           </div>
         </div>
@@ -69,7 +69,7 @@ scripts: pitch.js
     <section class="slide" data-slide="2">
       <div class="slide-top">
         <span class="kicker">Проблема и решение</span>
-        <span class="slide-num-pill">02 / 11</span>
+        <span class="slide-num-pill">02 / 12</span>
       </div>
       <h2 class="slide-title">Акт КС-2 сверяют со сметой вручную, и завышение уходит в оплату. Программа находит его до оплаты и считает в рублях</h2>
       <div class="slide-body">
@@ -110,7 +110,7 @@ scripts: pitch.js
             <div class="box">
               <h3>Прямой эффект</h3>
               <p>Переплата видна до оплаты. У каждой находки — сумма в рублях, номер правила и расчёт, который сметчик проверит сам. Переплата отделена от риска.</p>
-              <p><strong>Почему сейчас:</strong> с 2023 года сметы на госэкспертизу — только XML по схемам Минстроя, и программа читает их напрямую; с 2026 года НДС 22 % по дате акта.</p>
+              <p><strong>Почему сейчас, три тренда:</strong> с 2023 года сметы на госэкспертизу — только XML по схемам Минстроя, и программа читает их напрямую; с 2026 года НДС 22 % по дате акта; правдоподобный акт и снимок стройки ИИ теперь делает бесплатно.</p>
             </div>
           </div>
         </div>
@@ -125,7 +125,7 @@ scripts: pitch.js
     <section class="slide" data-slide="3">
       <div class="slide-top">
         <span class="kicker">Технология</span>
-        <span class="slide-num-pill">03 / 11</span>
+        <span class="slide-num-pill">03 / 12</span>
       </div>
       <h2 class="slide-title">ИИ находит в смете позицию для строки без шифра, правила считают рубли до копейки, решение утверждает человек</h2>
       <div class="slide-body">
@@ -156,7 +156,7 @@ scripts: pitch.js
           </div>
           <div class="box">
             <h3>Новизна</h3>
-            <p>1С платит только акт из протокола: протокол привязан к смете и к каждому акту. Вердикт и суммы меняет только подтверждение человека, и тест-стенд проверяет это на каждом пакете.</p>
+            <p>1С платит только акт из протокола, а протокол привязан к смете и к каждому акту. Вердикт меняет только подтверждение человека. Что измерить на объекте, решает жребий — следующий слайд.</p>
           </div>
           <div class="box">
             <h3>Данные и закрытый контур</h3>
@@ -178,11 +178,61 @@ scripts: pitch.js
       </div>
     </section>
 
-    <!-- 4. Целевая аудитория и ценность -->
+    <!-- 4. Технология: новизна. Тренды, жребий для обмеров, что доказано и проверено -->
     <section class="slide" data-slide="4">
       <div class="slide-top">
+        <span class="kicker">Технология: что измерить на объекте</span>
+        <span class="slide-num-pill">04 / 12</span>
+      </div>
+      <h2 class="slide-title">Правдоподобный акт и снимок ИИ теперь делает бесплатно. Жребий выбирает, что измерить на объекте, и завышать становится невыгодно</h2>
+      <div class="slide-body">
+        <div class="dk-g2">
+          <div class="box box-red dk-stat dk-stat-tight">
+            <div class="dk-num red">70,8 %</div>
+            <p>поддельных чеков, которые AppZen нашла к середине мая 2026 года, сделал ИИ. В марте 2025 года таких не было.</p>
+          </div>
+          <div class="box box-amber dk-stat dk-stat-tight">
+            <div class="dk-num amber">50,6 %</div>
+            <p>созданных ИИ снимков стройки приняли за настоящие участники опроса Уральского федерального университета.</p>
+          </div>
+        </div>
+        <div class="dk-label">«Проверо.Жребий»: документы сошлись, остаётся узнать, построен ли объём</div>
+        <ol class="dk-steps dk-steps-light" aria-label="Как жребий выбирает позиции для обмера">
+          <li><strong>Список.</strong> У каждой позиции акта — шанс попасть в обмер: чем больше сумма, тем он выше.</li>
+          <li><strong>Отпечаток.</strong> Контрольную сумму списка подрядчик получает в день регистрации, и список уже не изменить.</li>
+          <li class="dk-step-key"><strong>Курсы Банка России.</strong> Их устанавливают позже, заранее их не знает никто. Типовая 1С загружает их по расписанию.</li>
+          <li><strong>Жребий.</strong> Из отпечатка и курсов программа, 1С, подрядчик и банк получают одни и те же позиции.</li>
+          <li><strong>Обмер.</strong> Инженер измеряет только их: из акта в 500 строк на 4,6 млн ₽ — {{lot_measured}} позиций.</li>
+        </ol>
+        <div class="dk-split">
+          <div class="box">
+            <h3>Сколько в среднем приносит подрядчику завышение</h3>
+            {{lot_bars_wide}}
+            <p class="dk-small">Учебный акт на 4,3 млн ₽: измеряют две позиции из четырёх, штраф за завышение — 1 млн ₽, подрядчик выбирает лучший для себя план.</p>
+          </div>
+          <div class="dk-col">
+            <div class="box box-green">
+              <h3>Доказано</h3>
+              <p>Незамеченная за весь договор переплата в среднем меньше предела, который назвал заказчик. При штрафе не меньше этого предела завышать невыгодно, какой бы план ни выбрал подрядчик. Измерять ещё реже нельзя: завышать снова станет выгодно.</p>
+            </div>
+            <div class="box">
+              <h3>Проверено</h3>
+              <p>Для актов до четырёх позиций перебраны все исходы. Программа, отдельная проверка и модуль на языке 1С выбирают одни и те же позиции. Прототип работает, первый обмер — в пилоте.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Источники: AppZen через PYMNTS (2026), УрФУ (02.10.2026) · <a href="{{repo}}/blob/main/docs/LOT.md">как устроен жребий и пример на курсах от 22.12.2026</a> · <a href="{{repo}}/blob/main/docs/FORMAL_MODEL.md">теоремы 11–13</a></span>
+        <span>ИИ в расчёте шансов не участвует</span>
+      </div>
+    </section>
+
+    <!-- 5. Целевая аудитория и ценность -->
+    <section class="slide" data-slide="5">
+      <div class="slide-top">
         <span class="kicker">Целевая аудитория и ценность</span>
-        <span class="slide-num-pill">04 / 11</span>
+        <span class="slide-num-pill">05 / 12</span>
       </div>
       <h2 class="slide-title">Застройщик, банк и строительный контроль: каждому нужна проверка акта до оплаты</h2>
       <div class="slide-body">
@@ -238,13 +288,13 @@ scripts: pitch.js
       </div>
     </section>
 
-    <!-- 5. Конкуренты -->
-    <section class="slide" data-slide="5">
+    <!-- 6. Конкуренты -->
+    <section class="slide" data-slide="6">
       <div class="slide-top">
         <span class="kicker">Конкуренты</span>
-        <span class="slide-num-pill">05 / 11</span>
+        <span class="slide-num-pill">06 / 12</span>
       </div>
-      <h2 class="slide-title">«Проверо.Строй» проверяет акт у заказчика без интернета, считает по правилам и отдаёт протокол в 1С</h2>
+      <h2 class="slide-title">«Проверо.Строй» проверяет акт по правилам без интернета, выбирает, что измерить на объекте, и отдаёт протокол в 1С</h2>
       <div class="slide-body">
         <div class="dk-scroll" tabindex="0" role="region" aria-label="Таблица конкурентов">
           <table class="dk-table">
@@ -263,7 +313,7 @@ scripts: pitch.js
                 <td>Россия</td>
                 <td>Сопоставляет строки КС-2 со сметой с помощью языковых моделей</td>
                 <td>Проект у застройщика, кейс опубликован в 2026 году</td>
-                <td class="dk-win">Суммы по правилам, работа без сети у заказчика, журнал КС-6а, протокол для 1С</td>
+                <td class="dk-win">Суммы по правилам, работа без сети у заказчика, журнал КС-6а, протокол для 1С, жребий для обмеров</td>
               </tr>
               <tr>
                 <td><strong>AIARM</strong></td>
@@ -317,11 +367,11 @@ scripts: pitch.js
       </div>
     </section>
 
-    <!-- 6. Параметры рынка: снизу вверх, с источниками -->
-    <section class="slide" data-slide="6">
+    <!-- 7. Параметры рынка: снизу вверх, с источниками -->
+    <section class="slide" data-slide="7">
       <div class="slide-top">
         <span class="kicker">Параметры рынка</span>
-        <span class="slide-num-pill">06 / 11</span>
+        <span class="slide-num-pill">07 / 12</span>
       </div>
       <h2 class="slide-title">Доступный рынок в России — 8–20 млрд ₽ в год по нашей оценке снизу вверх</h2>
       <div class="slide-body">
@@ -389,11 +439,11 @@ scripts: pitch.js
       </div>
     </section>
 
-    <!-- 7. Команда -->
-    <section class="slide" data-slide="7">
+    <!-- 8. Команда -->
+    <section class="slide" data-slide="8">
       <div class="slide-top">
         <span class="kicker">Команда проекта</span>
-        <span class="slide-num-pill">07 / 11</span>
+        <span class="slide-num-pill">08 / 12</span>
       </div>
       <h2 class="slide-title">Двое основателей ведут продукт. К пилоту команда добавляет сметчика, продажи и разработчика 1С</h2>
       <div class="slide-body">
@@ -461,11 +511,11 @@ scripts: pitch.js
       </div>
     </section>
 
-    <!-- 8. Потенциал защиты интеллектуальной собственности -->
-    <section class="slide" data-slide="8">
+    <!-- 9. Потенциал защиты интеллектуальной собственности -->
+    <section class="slide" data-slide="9">
       <div class="slide-top">
         <span class="kicker">Потенциал защиты ИС</span>
-        <span class="slide-num-pill">08 / 11</span>
+        <span class="slide-num-pill">09 / 12</span>
       </div>
       <h2 class="slide-title">Код написал руководитель проекта, права на него у автора. Программу и товарный знак регистрируем в 2027 году</h2>
       <div class="slide-body">
@@ -485,14 +535,14 @@ scripts: pitch.js
             <ul class="clean">
               <li>Ядро — только стандартная библиотека Python.</li>
               <li>Модуль ИИ: модель и библиотеки под разрешительными лицензиями MIT, Apache-2.0 и BSD, версии закреплены с хешами. Модель скачивается при установке и сверяется по SHA-256.</li>
-                            <li>Данные замера — наименования ГЭСН-2020 из приказа Минстроя <span class="nobr">№ 871/пр</span> и синтетические строки; данные заказчиков в замер не входят.</li>
+              <li>Данные замера — наименования ГЭСН-2020 из приказа Минстроя <span class="nobr">№ 871/пр</span> и синтетические строки; данные заказчиков в замер не входят.</li>
             </ul>
           </div>
           <div class="box">
             <span class="dk-chip dk-chip-plan">2027</span>
             <h3 class="u-8a77e5a">Регистрации</h3>
             <ul class="clean">
-              <li>Программа для ЭВМ — заявка в Роспатент.</li>
+              <li>Программа для ЭВМ: материалы для Роспатента собраны, свидетельство — в 2027 году.</li>
               <li>Товарный знак «Проверо» — заявка в ФИПС.</li>
               <li>Реестр российского ПО — заявка в Минцифры.</li>
             </ul>
@@ -503,8 +553,8 @@ scripts: pitch.js
           <div class="dk-label">План по защите ИС на 2027 год</div>
           <ol class="dk-timeline u-8a77e5a">
             <li class="dk-done"><span class="dk-when">Сейчас</span>Права на код у автора, происхождение кода записано</li>
+            <li class="dk-next"><span class="dk-when">Роспатент</span>Заявка автора на программу для ЭВМ: материалы и реферат собраны</li>
             <li><span class="dk-when">Регистрация ООО</span>Передать компании исключительные права на код по договору</li>
-            <li><span class="dk-when">Роспатент</span>Зарегистрировать программу для ЭВМ</li>
             <li><span class="dk-when">ФИПС</span>Товарный знак «Проверо» после патентного поиска, классы МКТУ 9 и 42</li>
             <li><span class="dk-when">Минцифры</span>Заявка в реестр российского ПО</li>
           </ol>
@@ -516,11 +566,11 @@ scripts: pitch.js
       </div>
     </section>
 
-    <!-- 9. Интеграция и польза для 1С: один сценарий, сделано отдельно от плана -->
-    <section class="slide" data-slide="9">
+    <!-- 10. Интеграция и польза для 1С: один сценарий, сделано отдельно от плана -->
+    <section class="slide" data-slide="10">
       <div class="slide-top">
         <span class="kicker">Интеграция и польза для 1С</span>
-        <span class="slide-num-pill">09 / 11</span>
+        <span class="slide-num-pill">10 / 12</span>
       </div>
       <h2 class="slide-title">Один сценарий в 1С:ERP УСО 2: акт КС-2 проверяется до оплаты, и 1С согласует оплату только акта из протокола</h2>
       <div class="slide-body">
@@ -537,6 +587,7 @@ scripts: pitch.js
             <ul class="clean u-8a77e5a">
               <li>Протокол v2 и его схема; тесты сверяют их с настоящим выводом программы.</li>
               <li>Модуль приёма протокола на языке 1С выполняется в OneScript на настоящих протоколах программы при каждом изменении кода.</li>
+              <li>Модуль жребия на языке 1С: по курсам валют из базы 1С выбирает те же позиции для обмера, что и программа.</li>
               <li>Отдельная проверка протокола без основной программы.</li>
             </ul>
           </div>
@@ -550,9 +601,10 @@ scripts: pitch.js
           <div class="box box-navy">
             <span class="dk-chip dk-chip-plan">ЧТО ПОЛУЧАЕТ 1С</span>
             <ul class="clean u-8a77e5a">
-              <li>Отраслевой ИИ-сценарий для строительной линейки: входной контроль акта КС-2 до оплаты в 1С:ERP УСО и «1С:Заказчик-Застройщик».</li>
-              <li>Расширение с сертификатом «1С:Совместимо» для продаж через партнёров: каждая продажа идёт на лицензии 1С.</li>
-              <li>Партнёрам 1С, а франчайзинговая сеть — более 8&nbsp;500 компаний, — аудит архива за 48 часов, затем внедрение и сопровождение. Это план.</li>
+              <li>Отраслевой ИИ-сценарий: входной контроль акта КС-2 до оплаты в 1С:ERP УСО и «1С:Заказчик-Застройщик».</li>
+              <li>Контроль объёма на данных, которые 1С уже загружает: курсы валют решают, что измерить на объекте.</li>
+              <li>Расширение «1С:Совместимо» для продаж через партнёров, каждая продажа — на лицензии 1С.</li>
+              <li>Партнёрам (более 8&nbsp;500 франчайзи 1С) — аудит архива за 48 часов, внедрение и сопровождение. Это план.</li>
             </ul>
           </div>
         </div>
@@ -563,18 +615,18 @@ scripts: pitch.js
       </div>
     </section>
 
-    <!-- 10. Дорожная карта: результаты, качество ИИ, промышленная готовность, продажи -->
-    <section class="slide dk-dense" data-slide="10">
+    <!-- 11. Дорожная карта: результаты, качество ИИ, промышленная готовность, продажи -->
+    <section class="slide dk-dense" data-slide="11">
       <div class="slide-top">
         <span class="kicker">Дорожная карта</span>
-        <span class="slide-num-pill">10 / 11</span>
+        <span class="slide-num-pill">11 / 12</span>
       </div>
       <h2 class="slide-title">MVP работает, модуль ИИ измерен по заранее записанному плану. 2027 год — аудиты, пилоты и первые контракты</h2>
       <div class="slide-body">
         <ol class="dk-timeline">
-          <li class="dk-done"><span class="dk-when">Декабрь 2026, сделано</span>Ядро {{version}}, экспериментальный модуль ИИ, протокол для 1С v2, <a href="demo.html">демо в браузере</a></li>
+          <li class="dk-done"><span class="dk-when">Декабрь 2026, сделано</span>Ядро {{version}}, экспериментальный модуль ИИ, жребий для обмеров, протокол для 1С v2, <a href="demo.html">демо в браузере</a></li>
           <li class="dk-next"><span class="dk-when">Февраль — март 2027</span>Экспертиза и финал программы, интервью со сметчиками</li>
-          <li><span class="dk-when">Первое полугодие 2027, план</span><span class="nobr">3–4 платных</span> аудита архива, <span class="nobr">1–2 пилота</span>, модуль 1С на платформе</li>
+          <li><span class="dk-when">Первое полугодие 2027, план</span><span class="nobr">3–4 платных</span> аудита архива, <span class="nobr">1–2 пилота</span> с обмером по жребию, модуль 1С на платформе</li>
           <li><span class="dk-when">Второе полугодие 2027, план</span>Следующая версия: расширение 1С, распознавание сканов, <span class="nobr">3–5 годовых</span> контрактов</li>
           <li><span class="dk-when">2028, план</span><span class="nobr">15–20 клиентов</span>, продажи через партнёров 1С</li>
         </ol>
@@ -613,11 +665,11 @@ scripts: pitch.js
       </div>
     </section>
 
-    <!-- 11. Контакты: ФИО, телефон, почта, сайт, QR-код -->
-    <section class="slide slide-dark" data-slide="11">
+    <!-- 12. Контакты: ФИО, телефон, почта, сайт, QR-код -->
+    <section class="slide slide-dark" data-slide="12">
       <div class="slide-top">
         <span class="kicker">Контакты</span>
-        <span class="slide-num-pill">11 / 11</span>
+        <span class="slide-num-pill">12 / 12</span>
       </div>
       <h2 class="slide-title">Проверим акт КС-2 до оплаты и покажем расчёт на демо или на вашем обезличенном архиве</h2>
       <div class="slide-body">

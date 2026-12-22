@@ -501,3 +501,10 @@ body {
 /* Слайд 1: знак, отрасль, технологии, права */
 .title-mark { width: 64px; height: 64px; vertical-align: -10px; margin-right: 16px; }
 .title-facts { margin-top: 14px; font-size: 14.5px; line-height: 1.45; color: #94a3b8; }
+
+/* The draw of positions to measure: what overstating gains the contractor (scripts/build_site.py draws the bars). */
+.lot-bars { display: block; width: 100%; height: auto; margin: 8px 0 4px; }
+.slide .box h3.lot-title { font-size: 17px; margin: 0; }
+.slide .box p.lot-note { font-size: 14px; line-height: 1.42; margin-top: 6px; }
+.slide .box ul.lot-own { margin-top: 8px; gap: 3px; }
+.slide .box ul.lot-own li { font-size: 14.5px; line-height: 1.4; }

@@ -41,7 +41,8 @@ scripts: pitch.js
                 <tr><td><strong>Ядро</strong></td><td>Правила R-01–{{rules_last}} на десятичной арифметике: накопленный объём по КС-6а, цена после пересчёта единиц, марка, НДС по дате акта, сторно, итоги.</td></tr>
                 <tr><td><strong>Модуль ИИ</strong></td><td>Локальная модель multilingual-e5-small (ONNX, MIT), файлы сверены по SHA-256. Подсказка позиции → подтверждение человека → файл сопоставлений, привязанный к смете и актам.</td></tr>
                 <tr><td><strong>Протокол</strong></td><td>JSON по схеме, SHA-256 сметы и каждого акта, код HMAC-SHA256 на ключе заказчика.</td></tr>
-                <tr><td><strong>След</strong></td><td>Журнал проверок на дереве Меркла и отдельная проверка протокола без кода ядра.</td></tr>
+                <tr><td><strong>Жребий</strong></td><td>Позиции для обмера на объекте: SHA-256 списка и курсы Банка России дают один и тот же выбор программе, 1С и подрядчику. Прототип.</td></tr>
+                <tr><td><strong>След</strong></td><td>Журнал проверок на дереве Меркла и отдельная проверка протокола и жребия без кода ядра.</td></tr>
               </tbody>
             </table>
             </div>
@@ -75,7 +76,7 @@ scripts: pitch.js
         <span class="kicker">Техническое приложение · 1С</span>
         <span class="slide-num-pill">А2 / А4</span>
       </div>
-      <h2 class="slide-title">Расширение для 1С:ERP УСО 2 и «1С:Заказчик-Застройщик»: приём протокола работает, остальное — план второго полугодия 2027 года</h2>
+      <h2 class="slide-title">Расширение для 1С:ERP УСО 2 и «1С:Заказчик-Застройщик»: приём протокола и жребий работают в OneScript, остальное — план второго полугодия 2027 года</h2>
       <div class="slide-body">
         <div class="dk-scroll" tabindex="0" role="region" aria-label="Объекты расширения 1С">
 
@@ -83,6 +84,7 @@ scripts: pitch.js
           <thead><tr><th scope="col">Объект 1С</th><th scope="col">Назначение</th><th scope="col">Статус</th></tr></thead>
           <tbody>
             <tr><td><strong>Общий модуль приёма протокола</strong> (provero_client.bsl)</td><td>Проверяет код HMAC, привязку к смете и к акту, номер и сумму акта; без названного акта оплату не разрешает</td><td><span class="dk-chip dk-chip-ok">сделано</span></td></tr>
+            <tr><td><strong>Общий модуль жребия</strong> (provero_lot.bsl)</td><td>Берёт курсы валют из базы 1С, выбирает позиции для обмера и проверяет жребий, который прислала другая сторона</td><td><span class="dk-chip dk-chip-ok">сделано</span></td></tr>
             <tr><td><strong>Команда «Проверить акт»</strong> в документе «Акт о приёмке выполненных работ от подрядчика»</td><td>Выгружает акт, смету и накопленные объёмы КС-6а, запускает проверку, загружает протокол</td><td><span class="dk-chip dk-chip-plan">план</span></td></tr>
             <tr><td><strong>Регистр сведений протоколов</strong></td><td>Протокол по акту: вердикт, запрет оплаты, суммы, SHA-256 сметы и акта, дата проверки</td><td><span class="dk-chip dk-chip-plan">план</span></td></tr>
             <tr><td><strong>Согласование заявки на расходование денежных средств</strong></td><td>Оплата по акту только при протоколе «можно платить» на этот акт и эту сумму или по визе контролёра</td><td><span class="dk-chip dk-chip-plan">план</span></td></tr>
@@ -91,10 +93,10 @@ scripts: pitch.js
           </tbody>
         </table>
             </div>
-        <p class="dk-small u-8a77e5a">Платформа 1С:Предприятие 8.3. Запуск модуля приёма протокола на платформе — до финала программы; на копии базы заказчика — с первым пилотом. Электронный КС-2 через 1С-ЭДО — следующий формат входа.</p>
+        <p class="dk-small u-8a77e5a">Платформа 1С:Предприятие 8.3. Запуск обоих модулей на платформе — до финала программы; на копии базы заказчика — с первым пилотом. Электронный КС-2 через 1С-ЭДО — следующий формат входа.</p>
       </div>
       <div class="slide-foot">
-        <span><a href="{{repo}}/blob/main/integrations/1c/provero_client.bsl">provero_client.bsl</a> · <a href="{{repo}}/blob/main/integrations/1c/README.md">как 1С принимает протокол</a></span>
+        <span><a href="{{repo}}/blob/main/integrations/1c/provero_client.bsl">provero_client.bsl</a> · <a href="{{repo}}/blob/main/integrations/1c/provero_lot.bsl">provero_lot.bsl</a> · <a href="{{repo}}/blob/main/integrations/1c/README.md">как 1С принимает протокол</a></span>
         <span>Названия объектов — рабочие, уточняются с партнёром 1С</span>
       </div>
     </section>
@@ -192,7 +194,7 @@ scripts: pitch.js
       </div>
       <div class="slide-foot">
         <span><a href="{{repo}}/blob/main/reliability_lab/reports/AI_MATCHING_REPORT.md">отчёт замера ИИ</a> · <a href="{{repo}}/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md">отчёт стенда</a> · <a href="{{repo}}/blob/main/reliability_lab/reports/SCALE_REPORT.md">большие акты</a> · <a href="{{repo}}/blob/main/SECURITY.md">безопасность</a></span>
-        <span>{{contact_name}} · {{contact_email}}</span>
+        <span>konkovdv.github.io/Provero</span>
       </div>
     </section>
 

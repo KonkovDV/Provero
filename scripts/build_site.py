@@ -409,6 +409,7 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
         **ai_values(evidence["ai_matching"]),
         **scale_values(evidence["scale"]),
         **growth_values(evidence["scale_growth"]),
+        **lot_values(),
         "rules_last": rules_last(),
     }
 
@@ -421,6 +422,55 @@ def rules_last() -> str:
     if not numbers:
         raise ValueError("docs/RULES.md lists no rules")
     return max(numbers)
+
+
+def lot_values() -> dict[str, str]:
+    """The worked example of docs/LOT.md as the decks quote it. tests/test_lot.py ties the tables of that page
+    to the program, so the slides take the figures from the page and hold none of their own."""
+    lines = (ROOT / "docs" / "LOT.md").read_text(encoding="utf-8").splitlines()
+    rows = [[cell.strip() for cell in line.split("|")[1:-1]] for line in lines if line.startswith("|")]
+    last = {row[0]: row[-1] for row in rows}
+    by_lot = [answer for name, answer in last.items() if name.startswith("Жребий, в среднем")]
+    if not {"Две самые дорогие", "Две наугад", "1 млн ₽"} <= last.keys() or len(by_lot) != 1:
+        raise ValueError(
+            "docs/LOT.md: the tables of the worked example are not where the decks look for them"
+        )
+    gains = [
+        ("Измеряют две самые дорогие", last["Две самые дорогие"], "#dc2626"),
+        ("Измеряют две наугад", last["Две наугад"], "#d97706"),
+        ("Измеряют по жребию", by_lot[0], "#059669"),
+    ]
+    return {
+        "lot_bars": svg_lot_gains(gains, 386),
+        "lot_bars_wide": svg_lot_gains(gains, 514),
+        "lot_measured": last["1 млн ₽"].replace(" или ", "–"),
+    }
+
+
+def svg_lot_gains(gains: list[tuple[str, str, str]], width: int) -> str:
+    """What a contractor who overstates gains on average, by the way the positions to measure are chosen.
+    The width is that of the box on the slide, so the figures keep the size of the text around them."""
+    roubles = [int(re.sub(r"\D", "", said)) for _, said, _ in gains]
+    top = max(roubles)
+    parts = []
+    for i, ((name, said, colour), amount) in enumerate(zip(gains, roubles, strict=True)):
+        y = i * 47
+        said = said.replace(" ", "\u00a0")
+        parts += [
+            f'<text x="0" y="{y + 13}" font-size="14" fill="#334155">{name}</text>',
+            f'<text x="{width}" y="{y + 13}" font-size="15" font-weight="800" fill="{colour}" '
+            f'text-anchor="end">{said}</text>',
+            f'<rect x="0" y="{y + 20}" width="{width}" height="14" rx="3" fill="#e2e8f0"/>',
+            f'<rect x="0" y="{y + 20}" width="{max(width * amount / top, 3):.1f}" height="14" rx="3" '
+            f'fill="{colour}"/>',
+        ]
+    label = "; ".join(f"{name.lower()} — {said}" for name, said, _ in gains)
+    return (
+        f'<svg class="lot-bars" viewBox="0 0 {width} {47 * len(gains) - 10}" role="img" '
+        f'aria-label="Средний выигрыш подрядчика от завышения: {html.escape(label)}">'
+        + "".join(parts)
+        + "</svg>"
+    )
 
 
 def demo_values(protocol: dict[str, Any]) -> dict[str, str]:
