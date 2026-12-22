@@ -20,6 +20,7 @@
 | [lot.py](provero/lot.py), [lot_page.py](provero/lot_page.py), [integrations/1c/provero_lot.bsl](integrations/1c/provero_lot.bsl) | Написано с нуля. Шанс u / (u + F) и теоремы о договоре выведены здесь ([docs/FORMAL_MODEL.md](docs/FORMAL_MODEL.md), теоремы 11–13). Турнир — из работы Сринивасана 2001 года, публичная случайность из рыночных данных — идея Кларка и Хенгартнера 2010 года; ссылки — в [docs/LOT.md](docs/LOT.md). Курсы в `examples/` — файл Банка России без изменений. |
 | [model_matches.py](provero/model_matches.py) | Написано с нуля. Правило «до подтверждения человеком вердикт такой же, как без модели» — из `KonkovDV/Mandat`. Подтверждение, привязанное хешем к тому, что подтверждают, и отдельный канал, закрытый для другой стороны, — из `KonkovDV/Poruchenie`. |
 | [site/demo.py](site/demo.py), [site/assets/js/demo.js](site/assets/js/demo.js) | Написано с нуля: страница демо запускает `provero audit` в браузере на Pyodide, сама она читает файлы посетителя и показывает ответ. |
+| [site/lot.py](site/lot.py), [site/assets/js/lot.js](site/assets/js/lot.js) | Написано с нуля: страница, где посетитель играет за подрядчика. Шансы и жребии считает [lot.py](provero/lot.py) при сборке сайта. Курсы 2026 года в [site/cbr_rates_2026.csv](site/cbr_rates_2026.csv) опубликовал [Банк России](https://www.cbr.ru/currency_base/dynamics/). |
 
 ### Модуль подсказок `provero_ai`, версия 0.2
 

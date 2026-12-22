@@ -23,7 +23,7 @@ lint:
 	$(PYTHON) -m ruff format --check provero provero_ai reliability_lab tests scripts site
 
 types:
-	$(PYTHON) -m mypy provero provero_ai reliability_lab site/demo.py
+	$(PYTHON) -m mypy provero provero_ai reliability_lab site/demo.py site/lot.py
 
 security:
 	$(PYTHON) -m bandit -r provero provero_ai -ll -q

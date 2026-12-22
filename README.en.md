@@ -32,7 +32,7 @@
 
 **Checks a construction work act (KS-2) before it is paid in 1C and shows how much of it is too much.** The program compares every line of the act with the estimate and the KS-6a journal and finds concrete over the estimate, rebar of another grade, an inflated price, a wrong total. Every finding comes with an amount in roubles and a calculation. And which works to measure on site is chosen by a [draw](docs/LOT.md) that nobody can rig. The program runs at the customer's site, without the internet.
 
-**The MVP works:** open the [demo in your browser](https://konkovdv.github.io/Provero/demo.html) and check an act yourself. Paid archive audits start in spring 2027, 48 hours per project.
+**The MVP works:** open the [demo in your browser](https://konkovdv.github.io/Provero/demo.html) and check an act yourself, then [try to inflate one](https://konkovdv.github.io/Provero/lot.html). Paid archive audits start in spring 2027, 48 hours per project.
 
 <p align="center">
   <a href="https://konkovdv.github.io/Provero/report.html"><img src="docs/assets/demo-report.png" alt="The report on the demo act: 4 598 333,70 roubles claimed, 1 365 000,00 of calculated overpayment, 485 000,06 set aside for a material grade, the decision is to stop the payment" width="760"></a>
@@ -70,7 +70,7 @@ Every number can be repeated: the command or the source is in the [claims regist
 | The draw | the contractor's best plan to overstate earns 0 roubles on average | a sample act of 4.3 million roubles, a penalty of 1 million; when the two dearest positions are measured instead, the same contractor earns 1.6 million. Proved as theorems 11–13 ([calculation](docs/LOT.md)) |
 | Attacks through contractor data | 200 of 200 stopped | text in a contractor's file leaves the checking rules intact |
 | Log tampering | 50 of 50 found | even an edit by the database administrator shows in the control number |
-| Automated tests | 954 automated tests | pass on every change on Python 3.11–3.14, on Windows and in Docker without a network |
+| Automated tests | 962 automated tests | pass on every change on Python 3.11–3.14, on Windows and in Docker without a network |
 | Third-party libraries in the core | 0 | the Python standard library is enough: security can read the whole code |
 | Astra Linux 1.8 | the core and the tests pass | the system Python 3.11 from the Astra repository ([`make astra-check`](scripts/astra_check.sh)) |
 | Large archives | 12 acts of 1,000 lines against an estimate of 5,000 positions in under a second | the core with the 1C protocol on one CPU core ([report](reliability_lab/reports/SCALE_REPORT.md)) |

@@ -19,6 +19,9 @@ below 4.5:1, or a control smaller than 24×24 px (WCAG 2.5.8); on fonts that did
 WCAG 2.2 AA violation in either theme. The payback calculator is compared with the model
 below, and the theme switch must stick after a reload.
 
+The lot page is played through: every plan of the contractor under every way of choosing, the hint and
+the calendar must show what site/lot.py works out in this checkout.
+
 The demo page runs the program itself. It is driven as a visitor drives it: the ready
 packages, an edited act, a letter with a hidden command, files of one's own, a broken file.
 Every answer, report and protocol must be the ones this checkout gives to the same
@@ -47,7 +50,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from build_site import demo_answer
+from build_site import demo_answer, page_module
 from playwright.sync_api import Browser, BrowserContext, Dialog, Page, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -277,6 +280,20 @@ _SET_VALUE = """([selector, value]) => {
 }"""
 
 
+# What the lot page says now, its no-break spaces as spaces.
+_LOT_SHOWN = """() => {
+  const text = id => document.getElementById(id).textContent.replaceAll("\\u00a0", " ");
+  const count = kind => document.querySelectorAll("#calendar ." + kind).length;
+  const marks = document.querySelectorAll("#game input[name=work]:checked");
+  return {
+    tone: document.getElementById("verdict").className.replace("verdict", "").trim(),
+    verdict: text("verdict"), about: text("about"), year: text("year"),
+    plan: Array.from(marks, box => Number(box.value)).reduce((a, b) => a + b, 0),
+    found: count("found"), missed: count("missed"),
+  };
+}"""
+
+
 def _to_fixed(value: float, digits: int) -> str:
     """JavaScript Number.prototype.toFixed: the exact binary value, ties away from zero."""
     return str(Decimal(value).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
@@ -340,7 +357,7 @@ class _Tags(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self._in_script and data.strip():
             types = [a.get("type", "") for t, a in self.tags if t == "script"]
-            if types and types[-1] != "application/ld+json":
+            if types and types[-1] not in {"application/ld+json", "application/json"}:  # data, not a script
                 self.inline_script = True
 
 
@@ -465,7 +482,7 @@ class Checker:
         self.base = base
         self.info = info
         self.problems: list[str] = []
-        self.counts = {"openings": 0, "axe": 0, "roi": 0, "demo": 0}
+        self.counts = {"openings": 0, "axe": 0, "roi": 0, "lot": 0, "demo": 0}
 
     def fail(self, where: str, what: str) -> None:
         message = f"{where}: {what}"
@@ -606,6 +623,80 @@ class Checker:
             self.fail("theme", "the chosen theme is lost on the next page")
         self.report("index.html calculator and theme", errors)
         context.close()
+
+    # ---------- The lot page ----------
+    def lot(self) -> None:
+        """All the answers of the game, the hint, the calendar and the slider."""
+        game = page_module("lot").Game()
+        context = self.context()
+        page, errors = self.open(context, "lot.html")
+
+        def shown() -> dict[str, Any]:
+            answer: dict[str, Any] = page.evaluate(_LOT_SHOWN)
+            return answer
+
+        def expected(way: str, plan: int) -> dict[str, Any]:
+            answer, days = game.answer(way, plan)._asdict(), len(game.rates)
+            found = game.caught(way, plan)
+            return {**answer, "plan": plan, "found": found, "missed": days - found if plan else 0}
+
+        first = (page_module("lot").FIRST_WAY, page_module("lot").FIRST_PLAN)
+        if shown() != expected(*first):
+            self.fail("lot.html, opened", f"the page shows {shown()}, expected {expected(*first)}")
+        for way in game.outcomes:
+            page.check(f"input[name=way][value={way}]")
+            for plan in game.plans:
+                for i, _ in enumerate(game.names):
+                    page.set_checked(f"input[name=work][value='{1 << i}']", bool(plan >> i & 1))
+                self.counts["lot"] += 1
+                if shown() != expected(way, plan):
+                    self.fail(f"lot.html, {way}, plan {plan}", f"{shown()}, expected {expected(way, plan)}")
+            page.click("#best")
+            if shown() != expected(way, game.best(way)):
+                self.fail(f"lot.html, {way}", f"the hint marks {shown()['plan']}, not {game.best(way)}")
+            # The day before the last one by the keyboard, then the first one by a pointer.
+            page.focus("#day")
+            page.keyboard.press("ArrowLeft")
+            self._lot_day(page, game, way, len(game.rates) - 2)
+            page.hover("#calendar i:not(.gap) >> nth=0", timeout=5000)
+            self._lot_day(page, game, way, 0)
+            page.evaluate(_SET_VALUE, ["#day", len(game.rates) - 1])
+        self.report("lot.html", errors)
+        context.close()
+        self.lot_layout()
+
+    def _lot_day(self, page: Page, game: Any, way: str, day: int) -> None:
+        said = (page.text_content("#drawn") or "").replace("\u00a0", " ")
+        drawn, plan = game.measured[way][day], page.evaluate(_LOT_SHOWN)["plan"]
+        parts = [str(game.rates[day].day.day), page_module("lot").named(drawn)]
+        parts.append(
+            "вы попались бы" if drawn & plan else "приписка прошла бы" if plan else "всё сошлось бы с актом"
+        )
+        if way == "lot":
+            parts += [f"{rub.replace('.', ',')} ₽" for rub in game.rates[day].rub.values()]
+        if page.input_value("#day") != str(day) or not all(part in said for part in parts):
+            self.fail(f"lot.html, {way}, day {day}", f"the page says {said!r}, expected {parts}")
+
+    def lot_layout(self) -> None:
+        """The longest answer and a day of the calendar fit every screen, and axe has nothing to say."""
+        for width, scheme in [(w, "light") for w in WIDTHS] + [(w, "dark") for w in DARK_WIDTHS]:
+            where = f"lot.html, the lot, at {width} px, {scheme}"
+            context = self.context(width, scheme, reduced_motion="reduce")
+            page, errors = self.open(context, "lot.html")
+            page.check("input[name=way][value=lot]")
+            page.evaluate(_SET_VALUE, ["#day", 100])
+            for probe in (_CLIPPED, _SMALL_TARGETS, *([_BROKEN_WORDS] if width >= 360 else [])):
+                for problem in page.evaluate(probe):
+                    self.fail(where, problem)
+            if overflow := page.evaluate(_OVERFLOW):
+                self.fail(where, overflow)
+            if width == 1280 and AXE.is_file():
+                page.evaluate(AXE.read_text(encoding="utf-8"))
+                for violation in page.evaluate(_AXE_RUN):
+                    self.fail(f"axe {where}", violation)
+                self.counts["axe"] += 1
+            self.report(where, errors)
+            context.close()
 
     # ---------- The demo page ----------
     def demo_run(self, page: Page, where: str, **request: Any) -> dict[str, Any]:
@@ -840,6 +931,7 @@ def main(argv: list[str] | None = None) -> int:
         checker.not_found()
         checker.axe()
         checker.roi_and_theme()
+        checker.lot()
         checker.demo_panels()
         checker.demo()
         browser.close()
@@ -849,7 +941,8 @@ def main(argv: list[str] | None = None) -> int:
     c = checker.counts
     summary = (
         f"{len(info['pages'])} pages, {c['openings']} openings at {len(WIDTHS)} widths and 2 themes, "
-        f"{c['axe']} axe passes, {c['roi']} calculator cases, {c['demo']} demo runs"
+        f"{c['axe']} axe passes, {c['roi']} calculator cases, {c['lot']} answers of the lot, "
+        f"{c['demo']} demo runs"
     )
     if problems:
         print(f"Site check failed: {len(problems)} problems; {summary}.", file=sys.stderr)

@@ -44,7 +44,7 @@ jobs:
         run: |
           ruff check provero provero_ai reliability_lab tests scripts site
           ruff format --check provero provero_ai reliability_lab tests scripts site
-          mypy provero provero_ai reliability_lab site/demo.py
+          mypy provero provero_ai reliability_lab site/demo.py site/lot.py
           bandit -r provero provero_ai -ll
 
       # A text read or written without its encoding is an error here: on Windows it would be cp1252.

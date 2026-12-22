@@ -30,7 +30,7 @@ _spec = importlib.util.spec_from_file_location("build_site", ROOT / "scripts" / 
 assert _spec is not None and _spec.loader is not None
 build_site = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build_site)
-demo = build_site.demo_module()
+demo = build_site.page_module("demo")
 PAGE = (ROOT / "site" / "demo.html").read_text(encoding="utf-8")
 
 # The time, the number of the protocol and what is counted from them are different in every run.

@@ -50,6 +50,18 @@ answer to the first package into the page, so it reads without JavaScript too.
 - A new version of Pyodide: `scripts/package.json`, `npm install --prefix scripts --ignore-scripts`, then the
   version in `pyodide/LICENSES.txt` and in `NOTICE.md`; a test compares the three.
 
+## The lot page is worked out by the program
+
+On `lot.html` the visitor is the contractor: he marks the works he overstated and the way the customer
+chooses what to measure. `lot.py` builds every answer when the site is built, with `provero/lot.py` for
+the chances and the draws and with `cbr_rates_2026.csv`, the rates the Bank of Russia set on each of the
+240 days, for the calendar. `assets/js/lot.js` only shows the answer asked for: it has no arithmetic to
+fall behind the program. `scripts/check_site.py` plays all 48 combinations and compares them with `lot.py`.
+
+- The rates of another year: the three files of `XML_dynamic.asp` (R01235, R01239, R01375) joined into
+  `date;USD;EUR;CNY`, four decimals. `tests/test_site_lot.py` compares the last day with the worked example of
+  `docs/LOT.md`.
+
 ## Numbers are placeholders
 
 Never type a number that the code can produce. Write `{{tests}} {{tests_word}}`,

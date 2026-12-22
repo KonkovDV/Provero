@@ -95,7 +95,7 @@ NBSP = "\u00a0"
 # number keeps its unit and its thousands («1 365 000 ₽»). «3–5» and «214-ФЗ» do not break after the dash.
 # Scripts, styles, code, preformatted text, form fields, drawings, titles and attributes are left alone.
 TEXT_NODE = re.compile(
-    r"(<(script|style|code|pre|textarea|svg|title|option|button)\b.*?</\2>)|>([^<]+)(?=<)", re.S | re.I
+    r"(<(script|style|code|pre|textarea|svg|title|option|button)\b.*?</\2>)|(?<=>)([^<]+)(?=<)", re.S | re.I
 )
 ONE_LINE = re.compile(
     r"(?<![\w.,–-])(\d+(?:[.,]\d+)?–\d+(?:[.,]\d+)?|\d+-(?:ФЗ|процентн\w+|[а-яё]{1,2})|(?:HMAC-)?SHA-?256|КС-\d[а-я]?)(?![\w–-])"
@@ -114,7 +114,7 @@ def typo(page: str) -> str:
         body = re.sub(r"(?<![\d.,])(\d+(?:,\d+)?) +(?=[а-яё]{3}|[₽$%])", "\\1" + NBSP, body)
         body = re.sub(r"(?<=\d.)(тыс\.|млн|млрд|трлн) +(?=[₽$])", "\\1" + NBSP, body)
         body = ONE_LINE.sub(r'<span class="nobr">\1</span>', body)
-        return ">" + body
+        return body
 
     return TEXT_NODE.sub(text, page)
 
@@ -345,23 +345,32 @@ def demo_run() -> tuple[dict[str, Any], dict[str, Any]]:
     return report, protocol
 
 
-# ---------- The demo page: the program itself, run by the reader's browser ----------
-def demo_module() -> ModuleType:
-    """site/demo.py, by its path: `site` is also a module of the standard library."""
-    if "site_demo" not in sys.modules:
-        spec = importlib.util.spec_from_file_location("site_demo", SOURCE / "demo.py")
+# ---------- Pages with a module of their own ----------
+def page_module(name: str) -> ModuleType:
+    """site/<name>.py, by its path: `site` is also a module of the standard library."""
+    if f"site_{name}" not in sys.modules:
+        spec = importlib.util.spec_from_file_location(f"site_{name}", SOURCE / f"{name}.py")
         if spec is None or spec.loader is None:
-            raise SystemExit("site/demo.py cannot be imported")
+            raise SystemExit(f"site/{name}.py cannot be imported")
         module = importlib.util.module_from_spec(spec)
-        sys.modules["site_demo"] = module
+        sys.modules[f"site_{name}"] = module
         spec.loader.exec_module(module)
-    return sys.modules["site_demo"]
+    return sys.modules[f"site_{name}"]
+
+
+def lot_page_values() -> dict[str, str]:
+    """The game of the lot page. Its script puts texts on the page, and they get the typography here."""
+    values_: dict[str, str] = page_module("lot").page_values(lambda text: typo(f"<p>{text}</p>")[3:-4])
+    return values_
+
+
+# ---------- The demo page: the program itself, run by the reader's browser ----------
 
 
 def demo_answer(request: dict[str, Any]) -> dict[str, Any]:
     """What the program of this commit answers to a request of the demo page."""
     with contextlib.chdir(ROOT):  # the paths of the examples in a request are relative, as in the archive
-        answer: dict[str, Any] = json.loads(demo_module().answer(json.dumps(request)))
+        answer: dict[str, Any] = json.loads(page_module("demo").answer(json.dumps(request)))
     return answer
 
 
@@ -370,7 +379,7 @@ def program_archive() -> bytes:
     files give the same bytes, so the archive's ?v= hash changes only with the program."""
     files = {f"provero/{path.name}": path for path in (ROOT / "provero").glob("*.py")}
     files["demo.py"] = SOURCE / "demo.py"
-    for package in demo_module().PACKAGES.values():
+    for package in page_module("demo").PACKAGES.values():
         files.update({f"examples/{name}": EXAMPLES / name for name in package.files()})
     packed = io.BytesIO()
     with zipfile.ZipFile(packed, "w") as archive:
@@ -416,7 +425,7 @@ def publish_program(out: Path) -> dict[str, str]:
 
 def demo_page_values() -> dict[str, str]:
     """The first answer of the demo page and the texts its form starts with."""
-    packages = demo_module().PACKAGES
+    packages = page_module("demo").PACKAGES
     first = demo_answer({"package": "overpaid"})
 
     def text(name: str) -> str:
@@ -730,6 +739,7 @@ def evidence_tables() -> str:
 PAGES = [
     ("index.html", "Главная"),
     ("demo.html", "Демо"),
+    ("lot.html", "Жребий"),
     ("report.html", "Образец отчёта"),
     ("pilot.html", "Пилот"),
     ("evidence.html", "Доказательства"),
@@ -1069,10 +1079,10 @@ def build(out: Path) -> dict[str, str]:
         SOURCE,
         out,
         ignore=shutil.ignore_patterns(
-            "README.md", "*.html", ".nojekyll", "*.tmpl", "*.py", "__pycache__", "pyodide"
+            "README.md", "*.html", ".nojekyll", "*.tmpl", "*.py", "*.csv", "__pycache__", "pyodide"
         ),
     )
-    table |= publish_program(out) | demo_page_values()
+    table |= publish_program(out) | demo_page_values() | lot_page_values()
     rendered: dict[str, str] = {}
     decks: list[str] = []
     for template in sorted(SOURCE.glob("*.html")):
