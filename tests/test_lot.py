@@ -6,9 +6,15 @@ theorems 11-13 of docs/FORMAL_MODEL.md promise is checked on the code that runs,
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
+import os
 import random
+import re
+import shlex
+import shutil
+import subprocess  # nosec B404 - runs the OneScript binary with a fixed argument list
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
@@ -42,7 +48,9 @@ from provero.lot_page import render_lot_html
 from provero.messages_ru import detail_ru
 from provero.notary import verify_lot_independently
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
+ONESCRIPT = os.environ.get("PROVERO_ONESCRIPT") or shutil.which("oscript")
 MADE = date(2026, 12, 22)
 RATES = Rates(date(2026, 12, 24), {"USD": "83.2114", "EUR": "89.0695", "CNY": "12.3718"})
 # The file of the Bank of Russia for 22.12.2026, cut down to four of its currencies.
@@ -595,6 +603,146 @@ def test_the_untouched_file_passes_and_its_draft_is_a_list() -> None:
     assert [detail_ru(problem) for problem in unready.violations] == [
         "жребий ещё не брошен: сверять курсы не с чем"
     ]
+
+
+# --- docs/LOT.md --------------------------------------------------------------------------------------------
+
+
+def _said(amount: Fraction, digits: int = 0) -> str:
+    """«1 711 764,90», the way the document writes a figure."""
+    return f"{float(amount):,.{digits}f}".replace(",", " ").replace(".", ",")
+
+
+def test_the_document_shows_this_program(tmp_path: Path) -> None:
+    text = (ROOT / "docs" / "LOT.md").read_text(encoding="utf-8")
+    rows = [[cell.strip() for cell in line.split("|")[1:-1]] for line in text.splitlines() if "|" in line]
+    # The commands of the document, word for word but for the folder their files go to.
+    (tmp_path / "var").mkdir()
+    blocks = [block.partition("```")[0] for block in text.split("```bash\n")[1:]]
+    for block in blocks:
+        words = shlex.split(block.replace("\\\n", " "))
+        places = {"var": tmp_path / "var", "examples": EXAMPLES}
+        parts = [word.partition("/") for word in words[1:]]
+        assert (
+            main([str(places[a] / b) if a in places and b else a + slash + b for a, slash, b in parts]) == 0
+        )
+    lot = read_lot((tmp_path / "var" / "draw.json").read_bytes())
+    the_list, facts = lot["Список"], lot["Жребий"]
+    assert f"`{lot['ОтпечатокСпискаSHA256']}`" in text
+
+    stakes = [Fraction(row["СуммаНаСловеРуб"]) for row in the_list["Позиции"]]
+    chances = [Fraction(c, WHOLE) for c in chances_of(the_list)]
+    for number, (row, u, p) in enumerate(zip(the_list["Позиции"], stakes, chances, strict=True), start=1):
+        assert [str(number), row["Наименование"], _said(u, 2), f"{_said(100 * p, 1)} %"] in rows
+    assert f"Учебный акт № 7 на {_said(sum(stakes, Fraction(0)), 2)} ₽, предел потерь 1 млн ₽" in text
+    seed = ";".join((lot["ОтпечатокСпискаSHA256"], facts["ДатаКурсов"], *facts["КурсыРуб"].values()))
+    for number in range(2, len(stakes) + 2):
+        toss = hashlib.sha256(f"{seed};{number}".encode()).hexdigest()[:12]
+        assert [str(number), f"`{toss}`", _said(Fraction(int(toss, 16), 16**12), 4)] in rows
+    in_bold = [int(number) for number in re.findall(r"\*\*позиция (\d)\*\*", text)]
+    assert in_bold == facts["ПозицииКОбмеру"] == [2, 3]
+
+    # What the contractor gains by his best plan when two positions of the four are chosen each way.
+    everyone = frozenset(range(1, 5))
+    pairs = [frozenset(pair) for pair in itertools.combinations(everyone, 2)]
+    dearest = frozenset(sorted(everyone, key=lambda number: -stakes[number - 1])[:2])
+
+    def best(outcomes: Outcomes) -> Fraction:
+        plans = [frozenset(plan) for r in range(5) for plan in itertools.combinations(everyone, r)]
+        gains = [
+            (missed := _nobody_of(outcomes, plan) if plan else Fraction(1))
+            * sum((stakes[number - 1] for number in plan), Fraction(0))
+            - (1 - missed) * 1_000_000
+            for plan in plans
+        ]
+        return max(gains)
+
+    gains = {row[0]: row[2] for row in rows if len(row) == 3}
+    assert gains["Две самые дорогие"] == f"{_said(best({dearest: Fraction(1)}))} ₽"
+    assert gains["Две наугад"] == f"{_said(best(dict.fromkeys(pairs, Fraction(1, 6))))} ₽"
+    assert best(_outcomes(tournament, chances_of(the_list))) == 0
+    assert gains[f"Жребий, в среднем {_said(sum(chances, Fraction(0)), 2)} позиции"] == "0 ₽"
+
+    # An act of 4.6 million in 500 equal lines, and twelve such acts overstated by a tenth.
+    for limit, said in ((1_000_000, "1 млн ₽"), (300_000, "300 тыс. ₽"), (100_000, "100 тыс. ₽")):
+        mean = Fraction(500 * chance(920_000, 100 * limit), WHOLE)
+        assert [said, f"{floor(mean)} или {ceil(mean)}"] in rows
+    assert 0.0106 < (1 / 1.46) ** 12 < 0.011 and "с вероятностью не больше 1,1 %" in text
+
+
+# --- the same draw in 1C ------------------------------------------------------------------------------------
+
+
+def _in_1c(folder: Path, cases: Sequence[tuple[dict[str, Any], Rates | None]]) -> list[list[str]]:
+    """What integrations/1c/provero_lot.bsl answers about each lot, run in OneScript: a list it draws, a
+    drawn lot it checks. The rates come out of the base of 1C."""
+    module = folder / "provero_lot.os"
+    shutil.copyfile(ROOT / "integrations" / "1c" / "provero_lot.bsl", module)
+    listing: list[dict[str, Any]] = []
+    for number, (lot, rates) in enumerate(cases):
+        path = folder / f"{number}.json"
+        path.write_text(json.dumps(lot, ensure_ascii=False), encoding="utf-8")
+        of_the_base = {} if rates is None else {
+            "day": rates.day.strftime("%Y%m%d"), **{name.lower(): rate for name, rate in rates.rub.items()}
+        }  # fmt: skip
+        listing.append({"name": str(number), "file": str(path), "draw": "Жребий" not in lot, **of_the_base})
+    (folder / "cases.json").write_text(json.dumps(listing), encoding="utf-8")
+    script = ROOT / "tests" / "onescript" / "check_lots.os"
+    said = subprocess.run(  # nosec B603 - the OneScript binary and files this test wrote
+        [str(ONESCRIPT), str(script), str(module), str(folder / "cases.json")],
+        capture_output=True,
+        check=True,
+        timeout=300,
+    ).stdout.decode("utf-8")
+    answers = [line.split("|") for line in said.splitlines()]
+    assert [answer[0] for answer in answers] == [case["name"] for case in listing], said
+    return [answer[1:] for answer in answers]
+
+
+@pytest.mark.skipif(not ONESCRIPT, reason="OneScript (oscript) is not installed here")
+def test_1c_draws_the_same_positions_and_refuses_the_rest(tmp_path: Path) -> None:
+    rng = random.Random(20261224)
+    lists, drawn, days = [], [], []
+    for _ in range(150):
+        rub = {name: f"{rng.randrange(10**4, 10**6) / 10**4:.4f}" for name in CURRENCIES}
+        days.append(Rates(date(2026, 12, 24 + rng.randrange(8)), rub))
+        lists.append(_random_lot(rng, rng.randint(1, 40)))
+        drawn.append(draw(lists[-1], days[-1]))
+    hostile = _lot()
+    hostile["Список"]["Позиции"][0]["Наименование"] = 'Плита «А» "Б" \\ \t\r\n\x01\x1f\x7f\u2028 ё 🧱'
+    hostile["ОтпечатокСпискаSHA256"] = fingerprint(hostile["Список"])
+    cases = [*zip(lists, days, strict=True), *zip(drawn, days, strict=True), (draw(hostile, RATES), None)]
+    answers = _in_1c(tmp_path, cases)
+    for answer, lot in zip(answers, [*drawn, *drawn, cases[-1][0]], strict=True):
+        numbers = lot["Жребий"]["ПозицииКОбмеру"]
+        assert answer[:2] == ["1", ",".join(map(str, numbers))], answer
+
+    wrong: list[tuple[str, object, bool, str]] = [
+        ("Список/ПределПотерьРуб", "9000000.00", False, "не сходится со своим отпечатком"),
+        ("Список/Позиции/0/Наименование", "Другая работа", False, "не сходится со своим отпечатком"),
+        ("Список/ПределПотерьРуб", "0.00", True, "больше нуля"),
+        ("Список/ПределПотерьРуб", "1000000", True, "Сумма записана неверно"),
+        ("Список/ИтогоНаСловеРуб", "1960000.01", True, "не равно сумме позиций"),
+        ("Список/ДатаРегистрации", "2026-02-30", True, "Дата записана неверно"),
+        ("Список/ДатаРегистрации", "2026-12-23", True, "не подходят списку"),
+        ("Список/ДатаРегистрации", "2026-11-22", True, "не подходят списку"),
+        ("Список/ДатаРегистрации", "2026-12-18", True, "Будни без курсов"),
+        ("Список/Позиции/0/СуммаНаСловеРуб", 1200000, True, "Вместо текста"),
+        ("Список/Позиции/1", "работа", True, "Поля позиции"),
+        ("Список/Комментарий", "после", True, "Поля списка"),
+        ("Список", ..., True, "Поля списка"),
+        ("Жребий/ПозицииКОбмеру", [1, 2], True, "следуют другие позиции"),
+        ("Жребий/ПозицииКОбмеру", [], True, "следуют другие позиции"),
+        ("Жребий/БудниБезКурсов", ["2026-12-23"], True, "Будни без курсов"),
+        ("Жребий/ДатаКурсов", "2026-12-25", True, "а в базе 1С первые курсы на 2026-12-24"),
+        ("Жребий/КурсыРуб/USD", "83.2115", True, "Курс USD в жребии 83.2115, а в базе 1С 83.2114"),
+        ("Жребий/КурсыРуб/USD", "83,2114", True, "Курс USD записан неверно"),
+        ("Жребий/КурсыРуб", ..., True, "Поля жребия"),
+        ("ФорматОбмена", "Provero.Жребий.v2", True, "Это не файл жребия"),
+    ]
+    refused = _in_1c(tmp_path, [(_changed(path, value, sealed=s), RATES) for path, value, s, _ in wrong])
+    for (path, value, _, reason), answer in zip(wrong, refused, strict=True):
+        assert answer[0] == "0" and reason in answer[3], (path, value, answer)
 
 
 @pytest.mark.parametrize("text", ["", "{", "null", "1", '"текст"', "{}", "[[[]]]", '{"a": NaN}'])

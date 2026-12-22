@@ -52,7 +52,8 @@ jobs:
         run: python -X warn_default_encoding -W error::EncodingWarning -m pytest -v
 
       # OneScript runs the 1C language without the 1C platform: the module that accepts the protocol is
-      # run on genuine, edited, resealed and misdirected protocols of the program. Pinned by SHA-256.
+      # run on genuine, edited, resealed and misdirected protocols of the program, and the module of the
+      # lot draws the same positions as the program. Pinned by SHA-256.
       # oscript.io is not always reachable from the runners: the archive is cached by its SHA-256 and
       # downloaded with retries only when the cache is empty; the checksum is checked either way.
       - name: Cache the OneScript 2.2.1 archive
@@ -62,7 +63,7 @@ jobs:
           path: ${{ runner.temp }}/oscript-dl
           key: oscript-2.2.1-314cbe7dea377d087630d3c9a0d4042b2dcc43082b6a4cb7f04ca674a0c1034f
 
-      - name: 1C module in OneScript 2.2.1 on real protocols
+      - name: 1C modules in OneScript 2.2.1 on real protocols and lots
         if: matrix.python-version == '3.12'
         run: |
           mkdir -p "$RUNNER_TEMP/oscript-dl"
@@ -74,7 +75,7 @@ jobs:
           echo "314cbe7dea377d087630d3c9a0d4042b2dcc43082b6a4cb7f04ca674a0c1034f  $zip" | sha256sum -c -
           unzip -q "$zip" -d "$RUNNER_TEMP/oscript"
           chmod +x "$RUNNER_TEMP/oscript/bin/oscript"
-          PROVERO_ONESCRIPT="$RUNNER_TEMP/oscript/bin/oscript" pytest -v tests/test_onec_bsl.py
+          PROVERO_ONESCRIPT="$RUNNER_TEMP/oscript/bin/oscript" pytest -v tests/test_onec_bsl.py tests/test_lot.py -k "1c"
 
       - name: Run Provero Reliability Lab (1,050 cases + strict CI gates)
         run: python -m reliability_lab.runner --enforce-gates --out-dir /tmp/provero-bench
