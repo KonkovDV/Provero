@@ -642,6 +642,11 @@ def disagreements(
     if (strangers := {_place(name) for name in res.ks6a_not_in_estimate}) != model.strangers:
         found.append(f"journal works not in the estimate: {strangers} against {model.strangers}")
     if res.verdict == "VERIFIED":
+        billed = {key: Fraction(volume) for key, volume in res.volumes.items()}
+        for key in sorted(billed.keys() | answer.after.keys()):
+            core_has, model_has = billed.get(key, Fraction(0)), answer.after.get(key, Fraction(0))
+            if core_has != model_has:
+                found.append(f"{float(core_has):g} of {key} billed in all, not {float(model_has):g}")
         # «Fine to pay» never adds volume above the estimate, whatever the acts were split into.
         for approved in map(_approved, model.items):
             key, before = approved.item.key, answer.before.get(approved.item.key, Fraction(0))

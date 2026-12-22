@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from provero.figures import exact, to_kopeck
+from provero.figures import exact
 from provero.messages_ru import detail_ru
 from provero.page import (
     Block,
@@ -32,6 +32,8 @@ from provero.page import (
     Summary,
     Table,
     Text,
+    ru_day,
+    rub,
 )
 from provero.rules import RULES
 
@@ -147,19 +149,6 @@ def _finding_label_ru(ftype: str) -> str:
     return FINDING_LABELS.get(ftype, ftype)
 
 
-def _rub(value: object) -> str:
-    whole, kopecks = f"{to_kopeck(Decimal(str(value))):,}".split(".")
-    return f"{whole.replace(',', ' ')},{kopecks} ₽"
-
-
-def _day(iso: object) -> str:
-    """2026-01-31 -> 31.01.2026"""
-    try:
-        return date.fromisoformat(str(iso)).strftime("%d.%m.%Y")
-    except ValueError:
-        return str(iso) or "—"
-
-
 def _moment(value: object | None) -> str:
     """19.12.2026 19:34 UTC: the moment of the check as a Russian reader writes it."""
     if value is None:
@@ -247,14 +236,14 @@ def _summary(report: dict[str, Any]) -> Section | None:
     audit = report["audit"]
     if not audit.get("checked_acts") and _unread(report):
         return None
-    figures = [Figure("Предъявлено к оплате, без НДС", _rub(audit["total_claimed_rub"]), main=True)]
+    figures = [Figure("Предъявлено к оплате, без НДС", rub(audit["total_claimed_rub"]), main=True)]
     if "supported_rub" in audit:
         journal = _paid_before(report) == "journal"
         by = "подтверждают смета и журнал КС-6а" if journal else "подтверждает смета"
         # The reserve is part of it: until the grade is checked on the site, the line is owed in full.
         waits = Decimal(audit.get("estimated_material_risk_rub", "0")) > 0
         label = f"Из них {by}{', считая с резервом' if waits else ''}"
-        figures.append(Figure(label, _rub(audit["supported_rub"]), main=True))
+        figures.append(Figure(label, rub(audit["supported_rub"]), main=True))
     stopped = audit["total_overpayment_rub"]
     for label, amount, tone in (
         (
@@ -270,13 +259,13 @@ def _summary(report: dict[str, Any]) -> Section | None:
         ("Остановлено до устранения расхождений", stopped, "stop"),
     ):
         # Nothing found is no alarm: a zero stands in the plain colour.
-        figures.append(Figure(label, _rub(amount), tone if Decimal(str(amount)) > 0 else "", main=True))
+        figures.append(Figure(label, rub(amount), tone if Decimal(str(amount)) > 0 else "", main=True))
     figures += [
         Figure("Проверено актов КС-2", f"{audit['acts_checked']}, без замечаний: {audit['acts_clean']}"),
     ]
     if audit.get("vat_rate_pct") is not None:
         rate = str(audit["vat_rate_pct"]).replace(".", ",")
-        vat, gross = _rub(audit["total_claimed_vat_rub"]), _rub(audit["total_claimed_gross_rub"])
+        vat, gross = rub(audit["total_claimed_vat_rub"]), rub(audit["total_claimed_gross_rub"])
         figures.append(Figure(f"НДС {rate} % и итого с НДС", f"{vat} и {gross}"))
     figures.append(Figure("Время проверки", f"{audit['elapsed_ms']} мс".replace(".", ",")))
     blocks: list[Block] = [Summary(figures)]
@@ -318,7 +307,7 @@ def _by_rule(findings: Iterable[dict[str, Any]]) -> list[tuple[Text, ...]]:
         groups[f["finding_type"]] = (count + 1, total + Decimal(str(f["overpayment_rub"])))
     ranked = sorted(groups.items(), key=lambda group: (-group[1][1], RULE_IDS.get(group[0], "")))
     return [
-        (RULE_IDS.get(ftype, ""), _finding_label_ru(ftype), str(count), _rub(total))
+        (RULE_IDS.get(ftype, ""), _finding_label_ru(ftype), str(count), rub(total))
         for ftype, (count, total) in ranked
     ]
 
@@ -338,7 +327,7 @@ def _findings(report: dict[str, Any]) -> Section | None:
             str(f["line_no"] or "—"),
             Code(f["gge_code"]),
             f"{RULE_IDS.get(f['finding_type'], '')} {_finding_label_ru(f['finding_type'])}",
-            _rub(f["overpayment_rub"]),
+            rub(f["overpayment_rub"]),
             detail_ru(f["detail"]),
         )
         for f in findings
@@ -512,9 +501,9 @@ def _documents(report: dict[str, Any]) -> Section | None:
     rows += [
         (
             ("Акт ", Code(a["act_id"])),
-            _day(a["act_date"]),
-            _rub(a["claimed_rub"]),
-            _rub(a["gross_rub"]) if a["gross_rub"] else "—",
+            ru_day(a["act_date"]),
+            rub(a["claimed_rub"]),
+            rub(a["gross_rub"]) if a["gross_rub"] else "—",
             Code(a["sha256"]),
         )
         for a in audit["checked_acts"]

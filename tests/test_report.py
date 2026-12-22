@@ -412,4 +412,5 @@ def test_the_fields_of_the_result_are_all_in_its_json() -> None:
     # A field that never reaches the JSON report is one the finance director never sees.
     result = provero.audit.audit_construction_package(_estimate(rate="20"), [_act()])
     named = {field.name for field in dataclasses.fields(result)}
-    assert named == set(result.to_dict())
+    # `volumes` goes to provero/lot.py, whose list prints every one of them.
+    assert named - {"volumes"} == set(result.to_dict())

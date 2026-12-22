@@ -22,6 +22,8 @@
     "kernel.py",
     "keys.py",
     "linking.py",
+    "lot.py",
+    "lot_page.py",
     "mandat_engine.py",
     "masking.py",
     "messages_ru.py",
@@ -41,8 +43,8 @@
     "unit_normalizer.py",
     "wdl.py"
   ],
-  "package_module_count": 36,
-  "pytest_tests": 856,
+  "package_module_count": 38,
+  "pytest_tests": 952,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,

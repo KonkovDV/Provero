@@ -6,6 +6,8 @@ Subcommands:
 - `mandat`: Deterministic corporate authority verification (Provero.Mandat) from normalized JSON.
 - `anonymize`: an offline copy of a package without names, on the customer's side.
 - `verify-protocol`: the notary, which checks a protocol for 1C apart from the core.
+- `lot`, `draw`, `verify-lot`: which volumes to measure on site, chosen by a draw nobody controls
+  (provero/lot.py, docs/LOT.md).
 
 `arguments` holds the options of every command and `run_audit` is the check itself: the demo page of
 the site calls both, so what a visitor sees is what this command line answers.
@@ -36,6 +38,7 @@ from provero.messages_ru import detail_ru
 from provero.model_matches import ModelMatches, load_model_matches
 from provero.onec_bridge import to_1c_protocol
 from provero.strict_json import MAX_JSON_BYTES, loads_strict
+from provero.strict_xml import decode_xml_bytes
 from provero.tabular_io import read_estimate_text, read_ks2_text, read_ks6a_file
 from provero.wdl import VerificationLevel, WDLContract
 
@@ -130,51 +133,52 @@ def _emit(answer: object, path: Path | None = None) -> None:
 # --- the options --------------------------------------------------------------------------------------------
 
 
-def _audit_options(audit: argparse.ArgumentParser) -> None:
-    audit.add_argument(
+def _package_options(command: argparse.ArgumentParser) -> None:
+    """The estimate, the acts, the journal, and what 1C knows about them: what a check starts from."""
+    command.add_argument(
         "--gge",
         required=True,
         type=Path,
         help="Смета: XML по схеме Минстроя (.gge), таблица .xlsx, .csv, .tsv или простой XML с ценами позиций",
     )
-    audit.add_argument(
+    command.add_argument(
         "--ks2",
         required=True,
         nargs="+",
         type=Path,
         help="Один или несколько актов КС-2: .xml, .xlsx, .csv, .tsv",
     )
-    audit.add_argument(
+    command.add_argument(
         "--ks6a",
         type=Path,
         default=None,
         help="Журнал КС-6а с уже принятыми объёмами, без проверяемых актов: .json, .xlsx, .csv",
     )
-    audit.add_argument(
+    command.add_argument(
         "--known-acts",
         nargs="*",
         default=None,
         help="Номера уже принятых актов этого договора, без проверяемых: на них может ссылаться сторно, "
         "а акт из этого списка, поданный снова, программа остановит",
     )
-    audit.add_argument(
+    command.add_argument(
         "--vat-rate",
         default=None,
         help="Ставка НДС подрядчика, если смета её не указывает (в XML Минстроя её нет): 22, 20, 10, 7, 5 или 0",
     )
-    audit.add_argument(
+    command.add_argument(
         "--accepted-on",
         default=None,
         help="День, когда заказчик примет акты (из 1С), 2026-01-20 или 20.01.2026: ставка НДС берётся "
         "по дню приёмки работ. Без ключа — по дате акта",
     )
-    audit.add_argument(
+    command.add_argument(
         "--no-prior-acts",
         action="store_true",
         help="Прошлых актов по объекту нет, журнал КС-6а не нужен. Без журнала и без этого ключа "
         "программа не скажет «можно платить»: повторное предъявление оплаченных работ не проверить",
     )
-    audit.add_argument(
+    command.add_argument(
         "--model-matches",
         type=Path,
         default=None,
@@ -182,6 +186,16 @@ def _audit_options(audit: argparse.ArgumentParser) -> None:
         "нашёлся в смете. Программа берёт только позиции, которые подтвердил человек; "
         "неподтверждённое предложение не меняет ни вердикт, ни суммы",
     )
+    command.add_argument(
+        "--signing-key-file",
+        type=Path,
+        default=None,
+        help="Файл ключа подписи (или переменная окружения PROVERO_SIGNING_KEY)",
+    )
+
+
+def _audit_options(audit: argparse.ArgumentParser) -> None:
+    _package_options(audit)
     audit.add_argument(
         "--approval-limit",
         default=None,
@@ -215,12 +229,6 @@ def _audit_options(audit: argparse.ArgumentParser) -> None:
         type=Path,
         default=None,
         help="Файл журнала проверок (JSONL); без него журнал живёт только до конца прогона",
-    )
-    audit.add_argument(
-        "--signing-key-file",
-        type=Path,
-        default=None,
-        help="Файл ключа подписи протокола (или переменная окружения PROVERO_SIGNING_KEY)",
     )
     audit.add_argument(
         "--out",
@@ -360,22 +368,84 @@ def _verify_options(verify: argparse.ArgumentParser) -> None:
     )
 
 
+def _lot_options(lot: argparse.ArgumentParser) -> None:
+    _package_options(lot)
+    lot.add_argument(
+        "--loss-limit",
+        default=None,
+        help="Предел потерь в рублях без НДС: столько в среднем может пройти незамеченным за весь договор. "
+        "Если штраф за завышенный объём не меньше, завышать подрядчику невыгодно",
+    )
+    lot.add_argument(
+        "--measurements",
+        type=int,
+        default=None,
+        help="Сколько обмеров в среднем вы готовы сделать: программа сама найдёт наименьший предел потерь",
+    )
+    lot.add_argument(
+        "--registered",
+        default=None,
+        help="День, когда список передают второй стороне, 2026-12-22 или 22.12.2026 (по умолчанию сегодня)",
+    )
+    lot.add_argument(
+        "--after",
+        type=Path,
+        default=None,
+        help="Файл прошлого жребия по этому договору: объёмы, которые в нём были, второй раз не разыгрывают",
+    )
+    lot.add_argument(
+        "--prior-accepted",
+        action="store_true",
+        help="Прошлые объёмы журнала приняты без жребия: разыгрываются только новые",
+    )
+    _lot_files(lot, "список")
+
+
+def _draw_options(draw: argparse.ArgumentParser) -> None:
+    draw.add_argument("--lot", required=True, type=Path, help="Файл списка, который составила команда lot")
+    draw.add_argument(
+        "--rates",
+        required=True,
+        type=Path,
+        help="Файл курсов Банка России на день: https://www.cbr.ru/scripts/XML_daily.asp?date_req=24/12/2026",
+    )
+    _lot_files(draw, "жребий")
+
+
+def _lot_files(command: argparse.ArgumentParser, what: str) -> None:
+    command.add_argument("--out", type=Path, default=None, help=f"Куда записать {what} (JSON)")
+    command.add_argument(
+        "--report-html", type=Path, default=None, help=f"Куда записать {what} страницей HTML для печати"
+    )
+
+
+def _verify_lot_options(verify: argparse.ArgumentParser) -> None:
+    verify.add_argument("--lot", required=True, type=Path, help="Файл списка или жребия (JSON)")
+    verify.add_argument(
+        "--rates",
+        type=Path,
+        default=None,
+        help="Файл курсов, скачанный с сайта Банка России: программа сверит курсы жребия с ним",
+    )
+
+
 # --- the commands -------------------------------------------------------------------------------------------
+
+
+def _package(args: argparse.Namespace) -> tuple[str, list[str], Journal | None]:
+    """The texts of the estimate and of the acts, and the journal: None when nobody spoke of it."""
+    gge_xml = read_estimate_text(args.gge)
+    ks2_list = [read_ks2_text(p) for p in args.ks2]
+    if args.no_prior_acts and args.ks6a:
+        raise ValueError("--no-prior-acts and --ks6a exclude each other")
+    if args.no_prior_acts:
+        return gge_xml, ks2_list, {}  # stated by the customer: no earlier acts, nothing billed before
+    return gge_xml, ks2_list, read_ks6a_file(args.ks6a) if args.ks6a else None
 
 
 def run_audit(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
     """The check the options describe: the report of the kernel and the protocol for 1C made from it."""
-    gge_xml = read_estimate_text(args.gge)
-    ks2_list = [read_ks2_text(p) for p in args.ks2]
-
-    prior_ks6a: Journal | None = None
-    if args.no_prior_acts and args.ks6a:
-        raise ValueError("--no-prior-acts and --ks6a exclude each other")
-    if args.no_prior_acts:
-        prior_ks6a = {}  # stated by the customer: no earlier acts, nothing billed before
-    if args.ks6a:
-        prior_ks6a = read_ks6a_file(args.ks6a)
-
+    gge_xml, ks2_list, prior_ks6a = _package(args)
     supp_text = args.supplement.read_text(encoding="utf-8") if args.supplement else ""
     proposed_iban: TaintedValue | None = None
     if args.iban is not None:
@@ -554,6 +624,64 @@ def _verify_protocol(args: argparse.Namespace) -> int:
     return 0 if res.ok else 2
 
 
+def _lot(args: argparse.Namespace) -> int:
+    from provero.lot import make_list, read_lot
+
+    gge_xml, ks2_list, journal = _package(args)
+    matches = None
+    if args.model_matches:
+        key = _resolve_signing_key(args.signing_key_file)
+        matches = _load_matches(args.model_matches, gge_xml, ks2_list, key).confirmed
+    lot = make_list(
+        gge_xml,
+        ks2_list,
+        journal,
+        registered=parse_act_date(args.registered, "--registered") if args.registered else date.today(),
+        limit_rub=_parse_optional_decimal(args.loss_limit, "--loss-limit"),
+        measurements=args.measurements,
+        after=read_lot(args.after.read_bytes()) if args.after else None,
+        prior_accepted=args.prior_accepted,
+        known_prior_act_ids=set(args.known_acts) if args.known_acts else None,
+        vat_rate_pct=_parse_optional_decimal(args.vat_rate, "--vat-rate"),
+        accepted_on=parse_act_date(args.accepted_on, "--accepted-on") if args.accepted_on else None,
+        confirmed_matches=matches,
+    )
+    return _emit_lot(lot, args)
+
+
+def _draw(args: argparse.Namespace) -> int:
+    from provero.lot import draw, read_lot, read_rates
+
+    rates = read_rates(decode_xml_bytes(args.rates.read_bytes()))
+    return _emit_lot(draw(read_lot(args.lot.read_bytes()), rates), args)
+
+
+def _emit_lot(lot: dict[str, Any], args: argparse.Namespace) -> int:
+    from provero.lot_page import render_lot_html
+
+    if args.report_html:
+        args.report_html.write_text(render_lot_html(lot), encoding="utf-8")
+    _emit(lot, args.out)
+    return 0
+
+
+def _verify_lot(args: argparse.Namespace) -> int:
+    from provero.notary import verify_lot_independently
+
+    rates = None
+    if args.rates:
+        from provero.lot import read_rates
+
+        official = read_rates(decode_xml_bytes(args.rates.read_bytes()))
+        rates = official.day.isoformat(), official.rub
+    answer = verify_lot_independently(args.lot.read_bytes(), official_rates=rates)
+    said = answer.to_dict()
+    _emit(
+        said | {"violations": [detail_ru(v) for v in said["violations"]], "violations_en": said["violations"]}
+    )
+    return 0 if answer.ok else 2
+
+
 def arguments() -> argparse.ArgumentParser:
     """The command line: every command, its options and the function that runs it."""
     parser = argparse.ArgumentParser(
@@ -591,6 +719,24 @@ def arguments() -> argparse.ArgumentParser:
             "Проверить протокол для 1С отдельно от ядра программы",
             _verify_options,
             _verify_protocol,
+        ),
+        (
+            "lot",
+            "Составить список к жребию: какие объёмы акта измерить на объекте и с каким шансом",
+            _lot_options,
+            _lot,
+        ),
+        (
+            "draw",
+            "Бросить жребий по курсам Банка России и напечатать задание на обмер",
+            _draw_options,
+            _draw,
+        ),
+        (
+            "verify-lot",
+            "Проверить список или жребий отдельно от программы, которая их составила",
+            _verify_lot_options,
+            _verify_lot,
         ),
     ):
         command = commands.add_parser(name, help=about, allow_abbrev=False, add_help=False)

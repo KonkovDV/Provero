@@ -78,6 +78,8 @@ _SUBMODULES = frozenset(
         "kernel",
         "keys",
         "linking",
+        "lot",
+        "lot_page",
         "mandat_engine",
         "masking",
         "messages_ru",

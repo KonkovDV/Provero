@@ -920,6 +920,143 @@ _RULES: tuple[_Wording, ...] = tuple(
             r"^Evidence ledger is append-only; deletion is forbidden\.$",
             "Журнал доказательств только дополняется: удаление записей запрещено",
         ),
+        # The lot of what to measure (provero/lot.py) and its check (provero/notary.py)
+        (
+            r"^A lot needs the KS-6a journal: --ks6a, or --no-prior-acts when nothing was billed$",
+            "для жребия нужен журнал КС-6а (--ks6a) или отметка, что прошлых актов не было (--no-prior-acts)",
+        ),
+        (
+            r"^--after and --prior-accepted exclude each other$",
+            "укажите либо прошлый жребий (--after), либо что прошлые объёмы приняты без жребия "
+            "(--prior-accepted)",
+        ),
+        (
+            r"^The check found (?P<n>\d+) discrepancies: a lot is for acts fine to pay$",
+            "в жребий идут акты, которые можно оплатить, а проверка нашла расхождения ({n}). Сначала "
+            "разберите отчёт команды audit",
+        ),
+        (
+            r"^The acts leave no new money on the contractor's word: there is nothing to draw$",
+            "новых денег на слове подрядчика в этих актах нет: их объёмы уже прошли жребий или приняты без "
+            "него",
+        ),
+        (
+            r"^More than 100 trillion roubles on the contractor's word: check the estimate$",
+            "на слове подрядчика больше ста триллионов рублей: проверьте цены и объёмы сметы",
+        ),
+        (
+            r"^KS-6a journal has volumes the lot cannot place in the estimate: (?P<names>.+)$",
+            "в журнале КС-6а есть объёмы, которые не относятся ни к одной позиции сметы: {names}. Их деньги "
+            "прошли бы мимо жребия. Уточните журнал или примите прошлые объёмы без жребия (--prior-accepted)",
+        ),
+        (
+            r"^The earlier lot has not been drawn yet$",
+            "прошлый жребий ещё не брошен: сначала выполните для него команду draw",
+        ),
+        (
+            rf"^The earlier lot is of object (?P<earlier>{_Q}), not (?P<object>{_Q})$",
+            "прошлый жребий составлен по объекту {earlier}, а смета — по объекту {object}",
+        ),
+        (
+            r"^State one of the two: --loss-limit or --measurements$",
+            "укажите одно из двух: предел потерь в рублях (--loss-limit) или сколько обмеров в среднем вы "
+            "готовы сделать (--measurements)",
+        ),
+        (r"^--measurements must be a whole number from 1$", "--measurements: укажите целое число от 1"),
+        (
+            r"^--loss-limit must be a positive amount of roubles in whole kopecks$",
+            "--loss-limit: укажите сумму в рублях больше нуля, не мельче копейки",
+        ),
+        (
+            r"^The list of the lot is larger than the (?P<n>\d+) MiB the program reads back$",
+            "в списке слишком много позиций: файл вышел бы больше {n} МиБ, которые программа прочитает обратно",
+        ),
+        (r"^The file is not a lot \((?P<format>.+)\)$", "это не файл жребия (формат {format})"),
+        (
+            r"^The lot does not pass its own check: (?P<reason>.+)$",
+            "файл жребия не проходит проверку: {reason}",
+        ),
+        (
+            r"^The lot has been drawn already: verify-lot checks it$",
+            "жребий уже брошен: проверить его можно командой verify-lot",
+        ),
+        (
+            r"^The rates in force from (?P<rates_day>\S+) may have been known on (?P<list_day>\S+), the day of the "
+            r"list: the lot takes the first ones in force from (?P<first_day>\S+) or later$",
+            "курсы, действующие с {rates_day}, могли быть известны {list_day}, в день списка. Жребий бросают по "
+            "первым курсам, действующим с {first_day} или позже",
+        ),
+        (
+            r"^The rates in force from (?P<rates_day>\S+) are too late for the list of (?P<list_day>\S+): the lot "
+            r"takes the first ones in force from (?P<first_day>\S+) or later$",
+            "курсы, действующие с {rates_day}, для списка от {list_day} слишком поздние. Жребий бросают по первым "
+            "курсам, действующим с {first_day} или позже",
+        ),
+        (
+            r"^The file is not the official rates of the Bank of Russia for a day \(XML_daily\.asp\)$",
+            "это не файл курсов Банка России на день (XML_daily.asp)",
+        ),
+        (r"^The rate of (?P<name>\S+) must be above zero$", "курс {name} должен быть больше нуля"),
+        (r"^The file of rates has no (?P<names>.+)$", "в файле курсов нет: {names}"),
+        (
+            r"^The file has a field missing, extra or of another type$",
+            "в файле не хватает поля, есть лишнее или поле другого вида",
+        ),
+        (
+            r"^The list has a field missing, extra or of another type$",
+            "в списке не хватает поля, есть лишнее или поле другого вида",
+        ),
+        (
+            r"^The draw has a field missing, extra or of another type$",
+            "в жребии не хватает поля, есть лишнее или поле другого вида",
+        ),
+        (
+            rf"^(?P<name>\S+) is no date: (?P<raw>{_Q})$",
+            "{name}: вместо даты вида 2026-12-22 стоит {raw}",
+        ),
+        (r"^(?P<name>\S+) is not a SHA-256$", "{name}: это не SHA-256"),
+        (r"^(?P<name>\S+) must be texts$", "{name}: нужен список текстов"),
+        (
+            r"^Every act of the list needs its НомерАкта, ДатаАкта and КонтрольнаяСуммаАктаSHA256$",
+            "у каждого акта списка нужны НомерАкта, ДатаАкта и КонтрольнаяСуммаАктаSHA256",
+        ),
+        (
+            rf"^ПределПотерьРуб must be a sum above zero: (?P<raw>{_Q})$",
+            "ПределПотерьРуб: нужна сумма больше нуля вида 1000000.00, а стоит {raw}",
+        ),
+        (r"^Position (?P<n>\d+) of the list is damaged$", "позиция {n} списка записана неверно"),
+        (
+            rf"^ИтогоНаСловеРуб (?P<raw>{_Q}) is not the sum of the positions, (?P<sum>{_NUM})$",
+            "ИтогоНаСловеРуб {raw} не равно сумме позиций, {sum} ₽",
+        ),
+        (r"^КурсыРуб must name the rates of USD, EUR and CNY$", "КурсыРуб: нужны курсы USD, EUR и CNY"),
+        (
+            r"^Rates in force from (?P<rates_day>\S+) cannot decide a list of (?P<list_day>\S+): the first ones set "
+            r"after that day do$",
+            "курсы, действующие с {rates_day}, не подходят списку от {list_day}: жребий бросают по первым курсам, "
+            "установленным после этого дня",
+        ),
+        (
+            r"^БудниБезКурсов must name the weekdays without rates: (?P<days>.+)$",
+            "БудниБезКурсов: здесь должны стоять будни без курсов ({days})",
+        ),
+        (
+            r"^ПозицииКОбмеру do not follow from the list and the rates: they are \[(?P<drawn>.*)\]$",
+            "ПозицииКОбмеру не следуют из списка и курсов: по расчёту это [{drawn}]",
+        ),
+        (
+            r"^The rates of the draw are not those of the file, in force from (?P<rates_day>\S+)$",
+            "курсы в жребии не те, что в файле Банка России: он действует с {rates_day}",
+        ),
+        (
+            r"^The lot has not been drawn yet: there are no rates to compare$",
+            "жребий ещё не брошен: сверять курсы не с чем",
+        ),
+        (
+            r"^The list does not match its SHA-256: it was changed after it was sealed$",
+            "список не сходится со своим отпечатком SHA-256: его изменили после составления",
+        ),
+        (r"^Strict I-JSON check failed: (?P<error>.+)$", "файл JSON не принят: {error}"),
         # Positions a model proposed (provero/model_matches.py)
         (
             r"^Model matches file was made for another estimate$",
@@ -999,10 +1136,10 @@ def _fields(groups: dict[str, str], figures: tuple[str, ...]) -> dict[str, str]:
         fields["what"] = _EXPAT.get(groups["what"], groups["what"])
     if "kind" in fields:
         fields["kind"] = _FILE_KINDS.get(groups["kind"], groups["kind"])
-    if "day" in fields:
-        # 2026-01-31 -> «31 января 2026 года»
-        year, month, day = groups["day"].split("-")
-        fields["day"] = f"{int(day)} {_MONTHS[int(month) - 1]} {year} года"
+    for name in fields:
+        if name.endswith("day"):  # 2026-01-31 -> «31 января 2026 года»
+            year, month, day = groups[name].split("-")
+            fields[name] = f"{int(day)} {_MONTHS[int(month) - 1]} {year} года"
     if "names" in fields:
         # «1, 2, 5 and 3 more» as gge_parser.listed writes it.
         fields["names"] = _AND_MORE.sub(r" и ещё \1", groups["names"]).replace("(no section)", "вне разделов")
@@ -1010,13 +1147,13 @@ def _fields(groups: dict[str, str], figures: tuple[str, ...]) -> dict[str, str]:
         fields["jsonwhat"] = _JSON.get(groups["jsonwhat"], groups["jsonwhat"])
     if "unit" in fields:
         # "7 100 м3" in a scaled unit means 7 x 100 м3: the sign keeps it from reading as 7100 м3.
-        unit = _measure(groups["unit"])
+        unit = measure(groups["unit"])
         fields["uq"] = f"× {unit}" if unit[:1].isdigit() else unit
         # A position without a unit: its price is «за единицу», and a quantity goes without one.
         fields["unit"] = unit or "единицу"
     if "volumes" in fields:
         # «120.5 м3, 3 × 100 м3»: the core's own list of figures with their units.
-        fields["volumes"] = _VOLUME.sub(lambda m: _figure(m.group(0)), _measure(groups["volumes"]))
+        fields["volumes"] = _VOLUME.sub(lambda m: _figure(m.group(0)), measure(groups["volumes"]))
     return fields
 
 
@@ -1034,7 +1171,7 @@ def _figure(number: str) -> str:
     return ("-" if number.startswith("-") else "") + whole + (f",{fraction}" if fraction else "")
 
 
-def _measure(unit: str) -> str:
+def measure(unit: str) -> str:
     """м3 -> м³"""
     return _SQUARE_CUBE.sub(lambda m: "м²" if m.group(1) == "2" else "м³", unit)
 

@@ -114,6 +114,12 @@ IN_BRACES = {
         "table.where(i)": "Estimate table смета.csv, row 7",
         "_COLUMNS[kind][1]": "cost",
     },
+    "lot.py": {
+        "rates.day": "2026-12-23",
+        "registered": "2026-12-22",
+        "earliest": "2026-12-24",
+        "answer.violations[0]": "Position 7 of the list is damaged",
+    },
     "strict_json.py": {"exc": "Expecting value: line 1 column 1 (char 0)"},
 }
 

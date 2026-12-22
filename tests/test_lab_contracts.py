@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from provero import lot
 from provero.act import parse_ks2_act_full
 from provero.audit import AuditFinding, ConstructionAuditResult, NotChecked, audit_construction_package
 from provero.rules import RULES
@@ -244,7 +245,11 @@ def test_the_reference_model_wants_r21_exactly_where_volume_has_no_position(
     assert disagreements(TWO_SECTIONS, acts, res, other) == (
         [f"the core reports {finding} without cause", "the documents bear out 1000.00, the core says 0.00"]
         if doubted
-        else [f"the core missed {finding}", "the documents bear out 0.00, the core says 1000.00"]
+        else [
+            f"the core missed {finding}",
+            "the documents bear out 0.00, the core says 1000.00",
+            "30 of 2::GESN-01 billed in all, not 10",
+        ]
     )
 
 
@@ -361,6 +366,33 @@ def test_relations_catch_a_core_that_likes_more_acts(monkeypatch: pytest.MonkeyP
     acts = [_act(f"A-{n}", 10) for n in range(3)]
     found = _relations(few_acts_are_suspect, monkeypatch, acts)
     assert "a package in order is stopped once an act is taken out of it" in found
+
+
+def _lot(monkeypatch: pytest.MonkeyPatch, **wrong: Any) -> str:
+    """What the lab says of the lots of two acts when a function of provero/lot.py does another thing.
+    The penalty is small beside the acts, so both positions are nearly sure to be drawn."""
+    acts = [_act("A-1", 10, place='section="1"'), _act("A-2", 5, place='section="2"')]
+    res = audit_construction_package(TWO_SECTIONS, acts, prior_ks6a_cumulative={})
+    with monkeypatch.context() as patched:
+        for name, function in wrong.items():
+            patched.setattr(lot, name, function)
+        found = properties.lot_violations(TWO_SECTIONS, acts, res, random.Random(2), prior_ks6a_cumulative={})
+    return "; ".join(found)
+
+
+def test_a_lot_holds_on_the_core_and_a_wrong_one_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _lot(monkeypatch) == ""
+    assert "0 drawn" in _lot(monkeypatch, tournament=lambda chances, coin: [])
+    # A chance a millionth of a millionth lower, and the estimate's money a kopeck short.
+    lower = _lot(monkeypatch, chance=lambda u, limit: u * lot.WHOLE // (u + limit), tournament=_marked)
+    assert "ПозицииКОбмеру do not follow" in lower
+    assert "roubles on the word" in _lot(monkeypatch, _roubles=lambda kopecks: f"{kopecks // 100 - 1}.99")
+    assert "twice or never" in _lot(monkeypatch, _covered_by=lambda after, object_id: {})
+
+
+def _marked(chances: Any, coin: Any) -> list[int]:
+    """The last digit of the chances, as positions: any other chance gives another draw."""
+    return [sum(chances) % 10]
 
 
 def test_model_matches_change_only_what_the_code_did_not_find(monkeypatch: pytest.MonkeyPatch) -> None:

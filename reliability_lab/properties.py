@@ -5,6 +5,7 @@
 a host program with decimal settings of its own, the acts month by month instead of all at once, dates
 for the acts that have none. `copy_violations` asks it about the anonymized copy of the package. Such a
 question needs no expected answer, so it holds the core to account where nobody has worked one out.
+`lot_violations` draws what to measure of a package that is fine to pay, and has the notary repeat it.
 
 `run_reference_suite` puts random packages (reliability_lab/packages.py) through all of this and
 through the reference model (reliability_lab/oracle.py). Run it on its own for a longer check:
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import decimal
+import json
 import random
 import re
 import sys
@@ -35,9 +37,11 @@ from provero.grades import grade_key
 from provero.journal import JournalRow, rows_of_mapping
 from provero.keys import act_key
 from provero.linking import EstimateIndex
+from provero.lot import CURRENCIES, WHOLE, Rates, chances_of, draw, make_list
+from provero.notary import verify_lot_independently
 from provero.order import ActEntry, in_order_of_events
 from provero.strict_xml import parse_xml, text_sha256
-from provero.unit_normalizer import common_base
+from provero.unit_normalizer import common_base, parse_unit
 from reliability_lab.oracle import disagreements
 from reliability_lab.packages import random_package
 
@@ -466,6 +470,99 @@ def model_match_violations(
     return found + [f"with confirmed matches: {problem}" for problem in problems]
 
 
+def lot_violations(
+    gge: str, acts: Sequence[str], res: ConstructionAuditResult, rng: random.Random, **settings: Any
+) -> list[str]:
+    """Where a lot of the package breaks what theorems 11-13 rest on.
+
+    1. Only a package that is fine to pay, with its journal, goes to a lot.
+    2. The money on the contractor's word is that of the volumes billed since the start of the works.
+    3. The notary draws the same positions by code of its own, and as many of them as the chances give.
+    4. Acts billed one after another, with a lot for each, put every volume on the word once.
+    """
+    journal = settings.pop("prior_ks6a_cumulative")
+    limit = Decimal(rng.choice((1, 50, 1_000, 100_000)))
+    terms: dict[str, Any] = {"registered": _FIRST_DAY, "limit_rub": limit}
+    try:
+        lot = make_list(gge, list(acts), journal, **terms, **settings)
+    except ValueError as refusal:
+        lots = "journal has volumes the lot cannot place", "leave no new money"
+        fit = res.verdict == "VERIFIED" and journal is not None
+        return [f"no lot of a package fine to pay: {refusal}"] if fit and not any(
+            words in str(refusal) for words in lots
+        ) else []  # fmt: skip
+    if res.verdict != "VERIFIED" or journal is None:
+        return ["a lot of a package that is not fine to pay"]
+    found: list[str] = []
+    items = parse_estimate_full(gge).items
+    worth = sum(
+        Fraction(volume)
+        / Fraction(parse_unit(items[key].unit).scale_to_base)
+        * Fraction(items[key].unit_price)
+        for key, volume in res.volumes.items()
+    )
+    rows = lot["Список"]["Позиции"]
+    if not 0 <= Fraction(lot["Список"]["ИтогоНаСловеРуб"]) - worth < Fraction(len(rows), 100):
+        found.append(f"{lot['Список']['ИтогоНаСловеРуб']} roubles on the word, and billed {float(worth):.4f}")
+    found += _draw_violations(lot, rng)
+    entries = [(place, text, parse_ks2_act_full(text)) for place, text in enumerate(acts, start=1)]
+    if not found and not any(act.is_storno for _, _, act in entries):
+        found += _lot_by_lot(gge, entries, journal, terms, settings, rng)
+    return found
+
+
+def _draw_violations(lot: dict[str, Any], rng: random.Random) -> list[str]:
+    """The lot drawn by rates made up here: what the notary has against it."""
+    rub = {name: f"{rng.randrange(10**4, 2 * 10**6) / 10**4:.4f}" for name in CURRENCIES}
+    drawn = draw(lot, Rates(_FIRST_DAY + timedelta(days=rng.randint(2, 12)), rub))
+    answer = verify_lot_independently(json.dumps(drawn, ensure_ascii=False))
+    mean = Fraction(sum(chances_of(lot["Список"])), WHOLE)
+    taken = len(drawn["Жребий"]["ПозицииКОбмеру"])
+    found = [f"the notary against a lot: {problem}" for problem in answer.violations]
+    return found if abs(taken - mean) < 1 else [*found, f"{taken} drawn, {float(mean):.3f} on average"]
+
+
+def _lot_by_lot(
+    gge: str,
+    entries: Sequence[tuple[int, str, ParsedKS2Act]],
+    journal: Any,
+    terms: Mapping[str, Any],
+    settings: Mapping[str, Any],
+    rng: random.Random,
+) -> list[str]:
+    """Each act with a lot of its own, after the lot of the act before it."""
+    if isinstance(journal, Mapping):
+        journal = rows_of_mapping(journal, EstimateIndex(parse_estimate_full(gge).items))
+    rows, accepted = list(journal), set(settings.get("known_prior_act_ids") or ())
+    lot: dict[str, Any] | None = None
+    on_word: Counter[str] = Counter()
+    for _, text, act in in_order_of_events(list(entries)):
+        assert isinstance(act, ParsedKS2Act)
+        now = {**settings, "known_prior_act_ids": accepted}
+        try:
+            this = make_list(gge, [text], rows, after=lot, **terms, **now)
+        except ValueError as refusal:
+            if "leave no new money" not in str(refusal):
+                return [f"no lot of act {act.act_id} in its month: {refusal}"]
+        else:
+            for row in this["Список"]["Позиции"]:
+                on_word[row["КодСметы"]] += Fraction(row["ОбъемНаСлове"])  # type: ignore[assignment]
+            lot = draw(this, Rates(_FIRST_DAY + timedelta(days=2), dict.fromkeys(CURRENCIES, "1.0000")))
+        rows += [
+            JournalRow(line.code, line.billed_qty, line.section, line.estimate_position, line.name, line.unit)
+            for line in act.lines
+        ]
+        accepted.add(act.act_id)
+    billed = {} if lot is None else {
+        row["КодСметы"]: Fraction(row["ОбъемСНачала"]) for row in lot["Список"]["Позиции"]
+    }  # fmt: skip
+    return (
+        []
+        if on_word == billed
+        else ["the lots of the acts one by one put a volume on the word twice or never"]
+    )
+
+
 def run_reference_suite(rng: random.Random, packages: int) -> dict[str, Any]:
     """Random packages through the core, the reference model and every promise above."""
     right = right_stopped = findings = broken = 0
@@ -485,6 +582,7 @@ def run_reference_suite(rng: random.Random, packages: int) -> dict[str, Any]:
             + relation_violations(gge, acts, res, rng, **settings)
             + copy_violations(gge, acts, res, rng, **settings)
             + model_match_violations(gge, acts, res, **settings)
+            + lot_violations(gge, acts, res, rng, **settings)
         )
         if package.right and res.findings:
             right_stopped += 1

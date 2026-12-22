@@ -124,6 +124,9 @@ class ConstructionAuditResult:
     # SHA-256 of the estimate text, and for every act checked its number, date, sums and SHA-256.
     estimate_sha256: str = ""
     checked_acts: list[dict[str, object]] = field(default_factory=list)
+    # What every position has been billed since the start of the works, the journal and these acts
+    # together, by its key and in base units. For provero/lot.py; the answer does not print it.
+    volumes: dict[str, Decimal] = field(default_factory=dict)
     llm_calls: int = 0
     elapsed_ms: float = 0.0
 
@@ -653,6 +656,7 @@ class _PackageAudit:
             not_checked=[gap for work in works for gap in _not_checked(work)],
             model_matches=[match for work in works for match in work.model_matches],
             checked_acts=[_act_record(work) for work in works],
+            volumes=self.journal.volumes | {key: place.volume for key, place in self._positions.items()},
         )
 
 

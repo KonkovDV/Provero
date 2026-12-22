@@ -18,6 +18,10 @@ What a protocol must meet, one function each:
 
 Sums are read as whole kopecks from the text of the protocol, so the answer depends neither on binary
 fractions nor on the decimal settings of the program that calls the notary.
+
+`verify_lot_independently` does the same for a lot («Проверо.Жребий»): it draws the positions once more
+from the sealed list and the Bank of Russia's rates, by the algorithm of docs/LOT.md and by code that
+shares nothing with provero/lot.py. The contractor, a bank or a court runs it on the file they were given.
 """
 
 from __future__ import annotations
@@ -28,7 +32,8 @@ import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from fractions import Fraction
 from typing import Any
 
 from provero.strict_json import StrictJsonError, canonical_jcs_bytes, loads_strict
@@ -371,3 +376,233 @@ def verify_1c_protocol_independently(
         passed += not found
         violations += found
     return _answer("NOTARY_REJECTED" if violations else "NOTARY_VERIFIED", passed, violations)
+
+
+# --- a lot («Проверо.Жребий») ---------------------------------------------------------------------------
+
+LOT_FORMAT = "Provero.Жребий.v1"
+_CURRENCIES = ("USD", "EUR", "CNY")
+_PARTS = 10**12  # a chance of 1
+_LOT_FIELDS: dict[str, type] = {
+    "ФорматОбмена": str,
+    "ВерсияПрограммы": str,
+    "Список": dict,
+    "ОтпечатокСпискаSHA256": str,
+}
+_LIST_FIELDS: dict[str, type] = {
+    "ИдентификаторОбъекта": str,
+    "КонтрольнаяСуммаСметыSHA256": str,
+    "Акты": list,
+    "ДатаРегистрации": str,
+    "ПределПотерьРуб": str,
+    "ИтогоНаСловеРуб": str,
+    "ОтпечатокПрошлогоСписка": str,
+    "ПрошлыеОбъемыПриняты": bool,
+    "СтрокиЖурналаВнеСметы": list,
+    "Позиции": list,
+}
+_LISTED_ACT: dict[str, type] = dict.fromkeys(("НомерАкта", "ДатаАкта", "КонтрольнаяСуммаАктаSHA256"), str)
+_LISTED_POSITION: dict[str, type] = dict.fromkeys(
+    (
+        "КодСметы",
+        "НомерПоСмете",
+        "Наименование",
+        "Единица",
+        "ОбъемСНачала",
+        "ОбъемНаСлове",
+        "СуммаНаСловеРуб",
+    ),
+    str,
+)
+_DRAW_FIELDS: dict[str, type] = {
+    "ДатаКурсов": str,
+    "КурсыРуб": dict,
+    "БудниБезКурсов": list,
+    "ПозицииКОбмеру": list,
+}
+_ISO_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_VOLUME = re.compile(r"[0-9]{1,40}(?:\.[0-9]{1,80})?")
+_RATE = re.compile(r"[0-9]{1,9}\.[0-9]{4,20}")
+# 10^14 roubles in kopecks: with the parts of a chance the products stay within the 28 digits 1C counts in.
+_MOST_KOPECKS = 10**16
+# The longest pause between two official rates is the New Year's, under two weeks.
+_LONGEST_WAIT_DAYS = 31
+
+
+def _shaped(value: Any, fields: Mapping[str, type]) -> bool:
+    """Whether a JSON object has exactly these fields, each of its type."""
+    return (
+        isinstance(value, dict)
+        and value.keys() == fields.keys()
+        and all(type(value[name]) is kind for name, kind in fields.items())
+    )
+
+
+def _sum_of(raw: str) -> int | None:
+    """A sum of a lot in kopecks: never negative and never beyond what 1C counts exactly."""
+    kopecks = _kopecks(raw)
+    return kopecks if kopecks is not None and 0 <= kopecks < _MOST_KOPECKS else None
+
+
+def _day_of(raw: Any) -> int | None:
+    """A day of the calendar as its number; None for a text that is no «2026-12-22»."""
+    if not isinstance(raw, str) or not _ISO_DAY.fullmatch(raw):
+        return None
+    try:
+        return date.fromisoformat(raw).toordinal()
+    except ValueError:
+        return None
+
+
+def _lot_form(lot: Mapping[str, Any]) -> Iterator[str]:
+    drawn = {"Жребий": dict} if "Жребий" in lot else {}
+    if not _shaped(lot, _LOT_FIELDS | drawn):
+        yield "The file has a field missing, extra or of another type"
+        return
+    yield from _list_form(lot["Список"])
+    if drawn:
+        yield from _draw_form(lot["Жребий"])
+
+
+def _list_form(the_list: Any) -> Iterator[str]:
+    if not _shaped(the_list, _LIST_FIELDS):
+        yield "The list has a field missing, extra or of another type"
+        return
+    if not _is_hex64(the_list["КонтрольнаяСуммаСметыSHA256"]):
+        yield "КонтрольнаяСуммаСметыSHA256 is not a SHA-256"
+    if the_list["ОтпечатокПрошлогоСписка"] and not _is_hex64(the_list["ОтпечатокПрошлогоСписка"]):
+        yield "ОтпечатокПрошлогоСписка is not a SHA-256"
+    if _day_of(the_list["ДатаРегистрации"]) is None:
+        yield f"ДатаРегистрации is no date: {the_list['ДатаРегистрации']!r}"
+    if not all(isinstance(name, str) for name in the_list["СтрокиЖурналаВнеСметы"]):
+        yield "СтрокиЖурналаВнеСметы must be texts"
+    acts = the_list["Акты"]
+    if not acts or not all(
+        _shaped(act, _LISTED_ACT) and _is_hex64(act["КонтрольнаяСуммаАктаSHA256"]) for act in acts
+    ):
+        yield "Every act of the list needs its НомерАкта, ДатаАкта and КонтрольнаяСуммаАктаSHA256"
+    if not _sum_of(the_list["ПределПотерьРуб"]):
+        yield f"ПределПотерьРуб must be a sum above zero: {the_list['ПределПотерьРуб']!r}"
+    total = 0
+    for number, row in enumerate(the_list["Позиции"], start=1):
+        money = _sum_of(row["СуммаНаСловеРуб"]) if _shaped(row, _LISTED_POSITION) else None
+        volumes = [row["ОбъемНаСлове"], row["ОбъемСНачала"]] if money is not None else []
+        if (
+            not volumes
+            or not all(map(_VOLUME.fullmatch, volumes))
+            or Fraction(volumes[0]) > Fraction(volumes[1])
+        ):
+            yield f"Position {number} of the list is damaged"
+            return
+        total += money or 0
+    if _sum_of(the_list["ИтогоНаСловеРуб"]) != total or not total:
+        yield f"ИтогоНаСловеРуб {the_list['ИтогоНаСловеРуб']!r} is not the sum of the positions, {_rub(total)}"
+
+
+def _draw_form(facts: Any) -> Iterator[str]:
+    if not _shaped(facts, _DRAW_FIELDS):
+        yield "The draw has a field missing, extra or of another type"
+    elif _day_of(facts["ДатаКурсов"]) is None:
+        yield f"ДатаКурсов is no date: {facts['ДатаКурсов']!r}"
+    elif facts["КурсыРуб"].keys() != set(_CURRENCIES) or not all(
+        isinstance(rate, str) and _RATE.fullmatch(rate) for rate in facts["КурсыРуб"].values()
+    ):
+        yield "КурсыРуб must name the rates of USD, EUR and CNY"
+
+
+def _drawn_again(lot: Mapping[str, Any]) -> list[int]:
+    """The positions the sealed list and the rates choose, by the steps of docs/LOT.md."""
+    the_list, facts = lot["Список"], lot["Жребий"]
+    limit = _kopecks(the_list["ПределПотерьРуб"]) or 0
+    told = [
+        lot["ОтпечатокСпискаSHA256"],
+        facts["ДатаКурсов"],
+        *(facts["КурсыРуб"][name] for name in _CURRENCIES),
+    ]
+
+    def toss(number: int) -> int:
+        """Forty-eight bits for the match that this position enters."""
+        return int.from_bytes(hashlib.sha256(";".join([*told, str(number)]).encode("utf-8")).digest()[:6])
+
+    chosen: set[int] = set()
+    waiting: tuple[int, int] | None = None  # the position whose chance is still open, and that chance
+    for number, row in enumerate(the_list["Позиции"], start=1):
+        money = _kopecks(row["СуммаНаСловеРуб"]) or 0
+        if money == 0:
+            continue
+        parts, over = divmod(money * _PARTS, money + limit)
+        parts += over > 0
+        if waiting is None:
+            waiting = number, parts
+            continue
+        first, open_parts = waiting
+        if open_parts + parts <= _PARTS:
+            stays = toss(number) * (open_parts + parts) < open_parts << 48
+            waiting = first if stays else number, open_parts + parts
+        else:
+            goes = toss(number) * (2 * _PARTS - open_parts - parts) < (_PARTS - parts) << 48
+            chosen.add(first if goes else number)
+            waiting = number if goes else first, open_parts + parts - _PARTS
+    if waiting is not None and toss(len(the_list["Позиции"]) + 1) * _PARTS < waiting[1] << 48:
+        chosen.add(waiting[0])
+    return sorted(chosen)
+
+
+def _draw(lot: Mapping[str, Any]) -> Iterator[str]:
+    """The rates came after the list, no weekday was passed over in silence, and the draw is theirs."""
+    facts = lot["Жребий"]
+    registered, rates = _day_of(lot["Список"]["ДатаРегистрации"]) or 0, _day_of(facts["ДатаКурсов"]) or 0
+    # A rate is set the day before it comes into force, and the list was sealed on the day before that.
+    if not 2 <= rates - registered <= _LONGEST_WAIT_DAYS:
+        yield (
+            f"Rates in force from {facts['ДатаКурсов']} cannot decide a list of "
+            f"{lot['Список']['ДатаРегистрации']}: the first ones set after that day do"
+        )
+        return
+    # Day 1 of the calendar was a Monday.
+    passed = [
+        date.fromordinal(day).isoformat() for day in range(registered + 1, rates - 1) if (day - 1) % 7 < 5
+    ]
+    if facts["БудниБезКурсов"] != passed:
+        yield f"БудниБезКурсов must name the weekdays without rates: {', '.join(passed) or 'none'}"
+    if facts["ПозицииКОбмеру"] != (again := _drawn_again(lot)):
+        yield f"ПозицииКОбмеру do not follow from the list and the rates: they are {again}"
+
+
+def _official(lot: Mapping[str, Any], day: str, rates: Mapping[str, str]) -> Iterator[str]:
+    facts = lot["Жребий"]
+    if (facts["ДатаКурсов"], facts["КурсыРуб"]) != (day, dict(rates)):
+        yield f"The rates of the draw are not those of the file, in force from {day}"
+
+
+def verify_lot_independently(
+    lot_raw: str | bytes, *, official_rates: tuple[str, Mapping[str, str]] | None = None
+) -> NotaryCheckResult:
+    """Check a lot as it is written: the list under its seal and, once drawn, the draw.
+
+    The rates are taken from the file itself; with `official_rates` (the day they are in force from and
+    the rate of each currency, out of the Bank of Russia's own file) they are compared with those.
+    """
+    try:
+        lot = loads_strict(lot_raw)
+    except StrictJsonError as exc:
+        return _answer("NOTARY_REJECTED_STRICT_JSON", 0, [f"Strict I-JSON check failed: {exc}"])
+    if not isinstance(lot, dict) or lot.get("ФорматОбмена") != LOT_FORMAT:
+        return _answer("NOTARY_REJECTED_SCHEMA", 0, [f"The file is not a lot ({LOT_FORMAT})"])
+    drawn = "Жребий" in lot
+    damaged = list(_lot_form(lot))
+    if official_rates is not None and not drawn:
+        damaged.append("The lot has not been drawn yet: there are no rates to compare")
+    if damaged:  # what follows reads these fields
+        return _answer("NOTARY_REJECTED", 1, damaged)
+    if hashlib.sha256(canonical_jcs_bytes(lot["Список"])).hexdigest() != lot["ОтпечатокСпискаSHA256"]:
+        changed = "The list does not match its SHA-256: it was changed after it was sealed"
+        return _answer("NOTARY_REJECTED", 2, [changed])
+    passed, violations = 3, []
+    for check in (_draw(lot), _official(lot, *official_rates) if official_rates else ()) if drawn else ():
+        found = list(check)
+        passed += not found
+        violations += found
+    if violations:
+        return _answer("NOTARY_REJECTED", passed, violations)
+    return _answer("NOTARY_DRAW_VERIFIED" if drawn else "NOTARY_LIST_VERIFIED", passed, [])

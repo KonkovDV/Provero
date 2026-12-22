@@ -13,8 +13,25 @@ import html
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 
+from provero.figures import to_kopeck
 from provero.messages_ru import printable
+
+
+def rub(value: object) -> str:
+    """1234.5 -> 1 234,50 ₽"""
+    whole, kopecks = f"{to_kopeck(Decimal(str(value))):,}".split(".")
+    return f"{whole.replace(',', ' ')},{kopecks} ₽"
+
+
+def ru_day(iso: object) -> str:
+    """2026-01-31 -> 31.01.2026"""
+    try:
+        return date.fromisoformat(str(iso)).strftime("%d.%m.%Y")
+    except ValueError:
+        return str(iso) or "—"
 
 
 class Code(str):
@@ -94,6 +111,7 @@ class Page:
     about: Text
     sections: list[Section]
     closing: list[str]
+    tab: str = "проверка КС-2"  # what a browser's tab says after the name of the program
 
 
 class Renderer(abc.ABC):
@@ -255,7 +273,7 @@ class Html(Renderer):
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
-  <title>Проверо.Строй: проверка КС-2{of}</title>
+  <title>Проверо.Строй: {self.text(page.tab)}{of}</title>
   <style>{_STYLE}  </style>
 </head>
 <body>
