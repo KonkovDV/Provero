@@ -320,6 +320,117 @@ _RULES: tuple[_Wording, ...] = tuple(
             "{jsonwhat}, строка {line}, позиция {col}",
         ),
         (
+            r"^Malformed CSV file: (?P<why>.+)$",
+            "файл CSV повреждён и не читается: {why}",
+        ),
+        (
+            rf"^Malformed XLSX (?P<what>column range|row number|merged range|cell reference)[^:]*: (?P<raw>{_Q})$",
+            "книга Excel повреждена: неверный адрес {raw}. Откройте её в Excel и сохраните заново",
+        ),
+        (
+            r"^XLSX worksheet has (?:row \d+ twice or out of order|merged cells one over another in row \d+|"
+            r"cell .+ twice or out of its row \d+)$",
+            "в книге Excel ячейки одной строки записаны дважды или не по порядку: программа не знает, что "
+            "видит человек. Откройте книгу в Excel и сохраните заново",
+        ),
+        (
+            r"^(?P<file>.+) is not a KS-2 act: it calls itself (?P<what>.+)$",
+            "{file}: это не акт КС-2. Судя по заголовку, это другой документ: справка КС-3, журнал КС-6а или "
+            "смета",
+        ),
+        (
+            r"^(?P<file>.+) is not a KS-6a journal: it calls itself (?P<what>.+)$",
+            "{file}: это не журнал КС-6а. Судя по заголовку, это другой документ: акт, справка или смета",
+        ),
+        (
+            r"^(?P<file>.+) has (?P<n>\d+) sheets with a KS-2 table: save each act as its own file$",
+            "{file}: таблица акта КС-2 есть на нескольких листах ({n}). Сохраните каждый акт отдельным файлом",
+        ),
+        (
+            r"^(?P<file>.+) has (?P<n>\d+) sheets with a KS-6a table: save the whole journal as one sheet$",
+            "{file}: журнал КС-6а разложен по нескольким листам ({n}). Соберите его на одном листе",
+        ),
+        (
+            r"^KS-2 table (?P<file>.+?) does not state the (?:quantity of the work|unit price|cost of the work): "
+            r"(?P<column>.+)$",
+            "{file}: в акте нет нужной графы. Программе нужны количество, цена и стоимость работ по договору: "
+            "в рублях, без НДС, не в базисных ценах и не нарастающим итогом ({column})",
+        ),
+        (
+            r"^(?:KS-2 table )?(?P<file>.+?) has several columns for the (?P<what>.+?): (?P<columns>.+)$",
+            "{file}: подходят сразу несколько граф ({columns}). Оставьте одну",
+        ),
+        (
+            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) calls itself a total and has a quantity and a price of "
+            r"its own$",
+            "{file}, строка {row}: названа итогом, но у неё есть своё количество и цена. Это работа или итог?",
+        ),
+        (
+            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) brings the total down by a coefficient: lines must "
+            r"hold contract prices$",
+            "{file}, строка {row}: итог уменьшен понижающим коэффициентом. Чтобы сверить цены, в строках акта "
+            "должны стоять цены договора, уже с коэффициентом",
+        ),
+        (
+            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) begins another (?:act|table): save each act as its own "
+            r"file$",
+            "{file}: со строки {row} начинается другой акт или другая таблица. Сохраните каждый акт отдельным "
+            "файлом",
+        ),
+        (
+            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) asks for (?P<sum>.+?) outside the work lines and the "
+            r"act's total$",
+            "{file}, строка {row}: сумма {sum} стоит вне строк работ и вне итогов акта. Программа не знает, "
+            "за что её просят заплатить",
+        ),
+        (
+            r"^KS-2 cells (?P<cells>.+) in (?P<file>.+) show other digits than they hold \(a number format\): "
+            r"save the sheet as values and load it again$",
+            "{file}: в ячейках {cells} видно не то число, которое в них записано: так настроен формат. "
+            "Сохраните лист как значения и загрузите снова",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) states only the volume of one period$",
+            "{file}: в журнале есть объём только за один период. Нужен объём с начала строительства",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) has no column of the volume done$",
+            "{file}: в журнале нет графы с выполненным объёмом",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+) has hidden rows with volumes \((?P<rows>.+)\): show or delete them$",
+            "{file}: в журнале скрыты строки с объёмами ({rows}). Покажите их или удалите: скрытый объём нельзя "
+            "ни учесть, ни пропустить",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+), row (?P<row>\d+): a volume of no named work$",
+            "{file}, строка {row}: объём есть, а работа не названа",
+        ),
+        (
+            r"^price_scale must have at most (?P<n>\d+) decimal places$",
+            "--price-scale: не больше {n} знаков после запятой",
+        ),
+        (
+            r"^The copy of the estimate would not keep its positions as the original has them$",
+            "с этим --price-scale позиции сметы с близкими ценами в копии слились бы. Файлы не записаны, "
+            "возьмите другой множитель",
+        ),
+        (
+            r"^The copy would not get the answer of the original: (?P<what>.+)$",
+            "копия получила бы не тот ответ, что оригинал ({what}). Файлы не записаны. Повторите без --salt "
+            "или с другим --price-scale",
+        ),
+        (
+            r"^The folder (?P<dir>.+) already holds other files: (?P<files>.+)$",
+            "в папке {dir} уже лежат другие файлы: {files}. Возьмите пустую папку, чтобы вместе с копией не "
+            "отдать лишнее",
+        ),
+        (
+            rf"^Unsupported (?P<what>KS-2|KS-6a) anonymization format (?P<suffix>{_Q}) "
+            r"\(supported: (?P<formats>.+)\)$",
+            "формат {suffix} не поддерживается, подойдут {formats}",
+        ),
+        (
             r"^KS-6a JSON must be an object of volumes by work code or an array of rows$",
             "журнал КС-6а в JSON должен быть объектом вида «шифр: объём» или списком строк",
         ),
