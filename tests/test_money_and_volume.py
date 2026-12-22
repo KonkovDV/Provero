@@ -162,6 +162,30 @@ def test_any_line_at_the_highest_price_vouches_for_the_price_of_a_correction() -
         assert _audit(_estimate(qty="200", price="5.00"), _act("А", *order), back).verdict == "VERIFIED"
 
 
+def test_volume_goes_back_at_the_price_it_was_billed_at() -> None:
+    gge = _estimate(qty="200", price="100.00")
+    act = _act("А", _line("5", "90.00"), _line("10", "100.00"))
+    back = [_act(f"К{n}", _line("-5", price), corrects="А") for n, price in enumerate(("90.00", "100.00"))]
+    # The lines of the act, returned one by one in any order, and the dearer one in two parts.
+    for corrections in itertools.permutations([*back, _act("К9", _line("-5", "100.00"), corrects="А")]):
+        assert _audit(gge, act, *corrections).verdict == "VERIFIED"
+    # Six cubic metres at 90: the act has five at this price, and the sixth cost 100.
+    more = _audit(gge, act, _act("К", _line("-6", "90.00"), corrects="А"))
+    assert _money(more) == [("К", "STORNO_PRICE_MISMATCH", Decimal("10.00"))]
+    # So do two corrections of three each: what the first has returned is gone.
+    twice = [_act(f"К{n}", _line("-3", "90.00"), corrects="А") for n in (1, 2)]
+    assert _money(_audit(gge, act, *twice)) == [("К2", "STORNO_PRICE_MISMATCH", Decimal("10.00"))]
+
+
+def test_one_cheap_unit_does_not_set_the_price_of_the_rest() -> None:
+    # A unit billed at a kopeck, so that ninety-nine dear ones could go back at it and be billed again.
+    gge = _estimate(qty="200", price="100.00")
+    act = _act("А", _line("1", "0.01"), _line("99", "100.00"))
+    back = _act("К", _line("-99", "0.01"), corrects="А")
+    # One of them goes back at its kopeck; the other 98 cost 9 800 and return 98 kopecks.
+    assert _money(_audit(gge, act, back)) == [("К", "STORNO_PRICE_MISMATCH", Decimal("9799.02"))]
+
+
 def test_a_correction_above_the_price_paid_has_a_finding_and_no_money() -> None:
     # Paid at 100, returned at 110: the customer gets back more than they paid. The documents disagree,
     # so the act is stopped, but nothing is overpaid.

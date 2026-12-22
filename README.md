@@ -162,13 +162,14 @@ docker run --rm --read-only --network none provero:local audit \
 | [rules.py](provero/rules.py) | правила R-01…R-21, каждое отдельной функцией: числа на входе, расхождение на выходе |
 | [audit.py](provero/audit.py) | один проход по актам: накопленные объёмы, суммы актов, переплата |
 | [figures.py](provero/figures.py), [keys.py](provero/keys.py), [grades.py](provero/grades.py) | точные числа и допуски; когда два написания шифра, номера или марки — одно и то же |
-| [tabular_io.py](provero/tabular_io.py) | читает Excel и CSV из 1С, защищён от файлов-ловушек (zip-бомб) |
+| [tabular_io.py](provero/tabular_io.py), [spreadsheet.py](provero/spreadsheet.py) | читают Excel и CSV из 1С, защищены от файлов-ловушек (zip-бомб) |
+| [table_layout.py](provero/table_layout.py), [act_table.py](provero/act_table.py), [journal_table.py](provero/journal_table.py) | понимают таблицы КС-2 и КС-6а: заголовки, итоги, разделы, подписи |
 | [unit_normalizer.py](provero/unit_normalizer.py) | пересчитывает единицы: 100 м³ и м³, т и кг, 1000 шт. и шт. |
 | [kernel.py](provero/kernel.py) | собирает вердикт и применяет лимит, выше которого нужна подпись контролёра |
 | [onec_bridge.py](provero/onec_bridge.py) | пишет протокол для 1С и подписывает его HMAC-SHA256 |
 | [notary.py](provero/notary.py) | независимо проверяет протокол и доказательство записи в журнале |
 | [evidence_ledger.py](provero/evidence_ledger.py) | журнал проверок на дереве Меркла по RFC 6962 и RFC 9162 |
-| [anonymizer.py](provero/anonymizer.py) | обезличивает архив у заказчика так, что находки не меняются |
+| [anonymizer.py](provero/anonymizer.py), [masking.py](provero/masking.py), [price_scale.py](provero/price_scale.py) | обезличивают архив у заказчика так, что находки не меняются, и проверяют это до записи копии |
 | [report_generator.py](provero/report_generator.py) | отчёт для финансового директора в Markdown и HTML |
 | [camel_guard.py](provero/camel_guard.py) | запрещает данным из файла подрядчика менять реквизиты и одобрять платежи; готов к распознаванию сканов |
 

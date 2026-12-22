@@ -355,12 +355,6 @@ EQUIVALENT: dict[tuple[str, str, str], str] = {
         )
         for other in ("if True:", "if len(same) < 3:", "if len(same) <= 2:")
     },
-    (
-        "audit",
-        "_PackageAudit._bill",
-        "if above > ZERO or (above == ZERO and price.unit_size < top.unit_size): → "
-        "if above > ZERO or (above == ZERO and price.unit_size <= top.unit_size):",
-    ): "две равные цены за одну и ту же единицу — это одна цена",
 }
 
 

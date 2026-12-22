@@ -35,6 +35,7 @@ from provero.figures import (
     HALF_KOPECK,
     KOPECK,
     LINE_ARITHMETIC_TOLERANCE_RUB,
+    MAX_FIGURE,
     VAT_TOLERANCE_RUB,
     ZERO,
     ZERO_RUB,
@@ -153,7 +154,9 @@ class PriceScale:
 
     @exact
     def rounded(self, amount: Decimal) -> Decimal:
-        """An amount that nothing is compared with."""
+        """An amount that nothing is compared with. One too big for the check to read stays so."""
+        if amount.copy_abs() >= MAX_FIGURE:
+            return amount
         return (amount * self._factor).quantize(KOPECK, rounding=ROUND_HALF_UP)
 
     @exact

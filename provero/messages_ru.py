@@ -227,6 +227,13 @@ _RULES: tuple[_Wording, ...] = tuple(
             "предъявлены в акте {ref}: сторно по другой цене заблокировано",
         ),
         (
+            rf"^Storno price (?P<price>{_NUM}) / (?P<unit>.*?) does not match price (?P<paid>{_NUM}) / "
+            rf"(?P=unit) of act (?P<ref>{_Q}), which has (?P<left>{_NUM}) (?P=unit) left at the storno price "
+            r"\(price arbitrage blocked\)$",
+            "Сторно возвращает работы по {price} ₽ за {unit}, а предъявлены они в акте {ref} и по "
+            "{paid} ₽: по цене сторно в этом акте остаётся {left} {uq}, остальное возвращают по {paid} ₽",
+        ),
+        (
             rf"^Storno material grade (?P<billed>{_Q}) does not match approved (?P<approved>{_Q})$",
             "Марка материала в сторно {billed} не совпадает с утверждённой {approved}",
         ),

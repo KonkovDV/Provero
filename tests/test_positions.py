@@ -368,12 +368,15 @@ def test_a_correction_returns_the_volume_at_the_price_the_act_billed() -> None:
         ("STORNO_PRICE_MISMATCH", Decimal("240.00"))
     ]
     assert "предъявлены в акте «7»" in detail_ru(wrong.findings[0].detail)
-    # Two prices in one act: the volume goes back at the higher one, or less is returned than was paid.
+    # Two prices in one act: at each goes back what was billed at it, and more only at the higher one.
     two = _act("7", _line(RATE, "5", "460.00"), _line(RATE, "5", "480.00"))
-    assert _found(_audit(gge, two, _storno("7-С", "7", _line(RATE, "-4", "480.00")))) == []
-    assert _found(_audit(gge, two, _storno("7-С", "7", _line(RATE, "-4", "460.00")))) == [
-        ("7-С", "STORNO_PRICE_MISMATCH")
+    for price in ("460.00", "480.00"):
+        assert _found(_audit(gge, two, _storno("7-С", "7", _line(RATE, "-4", price)))) == []
+    more = _audit(gge, two, _storno("7-С", "7", _line(RATE, "-6", "460.00")))
+    assert [(f.finding_type, f.overpayment_rub) for f in more.findings] == [
+        ("STORNO_PRICE_MISMATCH", Decimal("20.00"))
     ]
+    assert "по цене сторно в этом акте остаётся 5 м³" in detail_ru(more.findings[0].detail)
     # For an act of an earlier package only the estimate's price is known.
     earlier = _audit(
         gge, _storno("7-С", "7", _line(RATE, "-4", "460.00")), journal={RATE: "10"}, accepted={"7"}
