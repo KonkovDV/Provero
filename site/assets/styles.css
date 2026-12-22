@@ -110,6 +110,11 @@
   box-sizing: border-box;
 }
 
+/* A range, a law number, «SHA-256»: the build wraps them so that they stay on one line. */
+.nobr {
+  white-space: nowrap;
+}
+
 html {
   scroll-behavior: smooth;
   font-size: 16px;

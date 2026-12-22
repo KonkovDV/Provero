@@ -86,22 +86,22 @@ python -m reliability_lab.runner --enforce-gates --out-dir var/bench
 
 | Критерий | Где ответ |
 | --- | --- |
-| Технологичность и новизна | слайд 3; [каталог правил](RULES.md), [границы версии](../LIMITS.md) |
-| Конкурентные преимущества перед аналогами | слайд 5; записи M-07 и M-11 в [реестре утверждений](../CLAIMS_REGISTRY.md) |
-| Рынок | слайд 6; запись M-09 в [реестре утверждений](../CLAIMS_REGISTRY.md) |
-| Коммерческий потенциал | слайды 4 и 6; [калькулятор на сайте](https://konkovdv.github.io/Provero/#roi), [страница пилота](https://konkovdv.github.io/Provero/pilot.html) |
-| Квалификация команды | слайд 7; [github.com/KonkovDV](https://github.com/KonkovDV), [портфель команды](https://konkovdv.github.io/demo/) |
-| Потенциал защиты ИС: документы, план защиты, права на код и модели | слайд 8; [NOTICE.md](../NOTICE.md), [PROVENANCE.md](../PROVENANCE.md), [LICENSE](../LICENSE) |
+| Технологичность и новизна | слайды 3 и 4; [жребий для обмеров](LOT.md), [каталог правил](RULES.md), [границы версии](../LIMITS.md) |
+| Конкурентные преимущества перед аналогами | слайд 6; записи M-07 и M-11 в [реестре утверждений](../CLAIMS_REGISTRY.md) |
+| Рынок | слайд 7; запись M-09 в [реестре утверждений](../CLAIMS_REGISTRY.md) |
+| Коммерческий потенциал | слайды 5 и 7; [калькулятор на сайте](https://konkovdv.github.io/Provero/#roi), [страница пилота](https://konkovdv.github.io/Provero/pilot.html) |
+| Квалификация команды | слайд 8; [github.com/KonkovDV](https://github.com/KonkovDV), [портфель команды](https://konkovdv.github.io/demo/) |
+| Потенциал защиты ИС: документы, план защиты, права на код и модели | слайд 9; [NOTICE.md](../NOTICE.md), [PROVENANCE.md](../PROVENANCE.md), [LICENSE](../LICENSE) |
 
 ### Критерии 1С: предметная экспертиза
 
 | Критерий | Где ответ |
 | --- | --- |
-| Технологическая и архитектурная экспертиза | слайды 3 и 9; [схема протокола](../schemas/1c_protocol.schema.json), [каталог правил](RULES.md) |
-| Интеграция с платформой и продуктами 1С | слайд 9; [как 1С принимает протокол](../integrations/1c/README.md) |
-| Как продукт усиливает решения 1С | слайд 9; [трудные вопросы, раздел «ИИ и 1С»](QUESTIONS.md) |
-| Включение в экосистему 1С | слайды 9 и 11 |
-| Безопасность, данные, качество, масштабируемость и промышленная готовность | слайд 10 и [техническое приложение](../academy/3-other-programs/1c-ai-challenge/provero-1c-tech-appendix.pdf); [проверка на Astra Linux 1.8](../scripts/astra_check.sh), [большие акты](../reliability_lab/reports/SCALE_REPORT.md), [скорость вызова из 1С](../reliability_lab/reports/SPEED_REPORT.md), [сверка версий](../reliability_lab/reports/differential/492a13b..045a401.md), [SECURITY.md](../SECURITY.md), [справка для службы безопасности](pilot_security_brief.md), [отчёт тест-стенда](../reliability_lab/reports/BENCHMARK_REPORT.md), [отчёт замера модуля подсказок](../reliability_lab/reports/AI_MATCHING_REPORT.md) |
+| Технологическая и архитектурная экспертиза | слайды 3, 4 и 10; [схема протокола](../schemas/1c_protocol.schema.json), [каталог правил](RULES.md) |
+| Интеграция с платформой и продуктами 1С | слайд 10; [как 1С принимает протокол](../integrations/1c/README.md) |
+| Как продукт усиливает решения 1С | слайд 10; [трудные вопросы, раздел «ИИ и 1С»](QUESTIONS.md) |
+| Включение в экосистему 1С | слайды 10 и 13 |
+| Безопасность, данные, качество, масштабируемость и промышленная готовность | слайд 11 и [техническое приложение](../academy/3-other-programs/1c-ai-challenge/provero-1c-tech-appendix.pdf); [проверка на Astra Linux 1.8](../scripts/astra_check.sh), [большие акты](../reliability_lab/reports/SCALE_REPORT.md), [скорость вызова из 1С](../reliability_lab/reports/SPEED_REPORT.md), [сверка версий](../reliability_lab/reports/differential/492a13b..045a401.md), [SECURITY.md](../SECURITY.md), [справка для службы безопасности](pilot_security_brief.md), [отчёт тест-стенда](../reliability_lab/reports/BENCHMARK_REPORT.md), [отчёт замера модуля подсказок](../reliability_lab/reports/AI_MATCHING_REPORT.md) |
 
 ## Словарик
 

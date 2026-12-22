@@ -1,0 +1,442 @@
+/* The decks: pitch.html, pitch-1c.html, pitch-1c-tech.html.
+   A slide is 1280 x 720 px on a wide screen and in the PDF. On a narrow screen it grows downwards and its
+   columns become rows. Red is overpayment, amber is something to look into, green is ours or "all clear";
+   everything else is ink on white. Nothing on a slide is set smaller than 14 px (10.5 pt on paper). */
+
+/* Golos Text, SIL Open Font License 1.1 (fonts/OFL-GolosText.txt). */
+@font-face {
+  font-family: "Golos Text";
+  src: url("fonts/GolosText-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Golos Text";
+  src: url("fonts/GolosText-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Golos Text";
+  src: url("fonts/GolosText-Bold.woff2") format("woff2");
+  font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --ink: #17212f;
+  --ink-2: #394656;
+  --muted: #596676;
+  --line: #d3dae2;
+  --paper: #ffffff;
+  --wash: #f2f5f7;
+  --green: #047857;
+  --green-wash: #e6f4ed;
+  --red: #b42318;
+  --red-wash: #fcebe8;
+  --amber: #8a4b08;
+  --amber-wash: #fcf0da;
+  --night: #0f1a2b;
+  --stage: #0b1220;
+  --font-sans: "Golos Text", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--stage);
+  color: var(--ink);
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The bar with the buttons: never printed. */
+.deck-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 20px;
+  background: rgba(9, 15, 28, 0.96);
+  color: #f4f7fa;
+  /* On a phone the buttons do not fit: the bar scrolls sideways instead of cutting them off. */
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.bar-group { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.bar-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 12px;
+  border: 1px solid #3a475a;
+  border-radius: 8px;
+  background: #1b2637;
+  color: #f4f7fa;
+  font: 600 0.84rem var(--font-sans);
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+.bar-btn:hover { background: #2b394e; }
+.bar-btn-main { background: #047857; border-color: #047857; }
+.bar-btn-main:hover { background: #065f46; }
+.slide-counter { min-width: 3.6em; padding: 0 8px; font-size: 0.86rem; color: #cfd8e2; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.deck-stage { min-height: 100vh; padding: 76px 24px 36px; display: flex; flex-direction: column; align-items: center; gap: 28px; }
+
+/* ---------- A slide ---------- */
+.slide {
+  position: relative;
+  display: none;
+  flex-direction: column;
+  width: 1280px;
+  height: 720px;
+  max-width: calc(100vw - 48px);
+  padding: 38px 64px 28px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+.slide.active, body.mode-all .slide { display: flex; }
+.slide-dark { background: var(--night); color: #f4f7fa; }
+
+.slide-top { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 12px; font-size: 15px; color: var(--muted); }
+.slide-dark .slide-top { color: #a9b6c5; }
+h2.slide-title { max-width: 1130px; margin: 0 0 30px; font-size: 36px; font-weight: 700; line-height: 1.17; letter-spacing: -0.02em; text-wrap: balance; }
+.slide-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 28px; }
+.slide-body.spread { justify-content: space-between; }
+.slide-body.airy { gap: 44px; }
+.slide-foot { margin-top: auto; padding-top: 14px; font-size: 14px; line-height: 1.4; color: var(--muted); }
+.slide-dark .slide-foot { color: #a9b6c5; }
+
+.slide h3 { margin: 0 0 8px; font-size: 22px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; color: var(--ink); }
+.slide-dark h3 { color: #ffffff; }
+.slide p, .slide li { margin: 0; font-size: 19px; line-height: 1.45; color: var(--ink-2); }
+.slide-dark p, .slide-dark li { color: #d9e1ea; }
+.slide p + p { margin-top: 10px; }
+.slide .small { font-size: 16px; line-height: 1.42; color: var(--muted); }
+.slide-dark .small { color: #a9b6c5; }
+.slide .strong { font-weight: 600; color: var(--ink); }
+.slide-dark .strong { color: #ffffff; }
+.slide a { color: var(--green); }
+.slide-dark a { color: #6ee7b7; }
+.slide-foot a, .slide-dark .slide-foot a { color: inherit; }
+.nobr { white-space: nowrap; }
+
+/* Columns: each may shrink below its longest word, so nothing pushes past the slide. */
+.cols-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px; }
+.cols-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px; }
+.cols-wide { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 60px; }
+.stack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+/* Paragraphs set side by side start on one line. */
+.slide .cols-2 > p + p, .slide .cols-3 > p + p { margin-top: 0; }
+
+/* A tinted strip for the one thing the slide should leave behind. */
+.takeaway { padding: 18px 24px; border-radius: 10px; background: var(--wash); }
+.slide .takeaway p { font-size: 20px; color: var(--ink); }
+
+/* ---------- Cover ---------- */
+.cover { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; align-items: center; }
+h1.cover-name { display: flex; align-items: center; gap: 16px; margin: 0 0 24px; font-size: 56px; font-weight: 700; line-height: 1.05; letter-spacing: -0.03em; }
+.cover-name img { flex: none; width: 58px; height: 58px; }
+.slide .cover-lead { font-size: 29px; font-weight: 600; line-height: 1.28; color: #ffffff; text-wrap: balance; }
+.slide .cover-lead + p { margin-top: 18px; }
+.slide .cover-people { margin-top: 32px; font-weight: 600; color: #ffffff; }
+
+/* The act on the cover: a sheet of paper with what the program found on it. */
+.sheet { margin: 0; padding: 28px 30px 26px; border-radius: 4px; background: #ffffff; color: var(--ink); box-shadow: 0 26px 60px rgba(0, 0, 0, 0.4); }
+.sheet figcaption { margin-bottom: 14px; font-size: 20px; font-weight: 700; }
+.sheet table { width: 100%; border-collapse: collapse; font-size: 17px; line-height: 1.35; }
+.sheet th { padding: 0 8px 8px; font-size: 14px; font-weight: 400; color: var(--muted); text-align: right; vertical-align: bottom; }
+.sheet td { padding: 13px 8px; border-top: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sheet th:first-child, .sheet td:first-child { padding-left: 0; text-align: left; white-space: normal; }
+.sheet .bad { background: var(--red-wash); color: var(--red); font-weight: 700; }
+.sheet .ask { background: var(--amber-wash); color: var(--amber); font-weight: 700; }
+.slide .sheet .verdict, .deck-read .slide .sheet .verdict { margin-top: 20px; font-size: 24px; font-weight: 700; color: var(--red); }
+.slide .sheet p { margin-top: 6px; font-size: 17px; color: var(--ink-2); }
+.slide .sheet .small { margin-top: 14px; font-size: 14px; color: var(--muted); }
+
+/* ---------- Large figures ---------- */
+.figure-num { margin-bottom: 14px; font-size: 62px; font-weight: 700; line-height: 1; letter-spacing: -0.035em; white-space: nowrap; font-variant-numeric: proportional-nums; }
+.figure-num.mid { font-size: 42px; letter-spacing: -0.03em; }
+.red { color: var(--red); }
+.amber { color: var(--amber); }
+.green { color: var(--green); }
+
+/* A list of facts, each with its figure on the left. */
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px 24px; align-items: baseline; margin: 0; }
+.facts dt { font-size: 32px; font-weight: 700; letter-spacing: -0.025em; white-space: nowrap; }
+.facts dd { margin: 0; font-size: 17px; line-height: 1.42; color: var(--ink-2); }
+
+/* ---------- The way of an act: three papers, the program, two answers ---------- */
+.scheme { display: grid; grid-template-columns: 262px 32px minmax(0, 1fr) 32px 416px; gap: 16px; align-items: center; }
+.scheme-arrow { font-size: 30px; text-align: center; color: var(--green); }
+.papers { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.slide .papers li { padding: 13px 18px 14px; border: 1px solid var(--line); border-radius: 4px; background: #ffffff; box-shadow: 0 3px 8px rgba(15, 26, 43, 0.09); font-size: 17px; line-height: 1.35; }
+.papers .strong { display: block; font-size: 20px; }
+.engine { padding: 26px 28px 28px; border-radius: 12px; background: var(--night); }
+.slide .engine h3 { display: flex; align-items: center; gap: 10px; font-size: 24px; color: #ffffff; }
+.engine img { width: 30px; height: 30px; }
+.slide .engine p { color: #d9e1ea; }
+.answers { display: flex; flex-direction: column; gap: 14px; }
+.answer { padding: 18px 22px 20px; border-radius: 10px; }
+.answer-stop { background: var(--red-wash); }
+.answer-pay { background: var(--green-wash); }
+.answer-stop h3 { color: var(--red); }
+.answer-pay h3 { color: var(--green); }
+
+/* ---------- Steps with arrows ---------- */
+.flow { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 56px; margin: 0; padding: 0; list-style: none; }
+.flow > li { position: relative; }
+.flow > li + li::before { content: "→"; position: absolute; left: -42px; top: -2px; font-size: 26px; line-height: 1.2; color: var(--green); }
+.slide-dark .flow > li + li::before { color: #6ee7b7; }
+
+/* Numbered points. */
+.points { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: point; }
+.points > li { position: relative; padding-left: 38px; counter-increment: point; }
+.points > li::before { content: counter(point); position: absolute; left: 0; top: 0; font-weight: 700; font-size: 1.15em; line-height: 1.25; color: var(--green); }
+.slide-dark .points > li::before { color: #6ee7b7; }
+.points.titled { gap: 22px; }
+.points.titled h3 { margin-bottom: 3px; }
+.slide ul.plain { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 0; list-style: none; }
+
+/* A picture of the real report. */
+.shot { margin: 0; }
+.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 28px rgba(15, 26, 43, 0.14); }
+.slide .shot .small { margin-top: 12px; }
+
+/* ---------- Charts ---------- */
+.chart { display: block; width: 100%; height: auto; }
+.chart-title { margin-bottom: 14px; }
+.slide .chart + .small { margin-top: 16px; }
+
+/* ---------- A sum written out: buyers x price = market ---------- */
+.sum { display: grid; grid-template-columns: minmax(0, 0.8fr) auto minmax(0, 1.1fr) auto minmax(0, 1.05fr); gap: 26px; }
+.sum .figure-num { font-size: 56px; }
+.sum-sign { font-size: 38px; line-height: 56px; color: var(--muted); }
+/* Figures to compare with, under a hairline. */
+.ruled { padding-top: 30px; border-top: 1px solid var(--line); }
+
+/* ---------- Tables ---------- */
+.scroll { overflow-x: auto; }
+.scroll:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 18px; line-height: 1.38; }
+.tbl th { padding: 0 20px 10px 0; font-size: 15px; font-weight: 400; color: var(--muted); text-align: left; vertical-align: bottom; }
+.tbl td { padding: 13px 20px 13px 0; border-top: 1px solid var(--line); color: var(--ink-2); vertical-align: top; }
+.tbl td:first-child { font-weight: 600; color: var(--ink); }
+.tbl th:last-child, .tbl td:last-child { padding-right: 0; }
+.tbl .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tbl tr.ours td { background: var(--green-wash); color: var(--ink); border-top-color: transparent; }
+.tbl tr.ours td:first-child { padding-left: 16px; border-radius: 10px 0 0 10px; }
+.tbl tr.ours td:last-child { padding-right: 16px; border-radius: 0 10px 10px 0; }
+.tbl.big td { font-size: 20px; padding-top: 16px; padding-bottom: 16px; }
+
+/* ---------- The plan: columns of revenue, the text of each period under its column ---------- */
+.plan-text { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; }
+.plan-text h3 { margin-bottom: 6px; font-size: 21px; }
+.slide .plan-text p { font-size: 18px; }
+
+/* ---------- People ---------- */
+.person { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 26px; align-items: center; }
+.person img { display: block; width: 148px; height: 148px; border-radius: 50%; }
+.person h3 { margin-bottom: 2px; font-size: 24px; }
+.person .small { margin-bottom: 8px; }
+.slide .person p + p { margin-top: 0; }
+
+/* ---------- Closing slide ---------- */
+.asks.points { gap: 26px; }
+.asks > li { padding-left: 44px; }
+.slide .asks h3 { margin-bottom: 5px; font-size: 25px; }
+.contact-card { align-self: start; padding: 26px 30px 28px; border-radius: 12px; background: rgba(255, 255, 255, 0.07); }
+.contact-card .qr { margin-bottom: 20px; }
+.slide .contact-card p { margin: 0 0 5px; font-size: 20px; color: #ffffff; }
+.contact-card a { color: inherit; text-decoration: none; }
+.qr { width: 178px; }
+.qr img { display: block; width: 100%; height: auto; padding: 6px; border-radius: 8px; background: #ffffff; }
+
+/* ---------- Decks that are read rather than shown: «1С / AI StartUP Challenge» and its appendix ---------- */
+.deck-read .slide { padding: 32px 56px 22px; }
+.deck-read .slide-top { margin-bottom: 8px; }
+.deck-read h2.slide-title { max-width: 1168px; margin-bottom: 22px; font-size: 31px; line-height: 1.18; }
+.deck-read .slide-body { gap: 20px; }
+.deck-read .slide h3 { margin-bottom: 6px; font-size: 19px; }
+.deck-read .slide p, .deck-read .slide li { font-size: 16.5px; line-height: 1.43; }
+.deck-read .slide p + p { margin-top: 8px; }
+.deck-read .slide .cols-2 > p + p, .deck-read .slide .cols-3 > p + p { margin-top: 0; }
+.deck-read .slide .small { font-size: 15px; }
+.deck-read .cols-2 { gap: 44px; }
+.deck-read .cols-3 { gap: 34px; }
+.deck-read .cols-wide { gap: 44px; }
+.deck-read .stack { gap: 16px; }
+.deck-read .slide .stack > p + p { margin-top: 0; }
+.deck-read .tbl { font-size: 16px; }
+.deck-read .tbl td { padding-top: 10px; padding-bottom: 10px; }
+.deck-read .tbl th { padding-bottom: 7px; font-size: 14.5px; }
+.deck-read .tbl.roomy { font-size: 17px; }
+.deck-read .tbl.roomy td { padding-top: 14px; padding-bottom: 14px; }
+.deck-read .figure-num { margin-bottom: 8px; font-size: 44px; }
+.deck-read .sum { grid-template-columns: minmax(0, 1.08fr) auto minmax(0, 1.12fr) auto minmax(0, 1fr); gap: 20px; }
+.deck-read .sum-sign { font-size: 32px; line-height: 44px; }
+.deck-read .takeaway { padding: 14px 20px; }
+.deck-read .slide .takeaway p { font-size: 16.5px; }
+.deck-read .slide .asks-row h3 { font-size: 22px; }
+.deck-read .slide .asks-row p { font-size: 18.5px; }
+.deck-read .slide-body.airy { gap: 34px; }
+.deck-read .sum .figure-num { font-size: 50px; }
+.deck-read .facts { gap: 14px 20px; }
+.deck-read .facts dt { font-size: 28px; }
+.deck-read .facts dd { font-size: 16.5px; }
+.deck-read .flow { gap: 44px; }
+.deck-read .flow > li + li::before { left: -33px; font-size: 22px; }
+.deck-read .points { gap: 10px; }
+.deck-read .points > li { padding-left: 30px; }
+.deck-read .person { grid-template-columns: 124px minmax(0, 1fr); gap: 22px; align-items: start; }
+.deck-read .person img { width: 124px; height: 124px; }
+.deck-read .person h3 { font-size: 21px; }
+.deck-read .plan-text { gap: 24px; }
+.deck-read .slide .plan-text p { font-size: 16.5px; }
+.deck-read .plan-text h3 { font-size: 18px; }
+
+/* The first slide: five sentences about the project beside the act, who applies in a row below. */
+.deck-read h1.cover-name { margin-bottom: 14px; font-size: 48px; }
+.deck-read .cover-name img { width: 50px; height: 50px; }
+.deck-read .slide .cover-lead { font-size: 24px; }
+.deck-read .cover { gap: 56px; }
+.summary { display: flex; flex-direction: column; gap: 9px; margin: 20px 0 0; padding: 0; list-style: none; }
+.deck-read .slide .summary li { font-size: 17px; line-height: 1.41; color: #dfe6ee; }
+.about-row { display: grid; grid-template-columns: 1.25fr 1fr 1.35fr 0.9fr; gap: 32px; margin: 0; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.18); }
+.about-row dt { font-size: 14.5px; color: #a9b6c5; }
+.about-row dd { margin: 2px 0 0; font-size: 16.5px; line-height: 1.38; color: #ffffff; }
+
+/* A term and what stands behind it. */
+.terms { display: grid; grid-template-columns: 210px minmax(0, 1fr); margin: 0; font-size: 16.5px; line-height: 1.42; }
+.cols-2 .terms { grid-template-columns: 186px minmax(0, 1fr); align-content: start; }
+.cols-wide .terms { grid-template-columns: 158px minmax(0, 1fr); align-content: start; }
+.terms dt, .terms dd { margin: 0; padding: 9px 0; border-top: 1px solid var(--line); }
+.terms dt { font-weight: 600; color: var(--ink); }
+.terms dd { color: var(--ink-2); }
+.terms.larger { font-size: 17.5px; }
+.terms.fields { grid-template-columns: 250px minmax(0, 1fr); font-size: 15.5px; }
+.terms.fields dt, .terms.fields dd { padding: 8px 0; }
+
+/* A few lines of the 1C module. */
+.code { margin: 0; padding: 16px 20px 18px; border-radius: 10px; background: var(--night); color: #e4eaf1; font: 15px/1.5 "Liberation Mono", "DejaVu Sans Mono", Consolas, Menlo, monospace; white-space: pre-wrap; }
+.code .remark { color: #8fd3b6; }
+.call { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); border-radius: 10px; background: var(--wash); }
+.reply { padding: 16px 24px; }
+.slide .reply .verdict, .deck-read .slide .reply .verdict { margin: 6px 0 2px; font-size: 24px; font-weight: 700; color: var(--red); }
+
+/* Two paths of a line of the act: by the rules and through the model. */
+.lane { padding: 16px 20px 18px; border-radius: 10px; background: var(--wash); }
+.lane-rules { background: var(--green-wash); }
+.lane .flow { margin-top: 8px; }
+.deck-read .slide .lane li { font-size: 16.5px; color: var(--ink); }
+
+/* The words of the demo act beside its bar. */
+.legend { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.legend li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 12px; }
+.swatch { width: 14px; height: 14px; margin-top: 5px; border-radius: 3px; }
+.swatch-red { background: #dc2626; }
+.swatch-amber { background: #d97706; }
+
+/* What is done and what is planned. */
+.state { display: inline-block; padding: 1px 10px 2px; border-radius: 999px; font-size: 14.5px; font-weight: 600; white-space: nowrap; }
+.state-done { background: var(--green-wash); color: var(--green); }
+.state-plan { background: #e8ecf1; color: #3a4757; }
+.state-stop { background: var(--red-wash); color: var(--red); }
+
+/* Contacts with the QR code. */
+.contacts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 48px; align-items: center; }
+.about { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px 34px; margin: 0; font-size: 24px; line-height: 1.35; }
+.about dt { color: #a9b6c5; }
+.about dd { margin: 0; color: #ffffff; }
+.contacts .qr { width: 232px; }
+
+/* ---------- Screens ---------- */
+@media screen and (max-width: 1340px) {
+  .bar-btn { padding: 6px 10px; font-size: 0.8rem; }
+  .slide, .deck-read .slide { height: auto; min-height: 620px; padding: 32px 40px 26px; }
+  .slide-foot { margin-top: 0; padding-top: 26px; }
+  .sheet td { white-space: normal; }
+}
+
+@media screen and (max-width: 900px) {
+  h2.slide-title br { display: none; }
+  .scheme, .about-row { grid-template-columns: minmax(0, 1fr); }
+  .scheme-arrow { transform: rotate(90deg); }
+  .cols-2 .terms, .cols-wide .terms, .terms.fields { grid-template-columns: minmax(0, 1fr); }
+  .cover, .call, .cols-2, .cols-3, .cols-wide, .sum, .plan-text, .contacts, .terms { grid-template-columns: minmax(0, 1fr); }
+  .cover, .cols-2, .cols-3, .cols-wide, .plan-text { gap: 28px; }
+  .sum { gap: 10px; }
+  .sum-sign, .deck-read .sum-sign { line-height: 1; }
+  .terms dd { padding-top: 0; border-top: 0; }
+  .flow, .deck-read .flow { grid-auto-flow: row; gap: 38px; }
+  .flow > li + li::before, .deck-read .flow > li + li::before { content: "↓"; left: 0; top: -33px; }
+  h1.cover-name { font-size: 42px; }
+  h2.slide-title, .deck-read h2.slide-title { font-size: 26px; }
+  .figure-num { font-size: 48px; }
+  .slide .cover-lead { font-size: 24px; }
+  .slide, .deck-read .slide { padding: 26px 24px 22px; }
+}
+
+@media screen and (max-width: 480px) {
+  .slide, .deck-read .slide { padding: 24px 18px 20px; }
+  h1.cover-name { gap: 10px; font-size: 32px; }
+  .cover-name img { width: 40px; height: 40px; }
+  h2.slide-title, .deck-read h2.slide-title { font-size: 22px; }
+  .figure-num, .deck-read .figure-num, .figure-num.mid { font-size: 36px; }
+  .person, .deck-read .person { grid-template-columns: 88px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .person img, .deck-read .person img { width: 88px; height: 88px; }
+  .facts, .about { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .facts dd, .about dd { margin-bottom: 14px; }
+  .sheet { padding: 20px 16px; }
+  .sheet table { font-size: 15px; }
+  .sheet td, .sheet th { padding-left: 4px; padding-right: 4px; }
+}
+
+/* A reader who asked the system for less motion gets none. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* ---------- PDF: one slide a page, 16:9 ---------- */
+@page { size: 1280px 720px; margin: 0; }
+
+@media print {
+  html, body {
+    width: 1280px;
+    margin: 0;
+    padding: 0;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .deck-bar { display: none !important; }
+  .deck-stage { display: block !important; padding: 0 !important; }
+  .slide {
+    display: flex !important;
+    width: 1280px !important;
+    height: 720px !important;
+    max-width: none !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    break-after: page;
+    page-break-after: always;
+  }
+  .slide:last-child { break-after: auto; page-break-after: auto; }
+}

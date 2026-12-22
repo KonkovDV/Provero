@@ -31,8 +31,10 @@ was built from. One CSP serves every page but the demo, whose policy also lets W
 
 A page outside the menu, such as `pitch-1c.html` (the deck for «1С / AI StartUP Challenge»), goes
 into `UNLISTED` in `scripts/build_site.py`: it is built, put in the sitemap and checked in the
-browser like the pages of the menu. A deck page shares `pitch.css` and `pitch.js`; its own layouts
-live in a stylesheet of its own (`pitch-1c.css`), and `scripts/export_pitch_pdf.py --deck` prints it.
+browser like the pages of the menu. The three decks share `deck.css` and `pitch.js`; the ones that are
+read rather than shown add the class `deck-read`. `scripts/export_pitch_pdf.py --deck` prints a deck and
+refuses it when a line is smaller than 14 px, a slide carries too many words, or the text runs over the
+footer.
 
 ## The demo page runs the program
 

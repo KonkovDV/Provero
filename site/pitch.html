@@ -1,13 +1,13 @@
 <!--page
 title: Слайды «Проверо.Строй» — Академия инноваторов, 11-й поток
-description: Презентация «Проверо.Строй»: проверка акта КС-2 до оплаты в 1С. Слайды в браузере с сохранением в PDF 16:9.
+description: Презентация «Проверо.Строй»: проверка акта КС-2 до оплаты в 1С. Одиннадцать слайдов, PDF 16:9.
 layout: deck
-styles: pitch.css
+styles: deck.css
 scripts: pitch.js
 -->
   <div class="deck-bar" role="toolbar" aria-label="Управление презентацией">
     <div class="bar-group">
-      <a href="index.html" class="bar-btn">← Витрина</a>
+      <a href="index.html" class="bar-btn">← На сайт</a>
       <button id="btn-prev" class="bar-btn">← Назад</button>
       <span id="counter" class="slide-counter">1 / 11</span>
       <button id="btn-next" class="bar-btn">Далее →</button>
@@ -16,508 +16,296 @@ scripts: pitch.js
     </div>
     <div class="bar-group">
       <a href="demo.html" class="bar-btn">Демо</a>
-      <button id="btn-pdf" class="bar-btn emerald">Сохранить в PDF (16:9)</button>
+      <button id="btn-pdf" class="bar-btn bar-btn-main">Сохранить в PDF</button>
     </div>
   </div>
 
   <main class="deck-stage">
 
-    <!-- 1. Титульный слайд (по памятке Академии) -->
     <section class="slide slide-dark active" data-slide="1">
-      <div class="slide-top">
-        <span class="kicker">Академия инноваторов · 11-й поток · 2027</span>
-        <span class="slide-num-pill">01 / 11</span>
-      </div>
-      <div class="slide-body">
-        <div class="row-hero">
-          <div>
-            <span class="tag u-3f4fa7f">MVP · версия 0.1 · ставится у заказчика, работает без интернета</span>
-            <h1 class="title-hero"><img class="title-mark" src="assets/favicon.svg" alt="" width="64" height="64">Проверо.Строй <span class="u-d276b37">(Provero)</span></h1>
-            <p class="u-59822fa">
-              Проверка актов КС-2 до оплаты в 1С
-            </p>
-            <p class="u-1d30e0e">
-              Программа сверяет акт подрядчика со сметой и с уже оплаченными объёмами и показывает переплату в рублях: лишний объём, завышенную цену, другой материал, ошибки в арифметике. Что измерить на объекте, выбирает жребий, который нельзя подстроить. Суммы считают правила, решение принимает человек.
-            </p>
-            <p class="title-facts">Отрасль — строительство и финансовый контроль · технологии — Python, язык 1С, локальная модель ИИ · права на код у автора</p>
-          </div>
-
-          <div class="u-ca39a2d">
-            <div class="u-9382cdb">Как это работает</div>
-            <div class="u-63bcaca">
-              <div class="u-a242e20">
-                <strong class="u-729d2fa">1. Архив объекта</strong><br>
-                <span class="u-9729620">Смета в XML по схеме Минстроя или в Excel, акты КС-2 и журнал КС-6а в Excel или CSV из 1С</span>
-              </div>
-              <div class="u-8401560">
-                <strong class="u-4fe22d1">2. Проверка на компьютере заказчика</strong><br>
-                <span class="u-1459dfa">Точная арифметика: одни и те же файлы всегда дают один и тот же ответ</span>
-              </div>
-              <div class="u-a242e20">
-                <strong class="u-729d2fa">3. Решение об оплате</strong><br>
-                <span class="u-9729620">Отчёт финансовому директору и протокол для 1С с контрольным кодом: платить или остановить</span>
-              </div>
-            </div>
-          </div>
+      <div class="slide-top"><span id="cover-part">Академия инноваторов, 11-й поток</span><span>1</span></div>
+      <div class="cover">
+        <div>
+          <h1 class="cover-name"><img src="assets/favicon.svg" alt="" width="58" height="58">Проверо.Строй</h1>
+          <p class="cover-lead">Проверяем акт КС-2 до оплаты и показываем, сколько в нём лишнего</p>
+          <p>Программа стоит у заказчика, сверяет акт подрядчика со сметой и прошлыми оплатами и передаёт в 1С ответ: платить или остановить.</p>
+          <p class="cover-people">Дмитрий Коньков и Елена Конькова, Москва</p>
         </div>
+        <figure class="sheet">
+          <figcaption>Акт КС-2 № 7 на {{demo_act_rub}}</figcaption>
+          <table>
+            <thead><tr><th scope="col">Работа</th><th scope="col">по смете</th><th scope="col">уже оплачено</th><th scope="col">в этом акте</th></tr></thead>
+            <tbody>
+              <tr><td>Бетон В25</td><td>{{demo_volume_limit}} м³</td><td>{{demo_volume_limit}} м³</td><td class="bad">{{demo_volume_excess}} м³</td></tr>
+              <tr><td>Арматура</td><td>А500С</td><td>—</td><td class="ask">А400</td></tr>
+            </tbody>
+          </table>
+          <p class="verdict">Оплату остановить</p>
+          <p>{{demo_confirmed_rub}} — за бетон сверх сметы.</p>
+          <p>{{demo_risk_rub}} — под вопросом, марка арматуры не та.</p>
+          <p class="small">Ответ программы на демо-акт, данные модельные</p>
+        </figure>
       </div>
-      <div class="slide-foot">
-        <span>Дмитрий Коньков и Елена Конькова, Москва</span>
-        <span>konkovdv.github.io/Provero</span>
-      </div>
+      <div class="slide-foot">Программа уже работает. Проверить можно в браузере, без регистрации: konkovdv.github.io/Provero/demo.html</div>
     </section>
 
-    <!-- 2. Проблема (по памятке Академии) -->
     <section class="slide" data-slide="2">
-      <div class="slide-top">
-        <span class="kicker">Проблема</span>
-        <span class="slide-num-pill">02 / 11</span>
-      </div>
-      <h2 class="slide-title">Акт КС-2 сверяют со сметой вручную, и пропущенное завышение уходит в оплату</h2>
-      <div class="slide-body">
-        <div class="row-2">
-          <div class="box box-red">
-            <div class="hero-num red">до часа</div>
-            <h3>на ручную проверку одного акта</h3>
-            <p>Инженер сверяет акт со сметой и с прошлыми актами в Excel: разные единицы, объёмы прошлых месяцев, сторно. У застройщика АПРИ на один акт уходило 40–60 минут.</p>
-          </div>
-          <div class="box box-amber">
-            <div class="hero-num">7,1 млрд ₽</div>
-            <h3>нарушений в дорожных контрактах трёх регионов</h3>
-            <p>Столько нашла Счётная палата за 2021–2024 годы. Среди нарушений — завышенные стоимость и объёмы, приёмка и оплата невыполненных работ. Вернули 794,3 млн ₽. После подписания акта деньги возвращают претензией или через суд.</p>
-          </div>
-          <div class="box box-navy">
-            <div class="hero-num light">65 %</div>
-            <h3>долга по проектному финансированию покрывают деньги на эскроу</h3>
-            <p>Так было на 1 октября 2026 года, на 4,4 п. п. меньше, чем в начале года; портфель — <strong>11,6 трлн ₽</strong>. Банк выдаёт кредит траншами, и каждая лишняя выплата подрядчику увеличивает риск банка.</p>
-          </div>
-          <div class="box box-green">
-            <h3>Почему сейчас</h3>
-            <p>С 2026 года работы облагаются НДС 22 %, а многие сметы посчитаны с 20 %: каждый акт нужно сверить по ставке на его дату. И правдоподобный акт или снимок ИИ теперь делает бесплатно: участники опроса УрФУ приняли за настоящие <strong>50,6 %</strong> созданных ИИ снимков стройки.</p>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй</span>
-        <span>Источники: кейс АПРИ (Napoleon IT, 2026), Счётная палата (октябрь 2025), Банк России (декабрь 2026), УрФУ (02.10.2026), 425-ФЗ</span>
-      </div>
-    </section>
-
-    <!-- 3. Решение (по памятке Академии) -->
-    <section class="slide" data-slide="3">
-      <div class="slide-top">
-        <span class="kicker">Решение</span>
-        <span class="slide-num-pill">03 / 11</span>
-      </div>
-      <h2 class="slide-title">Программа считает переплату по документам до копейки и выбирает, что измерить на объекте</h2>
-      <div class="slide-body">
-        <div class="row-3">
-          <div class="box box-green">
-            <span class="tag">РАБОТАЕТ СЕЙЧАС · ВЕРСИЯ 0.1</span>
-            <h3 class="u-d2c171b">Сверка акта со сметой</h3>
-            <ul class="clean">
-              <li>Читает смету в XML по схеме Минстроя или в Excel, акты и журнал КС-6а — в Excel или CSV из 1С.</li>
-              <li>Пересчитывает единицы (100 м³ и м³, т и кг), учитывает <strong>уже оплаченные объёмы</strong> и сторно.</li>
-              <li>Выдаёт отчёт для финансового директора и протокол для 1С с контрольным кодом.</li>
-            </ul>
-          </div>
-          <div class="box box-green">
-            <span class="tag">РАБОТАЕТ СЕЙЧАС · ПРОТОТИП</span>
-            <h3 class="u-d2c171b">Жребий для обмеров</h3>
-            <ul class="clean">
-              <li>Акт сошёлся со сметой, но построен ли объём, известно со слов подрядчика.</li>
-              <li>Программа выбирает по курсам Банка России, <strong>какие позиции измерить</strong>: из акта в 500 строк — {{lot_measured}}.</li>
-              <li>Курсы устанавливают уже после того, как список закрыт: подстроить выбор не может никто.</li>
-              <li>Незамеченная переплата в среднем меньше предела, который назвал заказчик.</li>
-            </ul>
-          </div>
-          <div class="box box-navy">
-            <span class="tag u-ad91cdb">ВТОРАЯ ПОЛОВИНА 2027</span>
-            <h3 class="u-d2c171b">Сканы и расширение для 1С</h3>
-            <ul class="clean">
-              <li>Распознавание сканов актов КС-2 на сервере заказчика. Модель читает текст, суммы и реквизиты остаются за правилами.</li>
-              <li>Расширение 1С, которое само загружает протокол, и хранилище журнала с защитой записей от изменения.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="box u-0b4bc54">
-          <strong class="u-aebf48e">Все {{lab_bad}} синтетических пакетов с ошибкой остановлены, все {{lab_clean}} чистых пропущены — при каждом изменении кода</strong>
-          <span class="u-da20163">Задача на время Академии: <span class="nobr">3–4</span> реальных архива и первый обмер по жребию</span>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · что есть и что будет</span>
-        <span>Работает рядом с 1С, сметной программой и системами управления стройкой</span>
-      </div>
-    </section>
-
-    <!-- 4. Технология (по памятке Академии) -->
-    <section class="slide" data-slide="4">
-      <div class="slide-top">
-        <span class="kicker">Технология</span>
-        <span class="slide-num-pill">04 / 11</span>
-      </div>
-      <h2 class="slide-title">Переплату программа находит в документах. Чего в них не видно, показывает обмер: по жребию завышать невыгодно</h2>
-      <div class="slide-body">
-        <div class="row-hero">
-          <div class="u-ba4e4cf">
-            <div class="box box-red u-01b9273">
-              <div class="u-bb8b38b">
-                <strong class="u-3b747b7">{{demo_confirmed_rub}} — переплата по расчёту</strong>
-                <span class="tag tag-red">ОПЛАТУ ОСТАНОВИТЬ</span>
-              </div>
-              <p class="u-fe7b497">С актом № 7 предъявлено 1 560 м³ бетона В25 при лимите сметы 1 140 м³. Лишние <strong>420&nbsp;м³</strong> видны по документам.</p>
-            </div>
-
-            <div class="box box-amber u-01b9273">
-              <div class="u-bb8b38b">
-                <strong class="u-70d1980">{{demo_risk_rub}} — риск подмены материала</strong>
-                <span class="tag u-c7c8590">ПРОВЕРИТЬ НА ОБЪЕКТЕ</span>
-              </div>
-              <p class="u-fe7b497">В смете арматура <strong>А500С</strong>, в акте — <strong>А400</strong>. Это не арифметика, поэтому сумма стоит отдельно: подмену подтверждает технадзор.</p>
-            </div>
-
-            <figure class="deck-figure">
-              <a class="deck-shot" href="report.html"><img src="assets/demo-report-slide.jpg" alt="Отчёт по демо-акту: оплату остановить; предъявлено 4 598 333,70 ₽, переплата по расчёту 1 365 000,00 ₽, резерв 485 000,06 ₽" width="715" height="185"></a>
-              <figcaption>Отчёт по демо-акту. 1С получает тот же вывод в протоколе с контрольным кодом.</figcaption>
-            </figure>
-          </div>
-
-          <div class="u-ba4e4cf">
-            <div class="box u-01b9273">
-              <h3 class="lot-title">Средний доход подрядчика от завышения</h3>
-              {{lot_bars}}
-              <p class="lot-note">Учебный акт: измеряют две позиции из четырёх, штраф 1 млн ₽. Доказано: по жребию завышать невыгодно при любом плане подрядчика.</p>
-            </div>
-            <div class="box u-01b9273">
-              <span class="tag tag-navy">СОБСТВЕННАЯ РАЗРАБОТКА</span>
-              <ul class="clean lot-own">
-                <li>Точная сверка сметы, актов и журнала КС-6а</li>
-                <li>Жребий для обмеров и доказательство к нему</li>
-                <li>Защита от подмены правил через файл</li>
-                <li>Обезличивание архива без потери находок</li>
-                <li>Модуль ИИ: позиция сметы для строки без шифра</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · демо-акт с модельными данными</span>
-        <span>Демо без регистрации: konkovdv.github.io/Provero/demo.html</span>
-      </div>
-    </section>
-
-    <!-- 5. Объём рынка (по памятке Академии) -->
-    <section class="slide" data-slide="5">
-      <div class="slide-top">
-        <span class="kicker">Рынок</span>
-        <span class="slide-num-pill">05 / 11</span>
-      </div>
-      <h2 class="slide-title">Доступный рынок в России — 8–20 млрд ₽ в год. Цель 2027 года — годовые контракты на 15–25 млн ₽ в Москве</h2>
-      <div class="slide-body">
-        <div class="row-3">
-          <div class="box box-green">
-            <div class="hero-num green">8–20</div>
-            <h3>млрд ₽ в год · доступный рынок</h3>
-            <p>Около <strong>2 500</strong> средних и крупных застройщиков, технических заказчиков, строительного контроля и банков 214-ФЗ, умноженные на подписку <strong>3,0–7,8 млн ₽</strong> в год.</p>
-          </div>
-          <div class="box">
-            <div class="hero-num">15–25</div>
-            <h3>млн ₽ в год · контракты 2027 года</h3>
-            <p>3–5 годовых контрактов в Москве после первых аудитов архива: застройщики с проектным финансированием, технические заказчики, подрядчики реновации.</p>
-          </div>
-          <div class="box box-navy">
-            <div class="hero-num light">663 млн $</div>
-            <h3>Спрос в мире</h3>
-            <p>Столько <strong>Oracle заплатила за Textura</strong>, сервис оплаты строительных работ (2016). <strong>Trimble купила Document Crunch</strong> за 246,4 млн $ (2026), <strong>Trunk Tools</strong> привлекла 40 млн $ (2025). КС-2, сметы Минстроя и 1С — наша территория.</p>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · оценка снизу вверх</span>
-        <span>Источники: Oracle (2016), Trimble (2026), Trunk Tools (2025); число организаций — наша оценка</span>
-      </div>
-    </section>
-
-    <!-- 6. Конкуренты (по памятке Академии) -->
-    <section class="slide" data-slide="6">
-      <div class="slide-top">
-        <span class="kicker">Конкуренты</span>
-        <span class="slide-num-pill">06 / 11</span>
-      </div>
-      <h2 class="slide-title">«Проверо.Строй» проверяет акт у заказчика без интернета, по правилам, и отдаёт в 1С протокол с контрольным кодом</h2>
-      <div class="slide-body">
-        <table class="deck-table">
-          <thead>
-            <tr>
-              <th>Что это</th>
-              <th>Кто в России</th>
-              <th>Что нужно для старта</th>
-              <th>Как проверяют акт до оплаты</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>Excel и сметчик</strong></td>
-              <td>у каждого заказчика</td>
-              <td>уже есть</td>
-              <td class="no">Вручную, до часа на акт</td>
-            </tr>
-            <tr>
-              <td><strong>Сметные программы и учёт</strong></td>
-              <td>ГРАНД-Смета, Smeta.RU, 1С:Смета, 1С:УСО</td>
-              <td>уже стоят</td>
-              <td class="no">Только акт, собранный в той же программе из той же сметы</td>
-            </tr>
-            <tr>
-              <td><strong>Системы управления стройкой и BIM</strong></td>
-              <td>Pragmacore, ЦУС, Экзон, Sarex, Tangl, Larix</td>
-              <td>внедрение и подключение подрядчиков</td>
-              <td class="no">Если все подрядчики работают в этой системе</td>
-            </tr>
-            <tr>
-              <td><strong>Распознавание первички</strong></td>
-              <td>1С:РПД, Entera</td>
-              <td>подключение к 1С</td>
-              <td class="no">Вводят документы в 1С; со сметой и журналом КС-6а сверяет человек</td>
-            </tr>
-            <tr>
-              <td><strong>Сопоставление актов со сметой с ИИ</strong></td>
-              <td>Napoleon IT (кейс АПРИ), AIARM</td>
-              <td>проект или подключение</td>
-              <td class="no">Языковыми моделями; работу без сети и протокол для 1С не заявляют</td>
-            </tr>
-            <tr class="win-row">
-              <td>Проверка акта до оплаты у заказчика</td>
-              <td>Проверо.Строй</td>
-              <td class="yes">обезличенный архив, ответ за 48 часов</td>
-              <td class="yes">Без сети, по правилам, с журналом КС-6а, жребием для обмеров и протоколом для 1С</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · конкуренты в России</span>
-        <span>Источники: сайты компаний, кейс АПРИ (Napoleon IT, 2026)</span>
-      </div>
-    </section>
-
-    <!-- 7. Бизнес-модель (по памятке Академии) -->
-    <section class="slide" data-slide="7">
-      <div class="slide-top">
-        <span class="kicker">Бизнес-модель</span>
-        <span class="slide-num-pill">07 / 11</span>
-      </div>
-      <h2 class="slide-title">Годовая подписка по числу актов. При оплатах 2 млрд ₽ в год она окупается, если заказчик удержит переплату от 0,21 %</h2>
-      <div class="slide-body">
-        <div class="row-2">
-          <div class="box">
-            <span class="tag tag-navy">ТАРИФ 1 · СРЕДНИЙ ЗАСТРОЙЩИК ИЛИ ТЕХЗАКАЗЧИК</span>
-            <div class="u-db1ae81">
-              <div class="hero-num">3,0–4,2 млн ₽</div>
-              <span class="tag">50–100 актов в месяц</span>
-            </div>
-            <p class="u-9552c3a">в год, или 250–350 тыс. ₽ в месяц; программа устанавливается у заказчика</p>
-            <ul class="clean">
-              <li>Это акты 2–5 объектов.</li>
-              <li>Калькулятор на сайте считает окупаемость для любого объёма оплат.</li>
-            </ul>
-          </div>
-
-          <div class="box box-navy">
-            <span class="tag u-ad91cdb">ТАРИФ 2 · КРУПНЫЙ ЗАСТРОЙЩИК ИЛИ БАНК 214-ФЗ</span>
-            <div class="u-db1ae81">
-              <div class="hero-num light">6,6–7,8 млн ₽</div>
-              <span class="tag u-ad91cdb">200–300 актов в месяц</span>
-            </div>
-            <p class="u-f6179b4">в год: 350 тыс. ₽ в месяц плюс 1 000 ₽ за акт</p>
-            <ul class="clean">
-              <li>Цены — гипотезы: проверяем их в интервью и на первых аудитах.</li>
-              <li>Продукт ставится коробкой, заказная разработка — не больше <strong>20 %</strong> выручки.</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · цены до первых аудитов</span>
-        <span>Вход — аудит архива за 48 часов: 200 тыс. ₽ для первых двух заказчиков, дальше 400–500 тыс. ₽</span>
-      </div>
-    </section>
-
-    <!-- 8. Бизнес-модель (по памятке Академии) -->
-    <section class="slide" data-slide="8">
-      <div class="slide-top">
-        <span class="kicker">Как продаём</span>
-        <span class="slide-num-pill">08 / 11</span>
-      </div>
-      <h2 class="slide-title">Первая продажа — аудит архива за 48 часов: заказчику ничего не нужно подключать к 1С</h2>
-      <div class="slide-body">
-        <div class="box box-green u-c79b155">
+      <div class="slide-top"><span>Проблема</span><span>2</span></div>
+      <h2 class="slide-title">Акт сверяют со сметой вручную, и завышение уходит в оплату</h2>
+      <div class="slide-body spread">
+        <div class="cols-3">
           <div>
-            <span class="tag">АУДИТ АРХИВА ЗА 48 ЧАСОВ · БЕЗ ДОСТУПА К 1С</span>
-            <h3 class="u-8a77e5a">Проверяем архив одного завершённого объекта у заказчика</h3>
-            <p>Заказчик обезличивает смету и акты на своём компьютере и передаёт нам копию. Через 48 часов он получает отчёт: каждое расхождение с суммой и пояснением, отдельно переплата по расчёту и риск.</p>
+            <div class="figure-num">40–60 мин</div>
+            <p>уходило на один акт у застройщика АПРИ. Сметчик сводит в Excel разные единицы, прошлые акты и сторно, и пропустить строку легко.</p>
           </div>
-          <div class="u-6745a10">
-            <div class="u-dd37975">200 тыс. ₽</div>
-            <div class="u-c31812c">первые два аудита</div>
-            <div class="u-441fbb2">дальше 400–500 тыс. ₽</div>
-            <div class="u-2f112b8">сумма засчитывается в годовой контракт</div>
+          <div>
+            <div class="figure-num red">7,1 млрд ₽</div>
+            <p>нарушений нашла Счётная палата в дорожных контрактах трёх регионов. Среди них завышенные объёмы и оплата невыполненных работ.</p>
+          </div>
+          <div>
+            <div class="figure-num amber">50,6 %</div>
+            <p>снимков стройки, которые сделал ИИ, участники опроса УрФУ приняли за настоящие. Фотоотчёт подрядчика теперь мало что доказывает.</p>
           </div>
         </div>
+        {{returned_chart}}
+        <div class="takeaway">
+          <p>Когда акт подписан, деньги возвращают претензией или через суд. Проверять надо раньше, до оплаты.</p>
+        </div>
+      </div>
+      <div class="slide-foot">Кейс АПРИ, Napoleon IT, 2026. Счётная палата, октябрь 2025. Уральский федеральный университет, 02.10.2026</div>
+    </section>
 
-        <div class="row-3">
-          <div class="box">
-            <span class="tag tag-navy">КТО ПЛАТИТ</span>
-            <h3 class="u-8a77e5a">Финансовый директор и внутренний контроль</h3>
-            <p>Им нужна проверка, которая не зависит от инженеров, принимавших работы, и от подрядчика.</p>
+    <section class="slide" data-slide="3">
+      <div class="slide-top"><span>Решение</span><span>3</span></div>
+      <h2 class="slide-title">Программа сверяет документы,<br> а что измерить на объекте, решает жребий</h2>
+      <div class="slide-body spread">
+        <div class="scheme">
+          <ul class="papers">
+            <li><span class="strong">Смета</span> сколько и почём можно</li>
+            <li><span class="strong">Журнал КС-6а</span> сколько уже приняли</li>
+            <li><span class="strong">Акт КС-2</span> сколько просят сейчас</li>
+          </ul>
+          <div class="scheme-arrow" aria-hidden="true">→</div>
+          <div class="engine">
+            <h3><img src="assets/favicon.svg" alt="" width="30" height="30">Проверо.Строй</h3>
+            <p>сверяет объёмы, цены, марки, единицы, НДС и арифметику на компьютере заказчика, без интернета</p>
           </div>
-          <div class="box">
-            <span class="tag tag-navy">БАНКИ 214-ФЗ</span>
-            <h3 class="u-8a77e5a">Контроль траншей</h3>
-            <p>Банк выдаёт транши проектного кредита по документам о выполненных работах.</p>
+          <div class="scheme-arrow" aria-hidden="true">→</div>
+          <div class="answers">
+            <div class="answer answer-stop">
+              <h3>Есть лишнее: не платить</h3>
+              <p>В отчёте строка акта, расчёт и сумма.</p>
+            </div>
+            <div class="answer answer-pay">
+              <h3>Документы сошлись: измерить</h3>
+              <p>Из 500 строк жребий выбирает {{lot_measured}}, и инженер измеряет их на объекте.</p>
+            </div>
           </div>
-          <div class="box">
-            <span class="tag">СТРОИТЕЛЬНЫЙ КОНТРОЛЬ</span>
-            <h3 class="u-8a77e5a">Меньше ручной арифметики</h3>
-            <p>Единицы, арифметику и накопленные объёмы проверяет программа, инженер смотрит только на расхождения.</p>
+        </div>
+        <div class="cols-2">
+          <p><span class="strong">Уже работает:</span> сверка, протокол для 1С с контрольным кодом, прототип жребия. Из {{lab_construction}} проверочных пакетов программа остановила все {{lab_bad}} с ошибками и пропустила все {{lab_clean}} чистых.</p>
+          <p><span class="strong">Сделаем во второй половине 2027 года:</span> чтение сканов и расширение, с которым 1С забирает протокол сама.</p>
+        </div>
+      </div>
+      <div class="slide-foot">Смета и акты читаются из XML по схеме Минстроя, Excel и CSV</div>
+    </section>
+
+    <section class="slide" data-slide="4">
+      <div class="slide-top"><span>Технология</span><span>4</span></div>
+      <h2 class="slide-title">Жребий делает завышение невыгодным:<br> в среднем подрядчик ничего не выигрывает</h2>
+      <div class="slide-body spread">
+        <div class="cols-wide">
+          <div>
+            <h3 class="chart-title">Сколько в среднем приносит завышение</h3>
+            {{lot_bars}}
+            <p class="small">Учебный акт на 4,3 млн ₽, четыре позиции, две измеряют. Штраф за завышение — 1 млн ₽. Подрядчик знает правила и выбирает лучший для себя план.</p>
+          </div>
+          <ol class="points">
+            <li>В день регистрации акта список позиций закрывают контрольной суммой. Чем дороже позиция, тем выше её шанс.</li>
+            <li>Выбор делают курсы Банка России, установленные уже после этого дня. Подстроить его не может никто.</li>
+            <li>Инженер измеряет только то, что выпало. Невыгодность завышения доказана теоремой, первый обмер проведём в пилоте.</li>
+          </ol>
+        </div>
+        <div class="takeaway">
+          <p><span class="strong">Сделали сами:</span> сверку, жребий, защиту от подмены правил через файл, обезличивание архива и модуль ИИ, который ищет в смете строку без шифра. Язык — Python без сторонних пакетов и встроенный язык 1С.</p>
+        </div>
+      </div>
+      <div class="slide-foot">Расчёт и доказательство: github.com/KonkovDV/Provero, docs/LOT.md</div>
+    </section>
+
+    <section class="slide" data-slide="5">
+      <div class="slide-top"><span>Рынок</span><span>5</span></div>
+      <h2 class="slide-title">Рынок в России — 8–20 млрд ₽ в год. В 2027 году берём первые 15–25 млн ₽</h2>
+      <div class="slide-body airy">
+        <div class="sum">
+          <div>
+            <div class="figure-num">2 500</div>
+            <p>застройщиков, технических заказчиков, организаций строительного контроля и банков. Считали снизу вверх.</p>
+          </div>
+          <div class="sum-sign" aria-hidden="true">×</div>
+          <div>
+            <div class="figure-num">3,0–7,8 млн ₽</div>
+            <p>стоит подписка на год: от 50 до 300 актов в месяц.</p>
+          </div>
+          <div class="sum-sign" aria-hidden="true">=</div>
+          <div>
+            <div class="figure-num green">8–20 млрд ₽</div>
+            <p>в год стоит такая проверка по всей России.</p>
+          </div>
+        </div>
+        <div class="cols-3 ruled">
+          <div>
+            <div class="figure-num mid">18,8 трлн ₽</div>
+            <p>строительных работ выполнили в России за 2025 год.</p>
+          </div>
+          <div>
+            <div class="figure-num mid">15–25 млн ₽</div>
+            <p>в год принесут 3–5 контрактов в Москве. Это цель на 2027 год.</p>
+          </div>
+          <div>
+            <div class="figure-num mid">663 млн $</div>
+            <p>заплатила Oracle за Textura, сервис оплаты стройки. Trimble купила Document Crunch за 246,4 млн $.</p>
           </div>
         </div>
       </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · вход без интеграции</span>
-        <span>В 2027 году занимаемся только проверкой КС-2</span>
+      <div class="slide-foot">Росстат через обзор ВШЭ, 27.02.2026. Oracle, 2016. Trimble, 2026</div>
+    </section>
+
+    <section class="slide" data-slide="6">
+      <div class="slide-top"><span>Конкуренты</span><span>6</span></div>
+      <h2 class="slide-title">Наше отличие: суммы по правилам,<br> работа без интернета, протокол для 1С</h2>
+      <div class="slide-body">
+        <div class="scroll" tabindex="0" role="region" aria-label="Кто проверяет акты сейчас">
+          <table class="tbl">
+            <thead><tr><th scope="col">Как проверяют акт</th><th scope="col">Кто</th><th scope="col">Что при этом делает заказчик</th></tr></thead>
+            <tbody>
+              <tr><td>Сметчик в Excel</td><td>у каждого заказчика</td><td>тратит до часа на акт, прошлые акты сверяет глазами</td></tr>
+              <tr><td>Сметная программа, учёт</td><td>ГРАНД-Смета, Smeta.RU, 1С:Смета, 1С:УСО</td><td>акт из чужой программы сверяет сам</td></tr>
+              <tr><td>Система стройки</td><td>Pragmacore, ЦУС, Экзон, Sarex, Tangl, Larix</td><td>переводит в неё всех подрядчиков</td></tr>
+              <tr><td>Распознавание</td><td>1С:РПД, Entera</td><td>получает акт в 1С, а со сметой сверяет сам</td></tr>
+              <tr><td>Языковая модель</td><td>Napoleon IT для АПРИ, AIARM</td><td>перепроверяет ответ модели; о работе без интернета и протоколе для 1С компании не сообщают</td></tr>
+              <tr class="ours"><td>Проверо.Строй</td><td>мы, версия 0.1</td><td>решает, что делать с найденным: сумма и расчёт у него уже есть</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="slide-foot">Сайты компаний, кейс АПРИ (Napoleon IT, 2026)</div>
+    </section>
+
+    <section class="slide" data-slide="7">
+      <div class="slide-top"><span>Бизнес-модель</span><span>7</span></div>
+      <h2 class="slide-title">Подписка окупается, если удержать 0,21 % оплат</h2>
+      <div class="slide-body spread">
+        {{payback_chart}}
+        <div class="scroll" tabindex="0" role="region" aria-label="Цены">
+          <table class="tbl big">
+            <thead><tr><th scope="col">Кому</th><th scope="col">Сколько актов</th><th scope="col">Цена</th></tr></thead>
+            <tbody>
+              <tr><td>Средний застройщик, технический заказчик</td><td>50–100 в месяц</td><td>3,0–4,2 млн ₽ в год</td></tr>
+              <tr><td>Крупный застройщик, банк</td><td>200–300 в месяц</td><td>6,6–7,8 млн ₽ в год</td></tr>
+              <tr><td>Аудит архива, с него начинаем</td><td>один законченный объект</td><td>200 тыс. ₽ первым двум заказчикам, дальше 400–500 тыс. ₽</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Цены закрепим на первых аудитах. Продаём готовую программу, на заказные доработки оставляем до 20 % выручки.</p>
       </div>
     </section>
 
-    <!-- 9. Динамика развития (по памятке Академии) -->
+    <section class="slide" data-slide="8">
+      <div class="slide-top"><span>Как продаём</span><span>8</span></div>
+      <h2 class="slide-title">Начинаем с аудита архива:<br> через 48 часов заказчик читает отчёт</h2>
+      <div class="slide-body spread">
+        <div class="cols-wide">
+          <ol class="points titled">
+            <li><h3>Заказчик обезличивает архив</h3><p>Смету и акты одного законченного объекта, сам, на своём компьютере.</p></li>
+            <li><h3>Мы проверяем копию за 48 часов</h3><p>Названия и реквизиты в ней уже заменены.</p></li>
+            <li><h3>Он читает отчёт</h3><p>Где переплатили, сколько и почему. Спорное вынесено отдельно.</p></li>
+            <li><h3>И решает, нужна ли подписка</h3><p>Если да, цену аудита засчитываем в годовой контракт.</p></li>
+          </ol>
+          <figure class="shot">
+            <img src="assets/demo-report-slide.jpg" alt="Начало отчёта: оплату остановить, предъявлено 4 598 333,70 ₽, переплата 1 365 000,00 ₽, под вопросом 485 000,06 ₽" width="582" height="470">
+            <figcaption class="small">Начало отчёта по демо-акту, данные модельные</figcaption>
+          </figure>
+        </div>
+        <p><span class="strong">Первым платит финансовый директор:</span> ему нужна проверка, не зависящая от подрядчика и от тех, кто принимал работы. Банку она нужна перед каждым траншем, стройконтролю — чтобы проверять больше актов теми же людьми.</p>
+      </div>
+    </section>
+
     <section class="slide" data-slide="9">
-      <div class="slide-top">
-        <span class="kicker">Динамика развития</span>
-        <span class="slide-num-pill">09 / 11</span>
-      </div>
-      <h2 class="slide-title">Версия 0.1 сделана в 2026 году. Дальше — платные аудиты весной 2027 года и 15–20 клиентов в 2028 году</h2>
+      <div class="slide-top"><span>Динамика развития</span><span>9</span></div>
+      <h2 class="slide-title">Весной — первые платные аудиты,<br> к концу 2027 года — 3–5 годовых контрактов</h2>
       <div class="slide-body">
-        <div class="row-hero">
-          <div class="u-63bcaca">
-            <div class="box box-green u-186530a">
-              <strong>2026, сделано:</strong> версия 0.1 — сверка акта со сметой и КС-6а, жребий для обмеров, протокол для 1С, демо на сайте, {{tests}} {{tests_word}}.
-            </div>
-            <div class="box u-186530a">
-              <strong>Весна 2027, Академия:</strong> ООО, передача ему прав на код и регистрация программы в Роспатенте, <strong>3–4 платных аудита <span class="nobr">(0,8–1,4 млн ₽)</span></strong>, <strong>1–2 пилота в Москве</strong> с обмером по жребию, партнёр по продажам.
-            </div>
-            <div class="box u-186530a">
-              <strong>Вторая половина 2027 и 2028:</strong> следующая версия, 3–5 годовых контрактов (<span class="nobr">15–25 млн ₽</span> в год), в 2028 году 15–20 клиентов и 70–110 млн ₽ выручки.
-            </div>
-          </div>
-
-          <div class="box box-navy u-f2a28f8">
-            <div class="u-e65ba0c">План выручки, млн ₽</div>
-            <svg viewBox="0 0 360 240" width="100%" aria-label="План выручки на 2027 и 2028 годы">
-              <line x1="20" y1="200" x2="340" y2="200" stroke="#334155" stroke-width="1.5"/>
-              <rect x="45" y="188" width="68" height="12" rx="4" fill="#34d399"/>
-              <text x="79" y="178" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle">0,8–1,4</text>
-              <text x="79" y="222" fill="#94a3b8" font-size="12.5" text-anchor="middle">аудиты, 2027</text>
-              <rect x="146" y="148" width="68" height="52" rx="4" fill="#10b981"/>
-              <text x="180" y="138" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle">15–25</text>
-              <text x="180" y="222" fill="#94a3b8" font-size="12.5" text-anchor="middle">подписки, 2027</text>
-              <rect x="247" y="42" width="68" height="158" rx="4" fill="#059669"/>
-              <text x="281" y="32" fill="#34d399" font-size="14" font-weight="800" text-anchor="middle">70–110</text>
-              <text x="281" y="222" fill="#ffffff" font-size="12.5" font-weight="700" text-anchor="middle">выручка, 2028</text>
-            </svg>
-            <div class="u-4b93c7d">Сначала аудиты и пилоты, потом подписки</div>
-          </div>
+        <div>
+          {{plan_chart}}
+        </div>
+        <div class="plan-text">
+          <div><h3>2026 год, сделано</h3><p>Версия 0.1: сверка, протокол для 1С, прототип жребия, демо в браузере.</p></div>
+          <div><h3>Весна 2027 года</h3><p>ООО, 3–4 платных аудита, 1–2 пилота в Москве с обмером по жребию.</p></div>
+          <div><h3>Вторая половина 2027 года</h3><p>3–5 годовых контрактов, сканы актов, расширение для 1С.</p></div>
+          <div><h3>2028 год</h3><p>15–20 клиентов.</p></div>
         </div>
       </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · план до первых продаж</span>
-        <span>Инвестиции привлекаем после первых пилотов и годовых контрактов</span>
-      </div>
+      <div class="slide-foot">С 2027 года — план. Инвестиции привлекаем после первых пилотов и годовых контрактов</div>
     </section>
 
-    <!-- 10. Команда (по памятке Академии) -->
     <section class="slide" data-slide="10">
-      <div class="slide-top">
-        <span class="kicker">Команда</span>
-        <span class="slide-num-pill">10 / 11</span>
-      </div>
-      <h2 class="slide-title">Двое основателей, продукт работает. В Академии команда получает сметчика и партнёра по продажам</h2>
-      <div class="slide-body">
-        <div class="row-2">
-          <div class="box box-navy">
-            <span class="tag u-ad91cdb">ОСНОВАТЕЛИ</span>
-            <div class="team-duo">
-              <div class="team-person">
-                <img src="assets/team/dmitrij-konkov.webp" alt="Дмитрий Коньков" width="84" height="84">
-                <div>
-                  <h3>Дмитрий Коньков</h3>
-                  <p class="team-role">Руководитель проекта, архитектор</p>
-                  <p>Спроектировал и написал «Проверо.Строй»: ядро, правила, тесты, протокол для 1С. Капитан команды AeroBIM.</p>
-                </div>
-              </div>
-              <div class="team-person">
-                <img src="assets/team/elena-konkova.webp" alt="Елена Конькова" width="84" height="84">
-                <div>
-                  <h3>Елена Конькова</h3>
-                  <p class="team-role">Системный инженер</p>
-                  <p>Требования и риски, методика измерений, испытания и приёмка. МГТУ им. Н. Э. Баумана.</p>
-                </div>
-              </div>
+      <div class="slide-top"><span>Команда</span><span>10</span></div>
+      <h2 class="slide-title">Вдвоём сделали работающую программу.<br> Усиливаем команду сметчиком и продавцом</h2>
+      <div class="slide-body spread">
+        <div class="cols-2">
+          <div class="person">
+            <img src="assets/team/dmitrij-konkov.webp" alt="Дмитрий Коньков" width="148" height="148">
+            <div>
+              <h3>Дмитрий Коньков</h3>
+              <p class="small">руководитель проекта, архитектор</p>
+              <p>Придумал и написал «Проверо.Строй»: сверку, жребий, протокол для 1С и {{tests}} {{tests_word}} к ним.</p>
             </div>
-            <p class="team-next">Вместе — команды AeroBIM и Kontur: задача Мосгосстройнадзора на хакатоне «Лидеры цифровой трансформации» 2026 года. Оттуда правило «Проверо.Строй»: вывод «можно платить» требует журнала КС-6а. В Академии: сметчик или инженер ПТО для пилотов и партнёр по продажам застройщикам.</p>
           </div>
-
-          <div class="u-63bcaca">
-            <div class="box box-green u-bb1d98a">
-              <strong>Код открыт для оценки и проверяется при каждом изменении</strong> — сметы по схеме Минстроя, акты из Excel и CSV, сторно, протокол для 1С, <strong>{{tests}} {{tests_word}}</strong>, {{lab_construction}} пакетов сверки на тест-стенде, работа без сети.
-            </div>
-            <div class="box u-bb1d98a">
-              <strong>Числа о проверках пересчитываются автоматически</strong> — при каждом изменении кода. Границы версии записаны в LIMITS.md.
-            </div>
-            <div class="box u-bb1d98a">
-              <strong>Демо без регистрации</strong> — <span class="mono">konkovdv.github.io/Provero/demo.html</span>: та же программа проверит ваши файлы прямо в браузере.
+          <div class="person">
+            <img src="assets/team/elena-konkova.webp" alt="Елена Конькова" width="148" height="148">
+            <div>
+              <h3>Елена Конькова</h3>
+              <p class="small">системный инженер, МГТУ им. Н. Э. Баумана</p>
+              <p>Отвечает за требования, методику измерений и приёмку. В пилоте ведёт первый обмер по жребию.</p>
             </div>
           </div>
         </div>
+        <p>В 2026 году мы вместе решали на хакатоне «Лидеры цифровой трансформации» задачу Мосгосстройнадзора: сверяли проектную, рабочую и исполнительную документацию. Оттуда и правило «Проверо.Строй»: программа говорит «можно платить», только когда видит журнал КС-6а.</p>
+        <div class="cols-2">
+          <div class="takeaway"><p><span class="strong">Сметчик или инженер ПТО</span> поведёт пилоты на настоящих архивах.</p></div>
+          <div class="takeaway"><p><span class="strong">Партнёр по продажам</span> уже продавал застройщикам и знает, кто у них платит.</p></div>
+        </div>
       </div>
-      <div class="slide-foot">
-        <span>Проверо.Строй · команда</span>
-        <span>Код: github.com/KonkovDV/Provero</span>
-      </div>
+      <div class="slide-foot">Код открыт для оценки: github.com/KonkovDV/Provero. Права на него у автора</div>
     </section>
 
-    <!-- 11. Запрос (по памятке Академии) -->
     <section class="slide slide-dark" data-slide="11">
-      <div class="slide-top">
-        <span id="s12-kicker" class="kicker">Что просим у Академии</span>
-        <span class="slide-num-pill">11 / 11</span>
-      </div>
-      <h2 id="s12-title" class="slide-title">Просим трекера по продажам, выход на партнёров Академии и пилотные площадки в Москве</h2>
+      <div class="slide-top"><span id="ask-part">Запрос к Академии</span><span>11</span></div>
+      <h2 id="ask-title" class="slide-title">С Академией выходим на первые контракты:<br> нужны трекер, площадки и партнёр по продажам</h2>
       <div class="slide-body">
-        <div class="row-3">
-          <div class="u-379446d">
-            <strong class="u-6bdd875" id="s12-c1-t">1. Трекер по продажам</strong>
-            <p class="u-0bdb744" id="s12-c1-p">Каждую неделю разбирать воронку: два первых аудита по 200 тыс. ₽, один-два по 400–500 тыс. ₽ и первый годовой контракт.</p>
-          </div>
-          <div class="u-379446d">
-            <strong class="u-6bdd875" id="s12-c2-t">2. Пилотные площадки Москвы</strong>
-            <p class="u-0bdb744" id="s12-c2-p">Выйти на партнёров Академии — застройщика «Самолёт», Газпромбанк и компании с капитальным строительством: РЖД, «Газпром нефть», ТМК — и проверить программу на их архивах.</p>
-          </div>
-          <div class="u-71ef09f">
-            <strong class="u-8369e88" id="s12-c3-t">3. Партнёр и Демо-день</strong>
-            <p class="u-0bdb744" id="s12-c3-p">Найти в сообществе Академии партнёра с опытом продаж застройщикам, зарегистрировать ООО и программу и прийти на Демо-день с результатом настоящего аудита.</p>
+        <div class="cols-wide">
+          <ol class="points asks">
+            <li>
+              <h3 id="ask-1-title">Трекер по продажам</h3>
+              <p id="ask-1-text">Каждую неделю разбирать, кому показали программу и почему купили или отказались. Цель — четыре платных аудита и первый годовой контракт.</p>
+            </li>
+            <li>
+              <h3 id="ask-2-title">Площадки в Москве</h3>
+              <p id="ask-2-text">Познакомить с партнёрами Академии, которые строят или дают деньги на стройку: «Самолёт», РЖД, «Газпром нефть», ТМК, Газпромбанк.</p>
+            </li>
+            <li>
+              <h3 id="ask-3-title">Партнёр по продажам</h3>
+              <p id="ask-3-text">Найти в сообществе Академии человека, который уже продавал застройщикам. На Демо-день придём с результатом настоящего аудита.</p>
+            </li>
+          </ol>
+          <div class="contact-card">
+            <div class="qr"><img src="assets/qr-provero.svg" alt="QR-код сайта konkovdv.github.io/Provero" width="178" height="178"></div>
+            <p class="strong">{{contact_name}}</p>
+            <p><a href="{{contact_tel}}">{{contact_phone}}</a></p>
+            <p><a href="{{contact_mailto}}">{{contact_email}}</a></p>
+            <p><a href="https://konkovdv.github.io/Provero/">konkovdv.github.io/Provero</a></p>
           </div>
         </div>
-
-        <div class="u-81abebf">
-          <div class="u-e0dc04f">«Расхождение, найденное до оплаты, не приходится взыскивать через суд»</div>
-          <div class="u-6bb3f49">{{contact_name}} · {{contact_email}} · {{contact_phone}} · github.com/KonkovDV/Provero</div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span id="s12-foot">Проверо.Строй · Академия инноваторов, 11-й поток</span>
-        <span>Спасибо! Ответим на вопросы</span>
       </div>
     </section>
 

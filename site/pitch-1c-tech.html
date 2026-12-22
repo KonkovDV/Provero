@@ -1,8 +1,8 @@
 <!--page
 title: Техническое приложение «Проверо.Строй» — «1С / AI StartUP Challenge»
-description: Техническое приложение «Проверо.Строй» для предметной экспертизы 1С: архитектура и развёртывание, объекты расширения 1С, протокол и его проверка в 1С, ИИ, безопасность, качество и масштаб. Четыре слайда, PDF 16:9.
+description: Техническое приложение «Проверо.Строй» для предметной экспертизы 1С: устройство программы и развёртывание, объекты расширения 1С, протокол и его проверка в 1С, ИИ, безопасность, качество и масштаб. Четыре слайда, PDF 16:9.
 layout: deck
-styles: pitch.css pitch-1c.css
+styles: deck.css
 scripts: pitch.js
 -->
   <div class="deck-bar" role="toolbar" aria-label="Управление презентацией">
@@ -16,186 +16,150 @@ scripts: pitch.js
     </div>
     <div class="bar-group">
       <a href="demo.html" class="bar-btn">Демо</a>
-      <button id="btn-pdf" class="bar-btn emerald">Сохранить в PDF (16:9)</button>
+      <button id="btn-pdf" class="bar-btn bar-btn-main">Сохранить в PDF</button>
     </div>
   </div>
 
-  <main class="deck-stage deck-1c">
+  <main class="deck-stage deck-read">
 
-    <!-- А1. Архитектура и развёртывание -->
     <section class="slide active" data-slide="1">
-      <div class="slide-top">
-        <span class="kicker">Техническое приложение · архитектура</span>
-        <span class="slide-num-pill">А1 / А4</span>
-      </div>
-      <h2 class="slide-title">Программа работает на сервере заказчика без сети и отдаёт 1С протокол, который 1С проверяет сама</h2>
+      <div class="slide-top"><span>Техническое приложение: устройство программы</span><span>1</span></div>
+      <h2 class="slide-title">Программа стоит на сервере заказчика и работает без интернета.<br> Её протокол 1С проверяет сама</h2>
       <div class="slide-body">
-        <div class="dk-split-wide">
-          <div class="dk-col">
-            <div class="dk-scroll" tabindex="0" role="region" aria-label="Слои программы">
-
-              <table class="dk-table">
-              <thead><tr><th scope="col">Слой</th><th scope="col">Что делает</th></tr></thead>
-              <tbody>
-                <tr><td><strong>Разбор</strong></td><td>Смета в XML по схеме Минстроя, как её выгружают сметные программы (проверено по XSD 1.09), или таблицей, КС-2 и КС-6а из Excel и CSV 1С. Повреждённый файл даёт сообщение, а не сбой.</td></tr>
-                <tr><td><strong>Ядро</strong></td><td>Правила R-01–{{rules_last}} на десятичной арифметике: накопленный объём по КС-6а, цена после пересчёта единиц, марка, НДС по дате акта, сторно, итоги.</td></tr>
-                <tr><td><strong>Модуль ИИ</strong></td><td>Локальная модель multilingual-e5-small (ONNX, MIT), файлы сверены по SHA-256. Подсказка позиции → подтверждение человека → файл сопоставлений, привязанный к смете и актам.</td></tr>
-                <tr><td><strong>Протокол</strong></td><td>JSON по схеме, SHA-256 сметы и каждого акта, код HMAC-SHA256 на ключе заказчика.</td></tr>
-                <tr><td><strong>Жребий</strong></td><td>Позиции для обмера на объекте: SHA-256 списка и курсы Банка России дают один и тот же выбор программе, 1С и подрядчику. Прототип.</td></tr>
-                <tr><td><strong>След</strong></td><td>Журнал проверок на дереве Меркла и отдельная проверка протокола и жребия без кода ядра.</td></tr>
-              </tbody>
-            </table>
-            </div>
-          </div>
-          <div class="dk-col">
-            <div class="box box-navy">
-              <span class="dk-chip dk-chip-ok">РАЗВЁРТЫВАНИЕ</span>
-              <ul class="clean u-8a77e5a">
-                <li>Docker без сети, файловая система только для чтения, непривилегированный пользователь.</li>
-                <li>Astra Linux 1.8 с Python 3.11 из репозитория Astra, Windows, Python 3.11–3.14.</li>
-                <li>Ядро — только стандартная библиотека Python, внешних библиотек ноль.</li>
-                <li>Видеокарта и интернет не нужны, модель ИИ работает на обычном процессоре.</li>
+        <div class="cols-wide">
+          <dl class="terms">
+            <dt>Разбор файлов</dt><dd>Смета в XML по схеме Минстроя (XSD 1.09) или таблицей, КС-2 и КС-6а из Excel и CSV, как их выгружает 1С. Повреждённый файл отвергнут с объяснением.</dd>
+            <dt>Сверка</dt><dd>Правила R-01–{{rules_last}} на десятичной арифметике: объём с учётом КС-6а, цена после пересчёта единиц, марка, НДС по дате акта, сторно, итоги.</dd>
+            <dt>Модуль ИИ</dt><dd>Локальная модель multilingual-e5-small (ONNX, лицензия MIT). Она предлагает позицию, человек утверждает, выбор записан в файл, привязанный к смете и актам.</dd>
+            <dt>Протокол</dt><dd>JSON по схеме, SHA-256 сметы и каждого акта, код HMAC-SHA256 на ключе заказчика.</dd>
+            <dt>Жребий</dt><dd>SHA-256 списка позиций и курсы Банка России дают один и тот же выбор программе, 1С и подрядчику.</dd>
+            <dt>Журнал проверок</dt><dd>Дерево Меркла: любая правка задним числом видна. Протокол и жребий проверяет отдельная программа.</dd>
+          </dl>
+          <div class="stack">
+            <div class="takeaway">
+              <h3>Где работает</h3>
+              <ul class="plain">
+                <li>Astra Linux 1.8 с Python 3.11 из её же репозитория, Windows, любой Python от 3.11 до 3.14.</li>
+                <li>Docker без сети: файловая система только для чтения, обычный пользователь.</li>
+                <li>Самой программе хватает стандартного Python, модулю ИИ — обычного процессора.</li>
               </ul>
             </div>
-            <div class="box">
-              <span class="dk-chip dk-chip-ok">ПРОВЕРЯЕТСЯ ПРИ КАЖДОМ ИЗМЕНЕНИИ</span>
-              <p class="u-8a77e5a">{{tests}} {{tests_word}}, тест-стенд на {{lab_construction}} пакетов сверки, сборка в Docker без сети, задания на Windows и Astra Linux, проверка модуля 1С в OneScript.</p>
+            <div class="takeaway">
+              <h3>Что проверяется при каждом изменении кода</h3>
+              <p>{{tests}} {{tests_word}}, {{lab_construction}} пакетов сверки на стенде, сборка в Docker без сети, запуск на Windows и Astra Linux, оба модуля 1С в OneScript.</p>
             </div>
           </div>
         </div>
       </div>
-      <div class="slide-foot">
-        <span>Код: <a href="{{repo}}">github.com/KonkovDV/Provero</a> · <a href="{{repo}}/blob/main/docs/RULES.md">каталог правил</a> · <a href="{{repo}}/blob/main/LIMITS.md">границы версии</a></span>
-        <span>Ядро {{version}}</span>
-      </div>
+      <div class="slide-foot"><a href="{{repo}}/blob/main/docs/RULES.md">Каталог правил</a>, <a href="{{repo}}/blob/main/docs/FORMAL_MODEL.md">формулы и доказательства</a>, <a href="{{repo}}/blob/main/LIMITS.md">что входит в версию {{version}}</a></div>
     </section>
 
-    <!-- А2. Объекты расширения 1С -->
     <section class="slide" data-slide="2">
-      <div class="slide-top">
-        <span class="kicker">Техническое приложение · 1С</span>
-        <span class="slide-num-pill">А2 / А4</span>
+      <div class="slide-top"><span>Техническое приложение: объекты 1С</span><span>2</span></div>
+      <h2 class="slide-title">Приём протокола и жребий на языке 1С уже написаны.<br> Во втором полугодии 2027 года собираем из них расширение</h2>
+      <div class="slide-body spread">
+        <div class="scroll" tabindex="0" role="region" aria-label="Объекты расширения 1С">
+          <table class="tbl">
+            <thead><tr><th scope="col">Объект 1С</th><th scope="col">Что делает</th><th scope="col">Срок</th></tr></thead>
+            <tbody>
+              <tr><td>Общий модуль приёма протокола</td><td>Проверяет код HMAC, смету, номер и сумму акта. Разрешает оплату только этого акта</td><td><span class="state state-done">готов</span></td></tr>
+              <tr><td>Общий модуль жребия</td><td>По курсам валют из базы 1С выбирает позиции для обмера и проверяет чужой жребий</td><td><span class="state state-done">готов</span></td></tr>
+              <tr><td>Команда «Проверить акт»</td><td>В документе «Акт о приёмке выполненных работ от подрядчика» выгружает акт, смету и объёмы КС-6а, запускает проверку и загружает протокол</td><td><span class="state state-plan">2027 год</span></td></tr>
+              <tr><td>Регистр сведений протоколов</td><td>Хранит вывод по акту, суммы, SHA-256 сметы и акта, дату проверки</td><td><span class="state state-plan">2027 год</span></td></tr>
+              <tr><td>Согласование заявки на расходование денежных средств</td><td>Пропускает оплату, если в протоколе есть этот акт и эта сумма. Остальное отдаёт контролёру</td><td><span class="state state-plan">2027 год</span></td></tr>
+              <tr><td>Ключ и запуск программы</td><td>Ключ лежит в безопасном хранилище БСП, программа запускается через профиль безопасности, безопасный режим остаётся включённым</td><td><span class="state state-plan">2027 год</span></td></tr>
+              <tr><td>Поставка</td><td>Расширение вида «Дополнение», типовая конфигурация остаётся на поддержке. После первого пилота — «1С:Совместимо»</td><td><span class="state state-plan">2027 год</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Расширение делаем для 1С:ERP УСО 2 и «1С:Заказчик-Застройщик» на платформе 8.3. Оба модуля запускаем на платформе до финала программы, на копии базы заказчика — с первым пилотом. Следующий формат на входе — электронный КС-2 из 1С-ЭДО.</p>
       </div>
-      <h2 class="slide-title">Расширение для 1С:ERP УСО 2 и «1С:Заказчик-Застройщик»: приём протокола и жребий работают в OneScript, остальное — план второго полугодия 2027 года</h2>
-      <div class="slide-body">
-        <div class="dk-scroll" tabindex="0" role="region" aria-label="Объекты расширения 1С">
-
-          <table class="dk-table">
-          <thead><tr><th scope="col">Объект 1С</th><th scope="col">Назначение</th><th scope="col">Статус</th></tr></thead>
-          <tbody>
-            <tr><td><strong>Общий модуль приёма протокола</strong> (provero_client.bsl)</td><td>Проверяет код HMAC, привязку к смете и к акту, номер и сумму акта; без названного акта оплату не разрешает</td><td><span class="dk-chip dk-chip-ok">сделано</span></td></tr>
-            <tr><td><strong>Общий модуль жребия</strong> (provero_lot.bsl)</td><td>Берёт курсы валют из базы 1С, выбирает позиции для обмера и проверяет жребий, который прислала другая сторона</td><td><span class="dk-chip dk-chip-ok">сделано</span></td></tr>
-            <tr><td><strong>Команда «Проверить акт»</strong> в документе «Акт о приёмке выполненных работ от подрядчика»</td><td>Выгружает акт, смету и накопленные объёмы КС-6а, запускает проверку, загружает протокол</td><td><span class="dk-chip dk-chip-plan">план</span></td></tr>
-            <tr><td><strong>Регистр сведений протоколов</strong></td><td>Протокол по акту: вердикт, запрет оплаты, суммы, SHA-256 сметы и акта, дата проверки</td><td><span class="dk-chip dk-chip-plan">план</span></td></tr>
-            <tr><td><strong>Согласование заявки на расходование денежных средств</strong></td><td>Оплата по акту только при протоколе «можно платить» на этот акт и эту сумму или по визе контролёра</td><td><span class="dk-chip dk-chip-plan">план</span></td></tr>
-            <tr><td><strong>Ключ HMAC и запуск программы</strong></td><td>Ключ — в безопасном хранилище БСП; запуск — через профиль безопасности БСП, без отключения безопасного режима</td><td><span class="dk-chip dk-chip-plan">план</span></td></tr>
-            <tr><td><strong>Поставка</strong></td><td>Расширение-«Дополнение» без изменения типовой конфигурации, сертификат «1С:Совместимо» после первого пилота</td><td><span class="dk-chip dk-chip-plan">план</span></td></tr>
-          </tbody>
-        </table>
-            </div>
-        <p class="dk-small u-8a77e5a">Платформа 1С:Предприятие 8.3. Запуск обоих модулей на платформе — до финала программы; на копии базы заказчика — с первым пилотом. Электронный КС-2 через 1С-ЭДО — следующий формат входа.</p>
-      </div>
-      <div class="slide-foot">
-        <span><a href="{{repo}}/blob/main/integrations/1c/provero_client.bsl">provero_client.bsl</a> · <a href="{{repo}}/blob/main/integrations/1c/provero_lot.bsl">provero_lot.bsl</a> · <a href="{{repo}}/blob/main/integrations/1c/README.md">как 1С принимает протокол</a></span>
-        <span>Названия объектов — рабочие, уточняются с партнёром 1С</span>
-      </div>
+      <div class="slide-foot"><a href="{{repo}}/blob/main/integrations/1c/provero_client.bsl">Модуль приёма протокола</a>, <a href="{{repo}}/blob/main/integrations/1c/provero_lot.bsl">модуль жребия</a>, <a href="{{repo}}/blob/main/integrations/1c/README.md">как 1С принимает протокол</a>. Названия будущих объектов рабочие</div>
     </section>
 
-    <!-- А3. Протокол v2 и его проверка в 1С -->
     <section class="slide" data-slide="3">
-      <div class="slide-top">
-        <span class="kicker">Техническое приложение · протокол</span>
-        <span class="slide-num-pill">А3 / А4</span>
-      </div>
-      <h2 class="slide-title">Протокол v2 привязан к смете и к каждому акту; 1С платит только акт, названный в протоколе, с той же суммой</h2>
+      <div class="slide-top"><span>Техническое приложение: протокол</span><span>3</span></div>
+      <h2 class="slide-title">1С платит только тот акт, который назван в протоколе,<br> и только на ту же сумму</h2>
       <div class="slide-body">
-        <div class="dk-split">
-          <div class="dk-col">
-            <div class="dk-label">Поля протокола (JSON-схема в репозитории)</div>
-            <ul class="clean u-8a77e5a dk-small">
-              <li><strong>ВерсияПрограммы, ИдентификаторПротокола, ДатаФормированияUTC</strong> — что и когда проверяло.</li>
-              <li><strong>СтатусВерификации, ЗапретОплаты</strong> — вывод для 1С: платить или остановить.</li>
-              <li><strong>КонтрольнаяСуммаСметыSHA256</strong> — какая смета.</li>
-              <li><strong>ПроверенныеАкты</strong>: НомерАкта, ДатаАкта, Сторно, СуммаБезНДСРуб, СуммаНДСРуб, СуммаСНДСРуб, КонтрольнаяСуммаАктаSHA256.</li>
-              <li><strong>СтрокиРасхождений</strong>: акт, строка, код сметы, тип нарушения, сумма, обоснование.</li>
-              <li><strong>ЖурналКС6аПередан, ФайлСопоставленийМоделиSHA256, СтрокПоПозициямМодели</strong> — на чём основан вывод.</li>
-              <li><strong>ПодписьHMACSHA256, ОтпечатокКлючаHMAC</strong> — код на ключе заказчика по всему протоколу и отпечаток ключа: после смены ключа старые протоколы проверяются прежним.</li>
-            </ul>
+        <div class="cols-2">
+          <div>
+            <h3>Что записано в протоколе</h3>
+            <dl class="terms fields">
+              <dt>СтатусВерификации, ЗапретОплаты</dt><dd>вывод для 1С: платить или остановить</dd>
+              <dt>ПроверенныеАкты</dt><dd>номер, дата и сумма каждого акта с НДС и без, признак сторно, SHA-256 файла</dd>
+              <dt>КонтрольнаяСумма­СметыSHA256</dt><dd>по какой смете проверяли</dd>
+              <dt>СтрокиРасхождений</dt><dd>акт, строка, шифр сметы, нарушение, сумма и расчёт</dd>
+              <dt>ЖурналКС6аПередан</dt><dd>видела ли программа прошлые объёмы</dd>
+              <dt>ФайлСопоставлений­МоделиSHA256</dt><dd>какие позиции предложил ИИ и утвердил человек</dd>
+              <dt>ПодписьHMACSHA256, ОтпечатокКлючаHMAC</dt><dd>код по всему протоколу и отпечаток ключа: после смены ключа старые протоколы проверяют прежним</dd>
+            </dl>
           </div>
-          <div class="dk-col">
-            <div class="dk-label">Что модуль 1С проверяет на настоящих протоколах программы</div>
-            <div class="dk-scroll" tabindex="0" role="region" aria-label="Случаи проверки протокола в 1С">
-
-              <table class="dk-table">
-              <thead><tr><th scope="col">Случай</th><th scope="col">Ответ модуля</th></tr></thead>
-              <tbody>
-                <tr><td>Протокол «можно платить», акт и сумма совпадают (с НДС или без)</td><td><span class="dk-chip dk-chip-ok">оплата разрешена</span></td></tr>
-                <tr><td>Другой акт или другая сумма</td><td><span class="dk-chip dk-chip-wait">оплата закрыта</span></td></tr>
-                <tr><td>Акт не назван</td><td><span class="dk-chip dk-chip-wait">оплата закрыта</span></td></tr>
-                <tr><td>Протокол «остановить»</td><td><span class="dk-chip dk-chip-wait">оплата закрыта</span></td></tr>
-                <tr><td>Протокол изменён после проверки, код пересчитан другим ключом или убран</td><td><span class="dk-chip dk-chip-wait">протокол отклонён</span></td></tr>
-                <tr><td>Время с часовым поясом в двух записях</td><td><span class="dk-chip dk-chip-ok">разобрано</span></td></tr>
-              </tbody>
-            </table>
+          <div class="stack">
+            <div>
+              <h3>Что отвечает модуль 1С</h3>
+              <div class="scroll" tabindex="0" role="region" aria-label="Случаи проверки протокола в 1С">
+                <table class="tbl">
+                  <thead><tr><th scope="col">Что пришло</th><th scope="col">Ответ</th></tr></thead>
+                  <tbody>
+                    <tr><td>Протокол «можно платить», акт и сумма те же</td><td><span class="state state-done">оплата разрешена</span></td></tr>
+                    <tr><td>Другой акт или другая сумма</td><td><span class="state state-stop">оплата закрыта</span></td></tr>
+                    <tr><td>Акт в вызове пропущен</td><td><span class="state state-stop">оплата закрыта</span></td></tr>
+                    <tr><td>Протокол «остановить»</td><td><span class="state state-stop">оплата закрыта</span></td></tr>
+                    <tr><td>Протокол правили после проверки или код пересчитали чужим ключом</td><td><span class="state state-stop">протокол отклонён</span></td></tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <p class="dk-small u-8a77e5a">Все случаи выполняются в OneScript при каждом изменении кода.</p>
+            <p>Все случаи проходят в OneScript при каждом изменении кода, на протоколах, которые выпустила сама программа. Сумму 1С сравнивает и с НДС, и без него.</p>
           </div>
         </div>
       </div>
-      <div class="slide-foot">
-        <span><a href="{{repo}}/blob/main/schemas/1c_protocol.schema.json">схема протокола</a> · <a href="{{repo}}/blob/main/tests/test_onec_bsl.py">случаи проверки модуля</a></span>
-        <span>OneScript выполняет язык 1С без платформы 1С</span>
-      </div>
+      <div class="slide-foot"><a href="{{repo}}/blob/main/schemas/1c_protocol.schema.json">Схема протокола</a>, <a href="{{repo}}/blob/main/tests/test_onec_bsl.py">проверки модуля</a>. OneScript выполняет язык 1С без платформы</div>
     </section>
 
-    <!-- А4. ИИ, безопасность, качество, масштаб -->
     <section class="slide" data-slide="4">
-      <div class="slide-top">
-        <span class="kicker">Техническое приложение · качество</span>
-        <span class="slide-num-pill">А4 / А4</span>
-      </div>
-      <h2 class="slide-title">ИИ измерен по заранее записанному плану, ядро проверено на атаках и на больших архивах</h2>
-      <div class="slide-body">
-        <div class="dk-g2">
-          <div class="box">
-            <h3>ИИ</h3>
-            <ul class="clean">
-              <li>Синтетика: {{ai_rates}} ГЭСН-2020 из {{ai_tables}}, строки двух языковых моделей других семейств и генератора искажений.</li>
-              <li>Неверная позиция — в {{ai_wrong}} (допуск {{ai_wrong_limit}}), лишнее предложение — в {{ai_extra}} (допуск {{ai_extra_limit}}).</li>
-              <li>Верная позиция первой — {{ai_first_own}} своими словами; среди трёх показанных — {{ai_in_three_own}} и {{ai_in_three_dist}} с искажениями.</li>
-              <li>Отчёт пересчитывается без модели при каждом изменении кода; позицию утверждает человек.</li>
-            </ul>
+      <div class="slide-top"><span>Техническое приложение: испытания</span><span>4</span></div>
+      <h2 class="slide-title">ИИ измерен по заранее записанному плану,<br> программа прошла атаки и большие архивы</h2>
+      <div class="slide-body spread">
+        <div class="cols-2">
+          <div>
+            <h3>Модуль ИИ</h3>
+            <dl class="facts">
+              <dt>{{ai_wrong}}</dt><dd>с неверной подсказкой, допускали {{ai_wrong_limit}}</dd>
+              <dt>{{ai_extra}}</dt><dd>не из сметы приняты за сметные, допускали {{ai_extra_limit}}</dd>
+              <dt>{{ai_seconds}} с</dt><dd>на акт из {{ai_lines}}, процессор обычный</dd>
+            </dl>
           </div>
-          <div class="box">
+          <div>
             <h3>Безопасность</h3>
-            <ul class="clean">
-              <li>Текст из файла подрядчика не меняет правила и реквизиты: {{red_blocked}} атак из {{red_total}} заблокированы.</li>
-              <li>Правка журнала проверок видна: найдены {{merkle_detected}} подделок из {{merkle_trials}}.</li>
-              <li>Поиск секретов по всей истории, CodeQL, проверка зависимостей по базе уязвимостей; действия CI закреплены по SHA.</li>
-            </ul>
-          </div>
-          <div class="box">
-            <h3>Качество</h3>
-            <ul class="clean">
-              <li>Тест-стенд: все {{lab_bad}} пакетов с ошибкой остановлены, все {{lab_clean}} чистых пропущены; верхняя граница доли пропусков — {{lab_miss_upper}}.</li>
-              <li>Каждое правило — в каталоге со своим тестом; разборщики проверены на испорченных файлах; обезличивание не меняет находки.</li>
-            </ul>
-          </div>
-          <div class="box box-navy">
-            <h3>Масштаб</h3>
-            <ul class="clean">
-              <li>Акт на 1 000 строк — {{scale_act_seconds}} с вместе с протоколом.</li>
-              <li>Архив объекта за год — {{scale_year_acts}} актов по {{scale_year_lines}} строк против сметы на {{scale_year_positions}} позиций — {{scale_year_seconds}} с на одном ядре.</li>
-              <li>Время растёт пропорционально размеру: проверено удвоением до {{scale_growth_lines}} строк против {{scale_growth_positions}} позиций.</li>
-              <li>Модуль ИИ — {{ai_seconds}} с на акт из {{ai_lines}} на обычном процессоре.</li>
-            </ul>
+            <dl class="facts">
+              <dt>{{red_blocked}} из {{red_total}}</dt><dd>атак через файл подрядчика отбиты: правила и реквизиты остались прежними</dd>
+              <dt>{{merkle_detected}} из {{merkle_trials}}</dt><dd>подделок журнала проверок найдены</dd>
+              <dt>CodeQL</dt><dd>и поиск секретов проходят по каждому изменению кода</dd>
+            </dl>
           </div>
         </div>
+        <div class="cols-2">
+          <div>
+            <h3>Качество</h3>
+            <dl class="facts">
+              <dt>{{lab_bad}} из {{lab_bad}}</dt><dd>пакетов с ошибками остановлены, все {{lab_clean}} чистых пропущены</dd>
+              <dt>R-01–{{rules_last}}</dt><dd>каждое правило описано в каталоге и закрыто своим тестом</dd>
+            </dl>
+          </div>
+          <div>
+            <h3>Масштаб</h3>
+            <dl class="facts">
+              <dt>{{scale_year_seconds}} с</dt><dd>год объекта на одном ядре: {{scale_year_acts}} актов по {{scale_year_lines}} строк, смета на {{scale_year_positions}} позиций</dd>
+              <dt>×2</dt><dd>строк — вдвое больше времени: проверено удвоением до {{scale_growth_lines}} строк и {{scale_growth_positions}} позиций</dd>
+            </dl>
+          </div>
+        </div>
+        <div class="takeaway">
+          <p><span class="strong">Как мерили ИИ.</span> {{ai_rates}} ГЭСН-2020 из {{ai_tables}}, строки по ним составили две языковые модели других семейств и генератор искажений. Работу своими словами модель узнаёт первой в {{ai_first_own}}, в тройке — в {{ai_in_three_own}}.</p>
+        </div>
       </div>
-      <div class="slide-foot">
-        <span><a href="{{repo}}/blob/main/reliability_lab/reports/AI_MATCHING_REPORT.md">отчёт замера ИИ</a> · <a href="{{repo}}/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md">отчёт стенда</a> · <a href="{{repo}}/blob/main/reliability_lab/reports/SCALE_REPORT.md">большие акты</a> · <a href="{{repo}}/blob/main/SECURITY.md">безопасность</a></span>
-        <span>konkovdv.github.io/Provero</span>
-      </div>
+      <div class="slide-foot"><a href="{{repo}}/blob/main/reliability_lab/reports/AI_MATCHING_REPORT.md">Замер ИИ</a>, <a href="{{repo}}/blob/main/reliability_lab/reports/BENCHMARK_REPORT.md">отчёт стенда</a>, <a href="{{repo}}/blob/main/reliability_lab/reports/SCALE_REPORT.md">большие акты</a>, <a href="{{repo}}/blob/main/SECURITY.md">безопасность</a></div>
     </section>
 
   </main>

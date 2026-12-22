@@ -3,17 +3,18 @@
 The web deck and the PDF come from one source: the built site (`python scripts/build_site.py`),
 served the way GitHub Pages serves it and printed by Chromium at 1280 x 720 px, one slide a page.
 
-Two decks:
+Three decks:
 - `--deck academy` (default): site/pitch.html, the Academy of Innovators deck. `--target` picks the
-  last slide's request, as the deck's own menu does (mik: the Academy, corp: МТС StartUp Hub and
-  corporate programs, buildup, universal).
-- `--deck 1c-tech`: site/pitch-1c-tech.html, its technical appendix for the subject experts of 1C.
+  words of the last slide (mik: the Academy, corp: МТС StartUp Hub and corporate programs, buildup,
+  universal), as `?target=` does on the site.
 - `--deck 1c`: site/pitch-1c.html, the deck for «1С / AI StartUP Challenge» (at most 13 slides and
   20 MB by the programme's regulations).
+- `--deck 1c-tech`: site/pitch-1c-tech.html, its technical appendix for the subject experts of 1C.
 
 The check: one page per slide and no more pages than the programme allows, a 16:9 page, every font
 embedded, the size under the form's limit, and, in print layout, no element that runs past its slide
-or is cut off inside its box.
+or is cut off inside its box, no text over the footer, no type under 14 px, no slide with more words
+than its deck allows.
 
     python scripts/export_pitch_pdf.py                       # academy/1-presentation/provero-academy-pitch.pdf
     python scripts/export_pitch_pdf.py --target corp --out academy/3-other-programs/provero-mts-startup-hub-pitch.pdf
@@ -46,6 +47,7 @@ class Deck:
     max_pages: int
     max_bytes: int
     form: str
+    max_words: int
 
 
 DECKS = {
@@ -57,6 +59,7 @@ DECKS = {
         11,
         10 * MB,
         "Академии",
+        150,
     ),
     # «1С / AI StartUP Challenge»: at most 13 slides in Russian, attachments up to 20 MB in all.
     "1c": Deck(
@@ -65,6 +68,7 @@ DECKS = {
         13,
         20 * MB,
         "«1С / AI StartUP Challenge»",
+        240,
     ),
     # The second file of the same form: the technical appendix for the subject experts of 1C.
     "1c-tech": Deck(
@@ -73,6 +77,7 @@ DECKS = {
         6,
         20 * MB,
         "«1С / AI StartUP Challenge»",
+        240,
     ),
 }
 
@@ -101,6 +106,31 @@ _CUT_OFF = """() => {
         out.push("slide " + (i + 1) + ": " + name(el) + " cuts off its content");
         break;
       }
+    }
+  });
+  return out;
+}"""
+
+# A slide is read from the back of a room or in two minutes at a desk: no small type, no wall of text, and
+# the text stops before the footer.
+SMALLEST_PX = 14
+_HARD_TO_READ = """([smallest, maxWords]) => {
+  const out = [];
+  document.querySelectorAll(".slide").forEach((slide, i) => {
+    const words = (slide.innerText.match(/[\\p{L}\\p{N}][^\\s]*/gu) || []).length;
+    if (words > maxWords) { out.push("slide " + (i + 1) + ": " + words + " words, the deck allows " + maxWords); }
+    const walker = document.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode.textContent.trim(), el = walker.currentNode.parentElement;
+      if (!text || !el || el.closest("svg")) { continue; }
+      const size = parseFloat(getComputedStyle(el).fontSize);
+      if (size < smallest) { out.push("slide " + (i + 1) + ": «" + text.slice(0, 40) + "» is set at " + size + " px"); }
+    }
+    const foot = slide.querySelector(":scope > .slide-foot"), body = slide.querySelector(":scope > .slide-body");
+    if (body) {
+      const limit = foot ? foot.getBoundingClientRect().top : slide.getBoundingClientRect().bottom;
+      const bottom = Math.max(...[...body.children].map(el => el.getBoundingClientRect().bottom));
+      if (bottom > limit + 1) { out.push("slide " + (i + 1) + ": the text runs " + Math.round(bottom - limit) + " px over the footer"); }
     }
   });
   return out;
@@ -154,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
         page.emulate_media(media="print")
         slides = page.locator(".slide").count()
         errors += page.evaluate(_CUT_OFF)
+        errors += page.evaluate(_HARD_TO_READ, [SMALLEST_PX, deck.max_words])
         # No tagged outline: Chromium joins the words of a wrapped heading without a space
         # («уходитв оплату»), and the bookmarks would show the slide titles broken.
         pdf = page.pdf(width="1280px", height="720px", print_background=True, prefer_css_page_size=True)

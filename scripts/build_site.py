@@ -92,8 +92,14 @@ NBSP = "\u00a0"
 
 # Russian typography in page text, after mandat/scripts/build_site.py: «№ 783» stays together, a dash never
 # starts a line, a one- or two-letter preposition or conjunction does not hang at the end of a line, and a
-# number keeps its unit. Scripts, styles, code, preformatted text, form fields and attributes are left alone.
-TEXT_NODE = re.compile(r"(<(script|style|code|pre|textarea)\b.*?</\2>)|>([^<]+)(?=<)", re.S | re.I)
+# number keeps its unit. «3–5» and «214-ФЗ» do not break after the dash. Scripts, styles, code, preformatted
+# text, form fields, drawings, titles and attributes are left alone.
+TEXT_NODE = re.compile(
+    r"(<(script|style|code|pre|textarea|svg|title|option|button)\b.*?</\2>)|>([^<]+)(?=<)", re.S | re.I
+)
+ONE_LINE = re.compile(
+    r"(?<![\w.,–-])(\d+(?:[.,]\d+)?–\d+(?:[.,]\d+)?|\d+-(?:ФЗ|процентн\w+|[а-яё]{1,2})|(?:HMAC-)?SHA-?256|КС-\d[а-я]?)(?![\w–-])"
+)
 
 
 def typo(page: str) -> str:
@@ -105,6 +111,8 @@ def typo(page: str) -> str:
         body = re.sub(r" +—", NBSP + "—", body)
         body = re.sub(r"(?<![\w&;-])([А-ЯЁа-яё]{1,2}) +(?=[\w«„(№])", "\\1" + NBSP, body)
         body = re.sub(r"(?<![\d.,])(\d+(?:,\d+)?) +(?=[а-яё]{3}|[₽%])", "\\1" + NBSP, body)
+        body = re.sub(r"(?<=\d.)(тыс\.|млн|млрд|трлн) +(?=[₽$])", "\\1" + NBSP, body)
+        body = ONE_LINE.sub(r'<span class="nobr">\1</span>', body)
         return ">" + body
 
     return TEXT_NODE.sub(text, page)
@@ -178,61 +186,126 @@ def svg_demo_bar(protocol: dict[str, Any]) -> str:
         "материала, остальные строки без расхождений"
     )
     return (
-        f'<svg class="dk-bar" viewBox="0 0 600 28" role="img" aria-label="{html.escape(label)}">'
-        f'<rect x="0" y="0" width="{w_confirmed:.1f}" height="28" fill="#dc2626"/>'
-        f'<rect x="{w_confirmed:.1f}" y="0" width="{w_risk:.1f}" height="28" fill="#d97706"/>'
-        f'<rect x="{w_confirmed + w_risk:.1f}" y="0" width="{w_rest:.1f}" height="28" fill="#cbd5e1"/>'
+        f'<svg class="chart" viewBox="0 0 600 22" role="img" aria-label="{html.escape(label)}">'
+        f'<rect x="0" y="0" width="{w_confirmed - 2:.1f}" height="22" rx="3" fill="#dc2626"/>'
+        f'<rect x="{w_confirmed:.1f}" y="0" width="{w_risk - 2:.1f}" height="22" rx="3" fill="#d97706"/>'
+        f'<rect x="{w_confirmed + w_risk:.1f}" y="0" width="{w_rest:.1f}" height="22" rx="3" fill="#cdd6df"/>'
         "</svg>"
     )
 
 
 def svg_ai_risks(ai: dict[str, Any]) -> str:
-    """The two risks of the provero_ai plan on the test half: the share with its 95 % interval and the limit."""
+    """The two mistakes of the model on the test half: the share, its 95 % interval and the limit of the plan."""
     rows = [
-        ("Позиция есть, предложение неверное", ai["wrong_of_present"], ai["limits"]["wrong_of_present"]),
-        ("Позиция вне сметы, предложение есть", ai["absent_proposed"], ai["limits"]["absent_proposed"]),
+        ("Предложила не ту позицию", ai["wrong_of_present"], ai["limits"]["wrong_of_present"]),
+        ("Приняла работу не из сметы за сметную", ai["absent_proposed"], ai["limits"]["absent_proposed"]),
     ]
     # The axis ends at the next 5 % above the highest interval or limit, with room for the limit's label.
     step = 0.05
     top = step * math.ceil(max(max(x["high_95"], limit) for _, x, limit in rows) * 1.15 / step)
-    width = 330.0
+    width = 470.0
 
     def x_of(share: float) -> float:
         return width * share / top
 
     parts = []
     for i, (label, x, limit) in enumerate(rows):
-        y = 4 + i * 62
+        y = i * 78
         lo, hi, lim = x_of(x["low_95"]), x_of(x["high_95"]), x_of(limit)
         parts += [
-            f'<text x="0" y="{y + 12}" font-size="12.5" fill="#334155">{label}: '
-            f'<tspan font-weight="700" fill="#0f172a">{k_of_n(x)}</tspan></text>',
-            f'<rect x="0" y="{y + 20}" width="{width:.0f}" height="14" rx="3" fill="#e2e8f0"/>',
-            f'<rect x="0" y="{y + 20}" width="{max(x_of(x["share"]), 2):.1f}" height="14" rx="3" fill="#059669"/>',
-            f'<line x1="{lo:.1f}" y1="{y + 27}" x2="{hi:.1f}" y2="{y + 27}" stroke="#0f172a" stroke-width="2"/>',
-            f'<line x1="{lo:.1f}" y1="{y + 23}" x2="{lo:.1f}" y2="{y + 31}" stroke="#0f172a" stroke-width="2"/>',
-            f'<line x1="{hi:.1f}" y1="{y + 23}" x2="{hi:.1f}" y2="{y + 31}" stroke="#0f172a" stroke-width="2"/>',
-            f'<line x1="{lim:.1f}" y1="{y + 16}" x2="{lim:.1f}" y2="{y + 38}" stroke="#b91c1c" stroke-width="2.5"/>',
-            f'<text x="{lim:.1f}" y="{y + 51}" font-size="11.5" font-weight="700" fill="#b91c1c" '
-            f'text-anchor="middle">допуск {ru_share(limit)}</text>',
+            f'<text x="0" y="{y + 15}" font-size="16" fill="#394656">{label}: '
+            f'<tspan font-weight="700" fill="#17212f">{k_of_n(x)}</tspan></text>',
+            f'<line x1="0" y1="{y + 34}" x2="{width:.0f}" y2="{y + 34}" stroke="#d3dae2"/>',
+            f'<rect x="0" y="{y + 26}" width="{max(x_of(x["share"]), 2):.1f}" height="16" rx="3" fill="#047857"/>',
+            f'<path d="M{lo:.1f} {y + 34}H{hi:.1f}M{lo:.1f} {y + 29}v10M{hi:.1f} {y + 29}v10" '
+            'stroke="#17212f" stroke-width="2" fill="none"/>',
+            f'<line x1="{lim:.1f}" y1="{y + 22}" x2="{lim:.1f}" y2="{y + 46}" stroke="#b42318" stroke-width="2"/>',
+            f'<text x="{lim:.1f}" y="{y + 63}" font-size="15" fill="#b42318" '
+            f'text-anchor="middle">допускали {ru_share(limit)}</text>',
         ]
-    ticks = round(top / step)
-    for t in range(ticks + 1):
-        share = t * step
-        anchor = "start" if t == 0 else "end" if t == ticks else "middle"
-        parts.append(
-            f'<text x="{x_of(share):.1f}" y="140" font-size="11" fill="#64748b" '
-            f'text-anchor="{anchor}">{ru_share(share)}</text>'
-        )
     label = "; ".join(
         f"{name.lower()}: {k_of_n(x)}, {ru_share(x['share'])}, 95-процентный интервал "
-        f"{ru_share(x['low_95'])}–{ru_share(x['high_95'])}, предел плана {ru_share(limit)}"
+        f"{ru_share(x['low_95'])}–{ru_share(x['high_95'])}, допуск {ru_share(limit)}"
         for name, x, limit in rows
     )
     return (
-        f'<svg class="dk-chart" viewBox="0 0 {width + 4:.0f} 146" role="img" aria-label="{html.escape(label)}">'
+        f'<svg class="chart" viewBox="0 0 {width:.0f} 146" role="img" aria-label="{html.escape(label)}">'
         + "".join(parts)
         + "</svg>"
+    )
+
+
+# The plan of sales in millions of roubles, one for every deck: a period, the least and the most it brings.
+PLAN = (
+    ("2026", None),
+    ("весна 2027 года", ("0,8", "1,4")),
+    ("вторая половина 2027 года", ("15", "25")),
+    ("2028", ("70", "110")),
+)
+
+
+def svg_plan(width: int = 1152, gap: int = 32, height: int = 250) -> str:
+    """The plan as four columns over the text of the periods: up to the lower figure solid, up to the upper
+    one lighter. One scale for all four, so the first audits are the thin line they are."""
+
+    def number(said: str) -> float:
+        return float(said.replace(",", "."))
+
+    top = max(number(span[1]) for _, span in PLAN if span)
+    column = (width - gap * (len(PLAN) - 1)) / len(PLAN)
+    base = height - 2
+    parts = [f'<line x1="0" y1="{base}" x2="{width}" y2="{base}" stroke="#aeb9c5"/>']
+    said = []
+    for i, (period, span) in enumerate(PLAN):
+        x = i * (column + gap)
+        if span is None:
+            parts.append(f'<text x="{x:.0f}" y="{base - 14}" font-size="18" fill="#596676">разработка</text>')
+            continue
+        low, high = (max(number(s) / top * (height - 44), 2) for s in span)
+        parts += [
+            f'<rect x="{x:.0f}" y="{base - high:.1f}" width="96" height="{high:.1f}" rx="3" fill="#a7d9c4"/>',
+            f'<rect x="{x:.0f}" y="{base - low:.1f}" width="96" height="{low:.1f}" fill="#047857"/>',
+            f'<text x="{x:.0f}" y="{base - high - 12:.1f}" font-size="24" font-weight="700" fill="#17212f">'
+            f"{span[0]}–{span[1]}{NBSP}млн{NBSP}₽</text>",
+        ]
+        said.append(f"{period} — {span[0]}–{span[1]} млн ₽")
+    return (
+        f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" '
+        f'aria-label="План выручки: {html.escape("; ".join(said))}">' + "".join(parts) + "</svg>"
+    )
+
+
+def svg_returned(width: int = 1152) -> str:
+    """The roadworks audit of the Accounts Chamber: what was found and what came back while it ran."""
+    found, returned = 7_100, 794
+    back = width * returned / found
+    return (
+        f'<svg class="chart" viewBox="0 0 {width} 92" role="img" '
+        f'aria-label="Нарушений на 7,1 млрд ₽, за время проверки вернули 794 млн ₽, {ru_share(returned / found, 0)}">'
+        f'<rect x="0" y="0" width="{back - 2:.1f}" height="24" rx="3" fill="#047857"/>'
+        f'<rect x="{back:.1f}" y="0" width="{width - back:.1f}" height="24" rx="3" fill="#e9b5ae"/>'
+        f'<text x="0" y="54" font-size="20" font-weight="700" fill="#17212f">794{NBSP}млн{NBSP}₽</text>'
+        f'<text x="0" y="80" font-size="18" fill="#394656">вернули, пока шла проверка</text>'
+        f'<text x="{width}" y="54" font-size="20" font-weight="700" fill="#17212f" text-anchor="end">'
+        f"7,1{NBSP}млрд{NBSP}₽</text>"
+        f'<text x="{width}" y="80" font-size="18" fill="#394656" text-anchor="end">'
+        "нарушений в дорожных контрактах</text></svg>"
+    )
+
+
+def svg_payback(width: int = 1152) -> str:
+    """A year of payments as one bar and the subscription as a slice of it, drawn to scale."""
+    paid, price = 2_000_000_000, 4_200_000
+    slice_ = width * price / paid
+    label = f"Из 2 млрд ₽ оплат за год подписка — 4,2 млн ₽, {ru_share(price / paid, 2)}"
+    return (
+        f'<svg class="chart" viewBox="0 0 {width} 104" role="img" aria-label="{html.escape(label)}">'
+        f'<text x="0" y="22" font-size="21" fill="#17212f">Пример: застройщик платит подрядчикам '
+        f"2{NBSP}млрд{NBSP}₽ в год</text>"
+        f'<rect x="0" y="38" width="{width - slice_ - 2:.1f}" height="22" rx="3" fill="#cdd6df"/>'
+        f'<rect x="{width - slice_:.1f}" y="32" width="{slice_:.1f}" height="34" fill="#047857"/>'
+        f'<text x="{width}" y="94" font-size="21" font-weight="700" fill="#17212f" text-anchor="end">'
+        f"зелёная полоска — подписка за 4,2{NBSP}млн{NBSP}₽</text></svg>"
     )
 
 
@@ -410,6 +483,10 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
         **scale_values(evidence["scale"]),
         **growth_values(evidence["scale_growth"]),
         **lot_values(),
+        "plan_chart": svg_plan(),
+        "plan_chart_small": svg_plan(1168, 24, 236),
+        "payback_chart": svg_payback(),
+        "returned_chart": svg_returned(),
         "rules_last": rules_last(),
     }
 
@@ -436,37 +513,43 @@ def lot_values() -> dict[str, str]:
             "docs/LOT.md: the tables of the worked example are not where the decks look for them"
         )
     gains = [
-        ("Измеряют две самые дорогие", last["Две самые дорогие"], "#dc2626"),
-        ("Измеряют две наугад", last["Две наугад"], "#d97706"),
-        ("Измеряют по жребию", by_lot[0], "#059669"),
+        ("Измерили две самые дорогие позиции", last["Две самые дорогие"]),
+        ("Измерили две позиции наугад", last["Две наугад"]),
+        ("Измерили те, что выбрал жребий", by_lot[0]),
     ]
     return {
-        "lot_bars": svg_lot_gains(gains, 386),
-        "lot_bars_wide": svg_lot_gains(gains, 514),
+        "lot_bars": svg_lot_gains(gains, 620, 21),
+        "lot_bars_small": svg_lot_gains(gains, 500, 17),
         "lot_measured": last["1 млн ₽"].replace(" или ", "–"),
     }
 
 
-def svg_lot_gains(gains: list[tuple[str, str, str]], width: int) -> str:
+def svg_lot_gains(gains: list[tuple[str, str]], width: int, size: int) -> str:
     """What a contractor who overstates gains on average, by the way the positions to measure are chosen.
-    The width is that of the box on the slide, so the figures keep the size of the text around them."""
-    roubles = [int(re.sub(r"\D", "", said)) for _, said, _ in gains]
+    The usual ways are grey, the lot is green; a gain of nothing has no bar, only its figure."""
+    roubles = [int(re.sub(r"\D", "", said)) for _, said in gains]
     top = max(roubles)
+    step = size * 4
     parts = []
-    for i, ((name, said, colour), amount) in enumerate(zip(gains, roubles, strict=True)):
-        y = i * 47
-        said = said.replace(" ", "\u00a0")
+    for i, ((name, said), amount) in enumerate(zip(gains, roubles, strict=True)):
+        y = i * step
+        said = said.replace(" ", NBSP)
+        ours = i == len(gains) - 1
+        long = (width - size * 8.4) * amount / top
         parts += [
-            f'<text x="0" y="{y + 13}" font-size="14" fill="#334155">{name}</text>',
-            f'<text x="{width}" y="{y + 13}" font-size="15" font-weight="800" fill="{colour}" '
-            f'text-anchor="end">{said}</text>',
-            f'<rect x="0" y="{y + 20}" width="{width}" height="14" rx="3" fill="#e2e8f0"/>',
-            f'<rect x="0" y="{y + 20}" width="{max(width * amount / top, 3):.1f}" height="14" rx="3" '
-            f'fill="{colour}"/>',
+            f'<text x="0" y="{y + size}" font-size="{size}" fill="#394656">{name}</text>',
+            f'<line x1="0" y1="{y + size * 1.55:.1f}" x2="0" y2="{y + size * 1.55 + 22:.1f}" '
+            f'stroke="#aeb9c5" stroke-width="2"/>',
+            f'<text x="{long + 12:.1f}" y="{y + size * 1.55 + 11 + size * 0.44:.1f}" font-size="{size * 1.25:.0f}" '
+            f'font-weight="700" fill="{"#047857" if ours else "#17212f"}">{said}</text>',
         ]
-    label = "; ".join(f"{name.lower()} — {said}" for name, said, _ in gains)
+        if amount:
+            parts.append(
+                f'<rect x="0" y="{y + size * 1.55:.1f}" width="{long:.1f}" height="22" rx="3" fill="#8b99a9"/>'
+            )
+    label = "; ".join(f"{name.lower()} — {said}" for name, said in gains)
     return (
-        f'<svg class="lot-bars" viewBox="0 0 {width} {47 * len(gains) - 10}" role="img" '
+        f'<svg class="chart" viewBox="0 0 {width} {step * (len(gains) - 1) + size * 1.55 + 24:.0f}" role="img" '
         f'aria-label="Средний выигрыш подрядчика от завышения: {html.escape(label)}">'
         + "".join(parts)
         + "</svg>"
@@ -476,7 +559,14 @@ def svg_lot_gains(gains: list[tuple[str, str, str]], width: int) -> str:
 def demo_values(protocol: dict[str, Any]) -> dict[str, str]:
     """The demo act on the 1C deck: its sum, the bar and the reasons the protocol gives, word for word."""
     reasons = {line["ТипНарушения"]: line["Обоснование"] for line in protocol["СтрокиРасхождений"]}
+    # «Накопленный объём 1560 м³ превышает лимит сметы 1140 м³ на 420 м³»: the act on the covers of the decks.
+    volumes = [ru_int(int(n)) for n in re.findall(r"(\d+) м³", reasons["DOUBLE_BILLING"])]
+    if len(volumes) != 3:
+        raise ValueError("the demo act no longer names its three volumes in m³")
     return {
+        "demo_volume_claimed": volumes[0],
+        "demo_volume_limit": volumes[1],
+        "demo_volume_excess": volumes[2],
         "demo_act_rub": ru_rub(acts_total(protocol)),
         "demo_bar": svg_demo_bar(protocol),
         "demo_reason_volume": html.escape(reasons["DOUBLE_BILLING"], quote=False),

@@ -114,7 +114,7 @@ examples:
 		--report-md examples/sample_shadow_audit_report.md \
 		--report-html var/sample_report.html || test $$? -eq 2
 
-# The 11-slide Academy deck and its МТС StartUp Hub variant (site/pitch.html), and the 11-slide deck for
+# The 11-slide Academy deck and its МТС StartUp Hub variant (site/pitch.html), and the 13-slide deck for
 # «1С / AI StartUP Challenge» (site/pitch-1c.html): one source for the web deck and the files, each PDF checked
 # for page count, 16:9, embedded fonts, size and, in print layout, nothing cut off.
 deck: site
