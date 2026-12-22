@@ -1,6 +1,6 @@
 # Lock-файлы зависимостей
 
-У ядра `provero/` нет сторонних зависимостей (`dependencies = []` в `pyproject.toml`). Lock-файлы закрепляют инструменты, которыми CI проверяет код, сайт и пакет заявки. Все файлы — с хешами (`--require-hashes`), общие для Python 3.11 и новее (`--universal`); CI ставит их на 3.11, 3.12, 3.13 и 3.14.
+Ядро `provero/` работает на стандартной библиотеке Python (`dependencies = []` в `pyproject.toml`). Lock-файлы закрепляют инструменты, которыми CI проверяет код, сайт и пакет заявки. Все файлы — с хешами (`--require-hashes`), общие для Python 3.11 и новее (`--universal`); CI ставит их на 3.11, 3.12, 3.13 и 3.14.
 
 - `dev.lock` — `pytest`, `ruff`, `mypy`, `bandit` из extra `[dev]`.
 - `build.lock` — сборочный бэкенд `setuptools` из `build.in`; пакет ставится с `--no-build-isolation`, иначе pip скачал бы бэкенд без хешей.
