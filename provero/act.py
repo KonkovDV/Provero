@@ -19,7 +19,10 @@ ACT_VAT_FIELDS = ("vatTotal", "ndsTotal")
 ACT_SUM_FIELDS = ("actTotal",)
 ACT_GROSS_FIELDS = ("actTotalWithVat",)
 ACT_DATE_FIELDS = ("date", "actDate", "docDate")
-# The attributes of a KS-2 line and of a compact estimate item, by the field each fills.
+ACT_NUMBER_FIELDS = ("actId", "id", "number")
+ACT_TYPE_FIELDS = ("actType", "type")
+ACT_REF_FIELDS = ("refActId", "refAct")
+# The attributes of a KS-2 line, by the field each fills.
 LINE_FIELDS = field_map(
     code=("code", "justification"),
     line_no=("lineNo",),
@@ -32,6 +35,15 @@ LINE_FIELDS = field_map(
     position=("estimatePosition", "position"),
     name=("name", "caption"),
 )
+# Every name an act in XML has for the check: a figure under another one may be money.
+ACT_FIELDS = frozenset(LINE_FIELDS) | {
+    name.lower()
+    for names in (
+        *(ACT_NUMBER_FIELDS, ACT_TYPE_FIELDS, ACT_REF_FIELDS, ACT_DATE_FIELDS),
+        *(ACT_VAT_FIELDS, ACT_SUM_FIELDS, ACT_GROSS_FIELDS),
+    )
+    for name in names
+}
 # How an act says that it corrects an earlier one; any other type is an ordinary act.
 STORNO_ACT_TYPES = frozenset({"STORNO", "CORRECTIVE", "СТОРНО", "КОРРЕКТИРОВКА", "КОРРЕКТИРОВОЧНЫЙ"})
 # An act's number is repeated in every finding and in every row of the protocol: a number of a million
@@ -107,9 +119,9 @@ class ParsedKS2Act:
 def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     """Parse contractor KS-2 (ordinary or explicit STORNO) XML into canonical Decimal lines."""
     root = parse_xml(ks2_xml)
-    act_id = _act_number(attribute(root, "actId", "id", "number") or "KS2-UNKNOWN")
-    act_type = (attribute(root, "actType", "type") or "REGULAR").upper()
-    ref_act_id = _act_number(attribute(root, "refActId", "refAct") or "")
+    act_id = _act_number(attribute(root, *ACT_NUMBER_FIELDS) or "KS2-UNKNOWN")
+    act_type = (attribute(root, *ACT_TYPE_FIELDS) or "REGULAR").upper()
+    ref_act_id = _act_number(attribute(root, *ACT_REF_FIELDS) or "")
     is_storno = act_type in STORNO_ACT_TYPES
     if is_storno and not ref_act_id:
         raise ValueError(f"Storno KS-2 act {act_id} requires non-empty refActId attribute")

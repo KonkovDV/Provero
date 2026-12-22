@@ -1,7 +1,7 @@
 """Command-line interface of Provero: runs on the customer's machine or in a Docker container without network.
 
 Subcommands:
-- `audit`: Deterministic KS-2 verification against Minstroy .gge or Grand-Smeta XML
+- `audit`: Deterministic KS-2 verification against the approved estimate
   (supports .xml, .xlsx, and UTF-8/cp1251 .csv inputs).
 - `mandat`: Deterministic corporate authority verification (Provero.Mandat) from normalized JSON.
 - `anonymize`: an offline copy of a package without names, on the customer's side.
@@ -131,7 +131,10 @@ def _emit(answer: object, path: Path | None = None) -> None:
 
 def _audit_options(audit: argparse.ArgumentParser) -> None:
     audit.add_argument(
-        "--gge", required=True, type=Path, help="Смета: XML по схемам Минстроя или выгрузка «Гранд-Сметы»"
+        "--gge",
+        required=True,
+        type=Path,
+        help="Смета: XML по схеме Минстроя (.gge) или простой XML с ценами позиций",
     )
     audit.add_argument(
         "--ks2",
@@ -267,7 +270,10 @@ def _mandat_options(mandat: argparse.ArgumentParser) -> None:
 
 def _anonymize_options(anonymize: argparse.ArgumentParser) -> None:
     anonymize.add_argument(
-        "--gge", required=True, type=Path, help="Смета: XML по схемам Минстроя или выгрузка «Гранд-Сметы»"
+        "--gge",
+        required=True,
+        type=Path,
+        help="Смета: XML по схеме Минстроя (.gge) или простой XML с ценами позиций",
     )
     anonymize.add_argument(
         "--ks2",
@@ -385,7 +391,7 @@ def run_audit(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]
         raise ValueError("--approval-limit must be a positive amount of roubles")
     contract = WDLContract(
         contract_id="urn:provero:construction:ks2-audit:v1",
-        intent="Deterministic KS-2 verification against Minstroy .gge / Grand-Smeta estimate",
+        intent="Deterministic KS-2 verification against the approved estimate",
         executor_id="contractor_submission_intake",
         verifier_id="provero_deterministic_verifier_v1",
         min_val=VerificationLevel.VAL_2_SOURCE_REGISTRY,
@@ -560,7 +566,7 @@ def arguments() -> argparse.ArgumentParser:
     for name, about, options, run in (
         (
             "audit",
-            "Проверить акты КС-2 (.xml, .xlsx, .csv) по смете Минстроя или «Гранд-Сметы»",
+            "Проверить акты КС-2 (.xlsx, .csv, .xml) по утверждённой смете и журналу КС-6а",
             _audit_options,
             _audit,
         ),

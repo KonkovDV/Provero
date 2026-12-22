@@ -71,9 +71,17 @@ GAPS_RU = {
     "NO_ACCEPTED_ACTS": (
         "Список принятых актов не передан: если акт с таким номером уже приняли, программа этого не увидит."
     ),
+    "ESTIMATE_TOTAL_APART": (
+        "Итог сметы в текущих ценах не равен сумме её позиций: в нём есть затраты вне позиций, индекс или "
+        "коэффициент к итогу. Акт сверен с ценами позиций, как они стоят в смете."
+    ),
     "NO_ACT_DATE": (
         "В акте нет даты, а объёма на все акты пакета не хватает. Акт без даты проверен после датированных, "
         "по номеру. С датой отказ может перейти к другому акту: уточните её до отказа."
+    ),
+    "FIGURE_NOT_READ": (
+        "В смете есть числа, которых программа не знает: {names}. Если это коэффициент, индекс или надбавка, "
+        "цены позиций взяты без них."
     ),
     "GRADE_NOT_STATED": (
         "Смета называет марку материала, а строка акта — нет. Сверьте марку по документам о качестве."
@@ -114,7 +122,7 @@ UNSIGNED_NOTE = (
     "Файл подтверждений не подписан ключом заказчика: программа не может проверить, кто его составил. "
     "Задайте ключ (PROVERO_SIGNING_KEY), и программа примет только подписанный файл."
 )
-FORMATS_RU = {"gge": "XML по схеме Минстроя", "grand-smeta": "XML «Гранд-Сметы»"}
+FORMATS_RU = {"gge": "XML по схеме Минстроя", "xml": "XML с ценами позиций"}
 
 
 def _finding_label_ru(ftype: str) -> str:
@@ -309,7 +317,7 @@ def _not_checked(report: dict[str, Any]) -> Section | None:
     by_kind: dict[str, list[dict[str, Any]]] = {}
     for gap in audit.get("not_checked") or []:
         by_kind.setdefault(str(gap["kind"]), []).append(gap)
-    rows: list[Text] = [(GAPS_RU.get(kind, kind), *_places(gaps)) for kind, gaps in by_kind.items()]
+    rows: list[Text] = [(*_gap(kind, gaps), *_places(gaps)) for kind, gaps in by_kind.items()]
     # The journal of a building covers all its estimates, so a code this estimate does not have is no
     # reason to stop; a slip in a code looks the same, so a person reads the list.
     if strangers := audit.get("ks6a_not_in_estimate") or []:
@@ -321,6 +329,16 @@ def _not_checked(report: dict[str, Any]) -> Section | None:
         return None
     intro = "Программа сверяет то, что записано в документах. Чего в них нет, проверьте сами:"
     return Section("Что осталось непроверенным", [Paragraph(intro), Items(rows)])
+
+
+def _gap(kind: str, gaps: Sequence[dict[str, Any]], limit: int = 8) -> list[str]:
+    """What a gap says, with the names of the figures it is about."""
+    before, _, after = GAPS_RU.get(kind, kind).partition("{names}")
+    names = list(dict.fromkeys(name for gap in gaps for name in gap.get("names") or ()))
+    shown = [piece for name in names[:limit] for piece in (", ", Code(name))][1:]
+    if len(names) > limit:
+        shown.append(f" и ещё {len(names) - limit}")
+    return [before, *shown, after]
 
 
 def _places(gaps: Sequence[dict[str, Any]], limit: int = 8) -> list[str]:

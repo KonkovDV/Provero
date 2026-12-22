@@ -60,6 +60,7 @@ TESTS = (
     "model_matches",
     "unified_form",
     "official_formats",
+    "estimate_prices",
     "sota_modules",
     "rules_catalogue",
     "provero_mvk",
@@ -218,6 +219,12 @@ def mutants(module: str) -> list[Mutant]:
     return list(found.values())
 
 
+def _as_it_is(module: str) -> Mutant:
+    """The module written out the same way with nothing wrong in it."""
+    tree = ast.parse((ROOT / "provero" / f"{module}.py").read_text(encoding="utf-8"))
+    return Mutant(module, 0, "", "no slip", ast.unparse(tree))
+
+
 # --- a mutant at work ---------------------------------------------------------------------------------
 
 
@@ -287,9 +294,9 @@ def _stop(*_: object) -> None:
 _EVIDENCE: list[Any] = []
 
 
-def _judge(mutant: Mutant) -> tuple[Mutant, str]:
-    """Who catches a mutant: «packages», «tests» or nobody. Runs in a process of its own."""
-    packages, right = _EVIDENCE
+def _judge(numbered: tuple[int, Mutant]) -> tuple[int, str]:
+    """Who catches a mutant, by its number: «packages», «tests» or nobody. Runs in a process of its own."""
+    (number, mutant), (packages, right) = numbered, _EVIDENCE
     for name in [name for name in sys.modules if name.split(".")[0] in ("provero", "reliability_lab")]:
         del sys.modules[name]
     sys.meta_path.insert(0, _Swapped(f"provero.{mutant.module}", mutant.source))
@@ -298,14 +305,14 @@ def _judge(mutant: Mutant) -> tuple[Mutant, str]:
     try:
         for said, expected in zip(_answers(pickle.loads(packages)), right, strict=True):  # noqa: S301  # nosec B301
             if said != expected:
-                return mutant, "packages"
+                return number, "packages"
     except (Exception, _TooLong):  # whatever it is, a check that breaks down is noticed
-        return mutant, "packages"
+        return number, "packages"
     signal.alarm(SECONDS)
     try:
-        return mutant, "tests" if _tests_fail() else "nobody"
+        return number, "tests" if _tests_fail() else "nobody"
     except _TooLong:
-        return mutant, "tests"
+        return number, "tests"
 
 
 def _tests_fail() -> bool:
@@ -376,7 +383,11 @@ def run(count: int = PACKAGES, processes: int = 4, modules: Sequence[str] = MODU
     random.Random(SEED).shuffle(made)  # the slow ones, those that survive, spread over the processes
     # A process per mutant: a slip must not outlive its trial.
     with multiprocessing.get_context("fork").Pool(processes, maxtasksperchild=1) as pool:
-        judged = list(pool.imap_unordered(_judge, made, chunksize=1))
+        # A check that fails with no slip in the core would «catch» every one of them.
+        for number, who in pool.imap_unordered(_judge, enumerate(map(_as_it_is, modules)), chunksize=1):
+            if who != "nobody":
+                raise RuntimeError(f"The {who} find a slip in provero/{modules[number]}.py as it is")
+        judged = [(made[n], who) for n, who in pool.imap_unordered(_judge, enumerate(made), chunksize=1)]
     survivors = sorted((m for m, who in judged if who == "nobody"), key=lambda m: (m.module, m.line, m.slip))
     known = [m for m in survivors if (m.module, m.where, m.slip) in EQUIVALENT]
     unknown = [m for m in survivors if (m.module, m.where, m.slip) not in EQUIVALENT]

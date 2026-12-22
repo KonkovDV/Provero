@@ -128,7 +128,7 @@ def _example_rows() -> list[list[str]]:
 
 def test_estimate_and_act_xml_answer_damage_with_valueerror() -> None:
     rng = random.Random(SEED)
-    gge = (EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_bytes()
+    gge = (EXAMPLES / "demo_estimate.gge").read_bytes()
     ks2 = (EXAMPLES / "ks2_07_overpayment.xml").read_bytes()
     for blob in mutations(gge, rng, ROUNDS // 2):
         text = blob.decode("utf-8", errors="replace")
@@ -231,7 +231,7 @@ def _signed_protocol() -> bytes:
     )
     report = ProveroKernel(autonomy_level=AutonomyLevel.A3_BOUNDED_FINANCE).run_construction_audit(
         contract,
-        gge_xml=(EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        gge_xml=(EXAMPLES / "demo_estimate.gge").read_text(encoding="utf-8"),
         ks2_acts_xml=[(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
     )
     protocol = to_1c_protocol(report, signing_key=b"fuzz-key", require_hmac=True)
@@ -250,9 +250,7 @@ def test_notary_reports_damaged_protocols_without_raising() -> None:
 def test_cli_answers_a_damaged_workbook_with_a_message(tmp_path: Path, capsys: Any) -> None:
     broken = tmp_path / "act.xlsx"
     broken.write_bytes(b"PK\x03\x04 not really a workbook")
-    code = cli_main(
-        ["audit", "--gge", str(EXAMPLES / "moscow_minstroy_rim_301.gge.xml"), "--ks2", str(broken)]
-    )
+    code = cli_main(["audit", "--gge", str(EXAMPLES / "demo_estimate.gge"), "--ks2", str(broken)])
     answer = json.loads(capsys.readouterr().out)
     assert code == 1  # an input error, not a verdict and not a traceback
     assert answer["code"] == "CLI_INPUT_ERROR"
@@ -284,15 +282,15 @@ def test_cli_writes_utf8_whatever_the_console_code_page(tmp_path: Path) -> None:
 
 
 def test_xml_is_read_in_the_encoding_it_declares(tmp_path: Path, capsys: Any) -> None:
-    """Grand-Smeta exports windows-1251 XML with a declaration; it must audit like its UTF-8 copy."""
-    utf8 = (EXAMPLES / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    """An estimate in windows-1251 that says so in its declaration must audit like its UTF-8 copy."""
+    utf8 = (EXAMPLES / "simple_estimate_sections.xml").read_text(encoding="utf-8")
     body = utf8.split("?>", 1)[1] if utf8.lstrip().startswith("<?xml") else utf8
     cp1251 = tmp_path / "estimate_cp1251.xml"
     cp1251.write_bytes(('<?xml version="1.0" encoding="windows-1251"?>' + body).encode("cp1251"))
     act = str(EXAMPLES / "ks2_07_overpayment.xml")
 
     answers = []
-    for estimate in (str(EXAMPLES / "grand_smeta_export.xml"), str(cp1251)):
+    for estimate in (str(EXAMPLES / "simple_estimate_sections.xml"), str(cp1251)):
         code = cli_main(["audit", "--gge", estimate, "--ks2", act])
         answer = json.loads(capsys.readouterr().out)
         answers.append((code, answer["audit"]["findings"]))
@@ -308,13 +306,13 @@ def test_xml_is_read_in_the_encoding_it_declares(tmp_path: Path, capsys: Any) ->
 def test_cli_input_errors_are_in_russian_with_the_original_kept(tmp_path: Path, capsys: Any) -> None:
     broken = tmp_path / "act.xlsx"
     broken.write_bytes(b"PK\x03\x04 not really a workbook")
-    cli_main(["audit", "--gge", str(EXAMPLES / "moscow_minstroy_rim_301.gge.xml"), "--ks2", str(broken)])
+    cli_main(["audit", "--gge", str(EXAMPLES / "demo_estimate.gge"), "--ks2", str(broken)])
     answer = json.loads(capsys.readouterr().out)
     assert answer["error"].startswith("act.xlsx не открывается как книга Excel")
     assert "not a readable .xlsx workbook" in answer["error_en"]
 
     act = str(EXAMPLES / "ks2_07_overpayment.xml")
-    estimate = str(EXAMPLES / "moscow_zhk_estimate.gge.xml")
+    estimate = str(EXAMPLES / "simple_estimate.xml")
     # Python 3.13 reports a trailing comma by name, older versions as a missing field name:
     # both have to reach the user in Russian, with the place of the error.
     for broken in ('{"a": 1,}', '{"x": ', "[1, 2,]"):

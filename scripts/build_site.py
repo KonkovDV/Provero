@@ -228,7 +228,7 @@ def demo_run() -> tuple[dict[str, Any], dict[str, Any]]:
     prior = json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8"))
     report = kernel.run_construction_audit(
         contract,
-        gge_xml=(EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        gge_xml=(EXAMPLES / "demo_estimate.gge").read_text(encoding="utf-8"),
         ks2_acts_xml=[(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
         prior_ks6a_cumulative={code: Decimal(str(qty)) for code, qty in prior.items()},
     )
@@ -592,7 +592,7 @@ def footer(root: str, info: dict[str, str]) -> str:
       <p class="footer-title">Проверо.Строй</p>
       <p>Проверка акта КС-2 до оплаты в 1С. Версия {{{{version}}}}.</p>
       <p>Демо и образец отчёта построены на модельных данных и не являются юридическим или аудиторским заключением.</p>
-      <p>«1С», «Гранд-Смета» и названия других программ — обозначения их правообладателей. «Проверо.Строй» с ними не связано.</p>
+      <p>«1С», «ГРАНД-Смета» и названия других программ — обозначения их правообладателей. «Проверо.Строй» с ними не связано.</p>
       <p>Связаться: <a href="{CONTACT_MAILTO}">{CONTACT_EMAIL}</a></p>
     </div>
     <nav aria-label="Карта сайта">

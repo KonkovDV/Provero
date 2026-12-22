@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <KS2Act actId="KS2-07-MONOLIT">
-  <Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="420" unitPrice="3250.00" total="1365000.00"/>
-  <Line lineNo="2" code="GESN-06-01-019" unit="т" grade="A400" qty="85" unitPrice="38039.22" total="3233333.70"/>
+  <Line lineNo="1" code="ГЭСН06-01-001-01" unit="м3" grade="B25" qty="420" unitPrice="3250.00" total="1365000.00"/>
+  <Line lineNo="2" code="ГЭСН06-01-019-01" unit="т" grade="A400" qty="85" unitPrice="38039.22" total="3233333.70"/>
 </KS2Act>

@@ -64,7 +64,12 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     p_match = sub.add_parser("match", help="Предложить позиции сметы для строк, чей шифр не нашёлся в смете")
-    p_match.add_argument("--gge", type=Path, required=True, help="Смета: XML Минстроя или «Гранд-Сметы»")
+    p_match.add_argument(
+        "--gge",
+        type=Path,
+        required=True,
+        help="Смета: XML по схеме Минстроя (.gge) или простой XML с ценами позиций",
+    )
     p_match.add_argument("--ks2", type=Path, nargs="+", required=True, help="Акты КС-2: XML, XLSX или CSV")
     p_match.add_argument(
         "--out", type=Path, required=True, help="Файл предложений для provero audit --model-matches"

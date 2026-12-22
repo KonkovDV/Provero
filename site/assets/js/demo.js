@@ -221,7 +221,7 @@
         <Section number="1">
           <Items>
             <Item>
-              <Code>GESN-06-01-001</Code>
+              <Code>ГЭСН06-01-001-01</Code>
               <Name>Бетон В25 (монолит перекрытий)</Name>
               <Unit>м3</Unit>
               <MaterialGrade>B25</MaterialGrade>
@@ -229,7 +229,7 @@
               <Cost><UnitPrice>3 250,00</UnitPrice></Cost>
             </Item>
             <Item>
-              <Code>GESN-06-01-019</Code>
+              <Code>ГЭСН06-01-019-01</Code>
               <Name>Арматура стальная класса A500C</Name>
               <Unit>т</Unit>
               <MaterialGrade>A500C</MaterialGrade>
@@ -237,7 +237,7 @@
               <Cost><UnitPrice>38 039,22</UnitPrice></Cost>
             </Item>
             <Item>
-              <Code>GESN-08-02-001</Code>
+              <Code>ГЭСН08-02-001-01</Code>
               <Name>Кладка перегородок из газобетона D500</Name>
               <Unit>м3</Unit>
               <MaterialGrade>D500</MaterialGrade>
@@ -253,15 +253,15 @@
 
       const DEFAULT_KS2 = `<?xml version="1.0" encoding="UTF-8"?>
 <KS2Act actId="KS2-07-MONOLIT" objectId="MOSCOW-ZHK-214FZ-014">
-  <Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="420" unitPrice="3250.00" total="1365000.00"/>
-  <Line lineNo="2" code="GESN-06-01-019" unit="т" grade="A400" qty="85" unitPrice="38039.22" total="3233333.70"/>
-  <Line lineNo="3" code="GESN-08-02-001" unit="м3" grade="D500" qty="120" unitPrice="4100.00" total="492000.00"/>
+  <Line lineNo="1" code="ГЭСН06-01-001-01" unit="м3" grade="B25" qty="420" unitPrice="3250.00" total="1365000.00"/>
+  <Line lineNo="2" code="ГЭСН06-01-019-01" unit="т" grade="A400" qty="85" unitPrice="38039.22" total="3233333.70"/>
+  <Line lineNo="3" code="ГЭСН08-02-001-01" unit="м3" grade="D500" qty="120" unitPrice="4100.00" total="492000.00"/>
 </KS2Act>`;
 
       const DEFAULT_KS6A = JSON.stringify({
-        "GESN-06-01-001": 1140,
-        "GESN-06-01-019": 0,
-        "GESN-08-02-001": 400
+        "ГЭСН06-01-001-01": 1140,
+        "ГЭСН06-01-019-01": 0,
+        "ГЭСН08-02-001-01": 400
       }, null, 2);
 
       const inGge = document.getElementById("in-gge");

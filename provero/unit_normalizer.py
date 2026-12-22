@@ -1,7 +1,6 @@
 """Russian construction unit-of-measure normalizer and exact Decimal scale converter.
 
-Handles the real format zoo found across Minstroy .gge (GESN/FER/TER), Grand-Smeta,
-Smeta.ru, and 1C:USO KS-2 exports:
+Handles the spellings of estimates by the GESN/FER/TER collections and of KS-2 acts from 1C:
 - Cyrillic / Unicode / Latin variants: м3 == м³ == куб.м == m3; м2 == м² == кв.м == m2;
   т == тн == тонн == t; шт == шт. == ед. == pcs; м == m == п.м == м.п. == пог.м.
 - Distinct kit/set dimension: `компл` / `комплект` (COUNT_SET) is strictly separated from

@@ -39,7 +39,7 @@
 
 | Step | What happens |
 | --- | --- |
-| Reads | the estimate as Russian Ministry of Construction local estimate XML (checked against the official XSD 1.09) or a Grand-Smeta export, in UTF-8 or windows-1251; KS-2 acts as Excel (`.xlsx`) or CSV from 1C, the unified KS-2 form included (act number and date from its heading, sections, the VAT row), or as XML in the program's own format; the KS-6a running tally as a table or the official monthly form |
+| Reads | the estimate as Russian Ministry of Construction local estimate XML (checked against the official XSD 1.09), which GRAND-Smeta and other estimate programs export, in UTF-8 or windows-1251; KS-2 acts as Excel (`.xlsx`) or CSV from 1C, the unified KS-2 form included (act number and date from its heading, sections, the VAT row), or as XML in the program's own format; the KS-6a running tally as a table or the official monthly form |
 | Checks | cumulative volume against the estimate limit, material grade (from its column or from the work name), price after unit conversion, line arithmetic and the act's printed totals, VAT at the rate in force on the act date, repeated act numbers, reversals |
 | Separates | overpayment shown by the calculation from risk that has to be checked on site, such as a different material grade |
 | Explains | every finding with an amount in roubles and a reason in Russian |
@@ -52,7 +52,7 @@ The source of every number is in [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md); autom
 
 | Result | Value | What it means |
 | --- | --- | --- |
-| Automated tests | 677 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
+| Automated tests | 749 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
 | Test bench | 600 synthetic KS-2 packages | all 406 defective packages stopped, all 194 clean ones passed for payment; the first customer archive comes with the pilot |
 | Attacks through contractor data | 200 of 200 blocked | text in a contractor's file leaves the checking rules intact, including 50 attempts written without any suspicious words |
 | Log tampering | 50 of 50 found | an edit by a database administrator shows in the tree root |
@@ -72,18 +72,18 @@ git clone https://github.com/KonkovDV/Provero.git
 cd Provero
 python -m pip install -e .
 PROVERO_SIGNING_KEY=demo-key-for-examples-only-not-a-secret provero audit \
-  --gge examples/moscow_minstroy_rim_301.gge.xml \
+  --gge examples/demo_estimate.gge \
   --ks2 examples/ks2_07_overpayment.xml \
   --ks6a examples/ks6a_prior.json \
   --ledger-file journal.jsonl \
   --format 1c-json --out protocol_1c.json --report-md report.md
 ```
 
-Exit code 0 means "fine to pay"; 2 means "stop the payment", including when the estimate or act XML is damaged; 1 means an Excel, CSV or JSON input could not be read, with the reason given in Russian. On the demo act the report shows 1 365 000,00 ₽ of proven overpayment and 485 000,06 ₽ of material-swap risk. `provero verify-protocol --protocol protocol_1c.json` checks the protocol on its own, without the checking core.
+Exit code 0 means "fine to pay"; 2 means "stop the payment", including when the estimate or act XML is damaged; 1 means an Excel, CSV or JSON input could not be read, with the reason given in Russian. On the demo act the report shows 1 365 000,00 ₽ of calculated overpayment and 485 000,06 ₽ of material-swap risk. `provero verify-protocol --protocol protocol_1c.json` checks the protocol on its own, without the checking core.
 
 ## Scope of version 0.1
 
-- **Formats.** Estimates as XML or Grand-Smeta exports, acts and the KS-6a tally as `.xlsx` or CSV. Scan recognition comes in the next version.
+- **Formats.** Estimates as the Ministry's XML with a current total for every position, acts and the KS-6a tally as `.xlsx` or CSV ([field by field, in Russian](docs/FORMATS.md)). Scan recognition comes in the next version.
 - **Documents and site.** The program checks documents against the approved estimate. On-site volumes and hidden work are confirmed by construction control, the estimate itself by state expertise.
 - **1C.** The protocol is loaded into 1C as a file, and a [module in the 1C language](integrations/1c/README.md) allows payment only of the act named in the protocol, with the same sum. A 1C extension comes in the next version.
 - **Decision.** A person decides. The customer's authorized officer sees the calculation, a refusal to accept the works goes to the contractor as a reasoned refusal (Russian Civil Code, art. 753), and payments above a limit, VAT included, need a controller's signature.
@@ -97,4 +97,4 @@ Together the teams AeroBIM and [Kontur](https://github.com/KonkovDV/Kontur) solv
 
 ## Rights
 
-The source is published for evaluation under [LicenseRef-Provero-Evaluation](LICENSE); use in operations, pilots included, is by written agreement with the author. Dmitry Konkov wrote the code and holds the rights to it ([NOTICE.md](NOTICE.md)). «1С», Grand-Smeta and other product names belong to their owners; Provero is not affiliated with them. Companies, tax numbers and amounts in the demo data are fictional.
+The source is published for evaluation under [LicenseRef-Provero-Evaluation](LICENSE); use in operations, pilots included, is by written agreement with the author. Dmitry Konkov wrote the code and holds the rights to it ([NOTICE.md](NOTICE.md)). «1С», GRAND-Smeta and other product names belong to their owners; Provero is not affiliated with them. Companies, tax numbers and amounts in the demo data are fictional.

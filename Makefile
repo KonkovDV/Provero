@@ -101,7 +101,7 @@ site-check: site
 examples:
 	mkdir -p var
 	PROVERO_SIGNING_KEY=demo-key-for-examples-only-not-a-secret $(PYTHON) -m provero.cli audit \
-		--gge examples/moscow_minstroy_rim_301.gge.xml \
+		--gge examples/demo_estimate.gge \
 		--ks2 examples/ks2_07_overpayment.xml \
 		--ks6a examples/ks6a_prior.json \
 		--format 1c-json --out var/sample_1c.json \
@@ -124,7 +124,7 @@ docker-smoke:
 	docker build -t provero-mvk:local .
 	docker run --rm --read-only --network none provero-mvk:local --version
 	docker run --rm --read-only --network none provero-mvk:local audit \
-		--gge examples/moscow_minstroy_rim_301.gge.xml \
+		--gge examples/demo_estimate.gge \
 		--ks2 examples/ks2_07_overpayment.xml \
 		--ks6a examples/ks6a_prior.json \
 		--format 1c-json || test $$? -eq 2

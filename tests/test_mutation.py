@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import ast
 
+import pytest
+
+from reliability_lab import mutation
 from reliability_lab.mutation import EQUIVALENT, mutants, render_markdown
 
 
@@ -20,6 +23,12 @@ def test_a_slip_changes_one_line_and_leaves_a_module_that_reads() -> None:
         ast.parse(mutant.source)
         right, wrong = mutant.slip.split(" → ")
         assert right != wrong and mutant.where and mutant.line > 0
+
+
+def test_a_check_that_fails_without_a_slip_judges_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mutation, "_tests_fail", lambda: True)
+    with pytest.raises(RuntimeError, match="The tests find a slip in provero/order.py as it is"):
+        mutation.run(count=2, processes=1, modules=("order",))
 
 
 def test_the_report_counts_the_slips_and_names_what_is_left() -> None:

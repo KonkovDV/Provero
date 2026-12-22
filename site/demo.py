@@ -49,7 +49,7 @@ PACKAGES = {
     "overpaid": Package(
         "Переплата и другая марка",
         "Смета Минстроя, журнал КС-6а и акт в XML",
-        estimate="moscow_minstroy_rim_301.gge.xml",
+        estimate="demo_estimate.gge",
         act="ks2_07_overpayment.xml",
         journal="ks6a_prior.json",
     ),

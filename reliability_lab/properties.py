@@ -1,7 +1,7 @@
 """What must hold for any package, whatever is in it: the promises of docs/FORMAL_MODEL.md as checks.
 
 `contract_violations`, `line_money_violations` and `tolerance_violations` look at one answer.
-`relation_violations` asks the core again in a way that must not matter: the files in another order,
+`estimate_violations` changes a figure of the estimate and sees who notices. `relation_violations` asks the core again in a way that must not matter: the files in another order,
 a host program with decimal settings of its own, the acts month by month instead of all at once, dates
 for the acts that have none. `copy_violations` asks it about the anonymized copy of the package. Such a
 question needs no expected answer, so it holds the core to account where nobody has worked one out.
@@ -19,6 +19,7 @@ import decimal
 import random
 import re
 import sys
+import xml.etree.ElementTree as ET  # nosec B405
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
@@ -35,7 +36,7 @@ from provero.journal import JournalRow, rows_of_mapping
 from provero.keys import act_key
 from provero.linking import EstimateIndex
 from provero.order import ActEntry, in_order_of_events
-from provero.strict_xml import text_sha256
+from provero.strict_xml import parse_xml, text_sha256
 from provero.unit_normalizer import common_base
 from reliability_lab.oracle import disagreements
 from reliability_lab.packages import random_package
@@ -47,6 +48,8 @@ _GRADE_FINDINGS = {"MATERIAL_SUBSTITUTION", "STORNO_MATERIAL_MISMATCH", "GRADE_A
 _ON_TOP = {"VAT_MISMATCH", "ACT_TOTAL_MISMATCH"}
 _CENT = Decimal("0.01")
 _ZERO = Decimal("0")
+# The figures of an estimate that are labels and no part of a price.
+_LABELS = {"number", "objectId", "code"}
 # How a customer may multiply the prices and move the dates of a copy.
 _PRICE_SCALES = tuple(map(Decimal, ("0.2", "0.5", "0.8", "1", "1.07", "1.5", "3")))
 _DAYS = (0, 30, 90)
@@ -214,6 +217,33 @@ def tolerance_violations(gge: str, acts: Sequence[str], res: ConstructionAuditRe
     return found
 
 
+def estimate_violations(gge: str, rng: random.Random) -> list[str]:
+    """A figure of a plain estimate that could be any other, and nobody would be told (theorem 3).
+
+    The figure gets another value. Then the volume or the price is another one, or the estimate is
+    refused, or the figure is among those named as unread."""
+    root = parse_xml(gge)
+    places = [
+        (element, name) for element in root.iter() for name, value in element.attrib.items()
+        if re.fullmatch(r"\d+(\.\d+)? ?%?", value) and float(value.strip(" %")) not in (0, 1)
+        # A base price beside the current one is of another level of prices: they do not compare.
+        and name not in _LABELS and not (name == "basePrice" and "unitPrice" in element.attrib)
+    ]  # fmt: skip
+    if not places:
+        return []
+    element, name = rng.choice(places)
+    before = parse_estimate_full(gge)
+    named = {*before.unread, *(figure for item in before.items.values() for figure in item.unread)}
+    if name in {figure.rpartition(".")[2] for figure in named}:
+        return []
+    element.set(name, str(2 * Decimal(element.attrib[name].strip(" %")) + 3))
+    try:
+        after = parse_estimate_full(ET.tostring(root, encoding="unicode"))
+    except ValueError:
+        return []
+    return [f"the figure {name} of the estimate decides nothing and is not named"] if after == before else []
+
+
 # --- one question asked in several ways ---------------------------------------------------------------
 
 
@@ -241,7 +271,7 @@ def relation_violations(
     other = audit_construction_package(gge, order, **settings)
     if other.verdict != res.verdict:
         found.append(f"the files in another order give {other.verdict} instead of {res.verdict}")
-    elif _wherever_the_files_stand(other) != _wherever_the_files_stand(res):
+    elif wherever_the_files_stand(other) != wherever_the_files_stand(res):
         found.append("the files in another order give another answer")
     # Of two acts with one number the first is checked, and a date may make another one the first.
     if not any(f.finding_type == "DUPLICATE_ACT_ID" for f in res.findings):
@@ -263,7 +293,7 @@ def relation_violations(
     return found
 
 
-def _wherever_the_files_stand(res: ConstructionAuditResult) -> dict[str, Any]:
+def wherever_the_files_stand(res: ConstructionAuditResult) -> dict[str, Any]:
     """The whole answer, except that a file that is no act is named by its place among the files."""
     out = answer_of(res)
     unread = [f for f in out["findings"] if f["finding_type"] == "MALFORMED_XML"]
@@ -449,6 +479,7 @@ def run_reference_suite(rng: random.Random, packages: int) -> dict[str, Any]:
             contract_violations(res, rerun, len(acts))
             + line_money_violations(acts, res)
             + tolerance_violations(gge, acts, res)
+            + estimate_violations(gge, rng)
             + disagreements(gge, acts, res, **settings)
             + relation_violations(gge, acts, res, rng, **settings)
             + copy_violations(gge, acts, res, rng, **settings)
@@ -480,13 +511,19 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     suite = run_reference_suite(random.Random(args.seed), args.packages)
     print(
-        f"{suite['packages']} random packages, {suite['right_packages']} of them right; "
+        f"{suite['packages']} random packages of seed {args.seed}, {suite['right_packages']} of them right; "
         f"{suite['findings_compared']} findings of {len(suite['packages_by_finding_type'])} types compared; "
         f"packages with a disagreement: {suite['packages_with_disagreements']}"
     )
     for example in suite["examples"]:
         print("  ", example)
-    return 1 if suite["packages_with_disagreements"] else 0
+    if suite["packages_with_disagreements"]:
+        print(
+            "The same packages again: "
+            f"python -m reliability_lab.properties --packages {args.packages} --seed {args.seed}"
+        )
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

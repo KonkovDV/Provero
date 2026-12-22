@@ -1,23 +1,23 @@
 {
   "schema": "provero.mutation.v1",
-  "core_sha256": "880e28127e12fd60e4c8eea5dea60d25d5222a606e973ce12ad091125a00e042",
+  "core_sha256": "308780e6f4b51a5221b78909a486e9e5f9ba1c3187a8e569d85c816342817bb4",
   "packages": 3000,
   "seed": 20261221,
-  "mutants": 799,
+  "mutants": 806,
   "caught_by": {
-    "packages": 709,
-    "tests": 84,
+    "packages": 718,
+    "tests": 82,
     "nobody": 6
   },
   "by_module": {
     "rules": {
-      "packages": 135,
-      "tests": 4,
+      "packages": 134,
+      "tests": 5,
       "nobody": 0
     },
     "audit": {
-      "packages": 415,
-      "tests": 23,
+      "packages": 424,
+      "tests": 21,
       "nobody": 2
     },
     "order": {
@@ -31,8 +31,8 @@
       "nobody": 4
     },
     "journal": {
-      "packages": 83,
-      "tests": 25,
+      "packages": 84,
+      "tests": 24,
       "nobody": 0
     }
   },
@@ -40,11 +40,11 @@
     "audit._PackageAudit._admit: detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)' → detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if False else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)'",
     "audit._PackageAudit._admit: detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)' → detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if True else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)'",
     "audit._PackageAudit._admit: detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)' → detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key not in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)'",
+    "audit._PackageAudit._ask_for_dates: _share(self.journal.volumes.get(key, ZERO), asking) → pass",
     "audit._PackageAudit._ask_for_dates: _share(there, alike) → pass",
     "audit._PackageAudit._ask_for_dates: if any((draw.price.differs_from(billed.highest, rest) for draw in alike)): → if False:",
+    "audit._PackageAudit._ask_for_dates: if any((draw.price.differs_from(billed.highest, rest) for draw in alike)): → if True:",
     "audit._PackageAudit._ask_for_dates: rest = _volume_of(alike) - there → rest = _volume_of(alike) + there",
-    "audit._PackageAudit._check_correction: if wrong_price is None and wrong_sum is None: → if False:",
-    "audit._PackageAudit._check_correction: if wrong_price is None and wrong_sum is None: → if wrong_price is not None and wrong_sum is None:",
     "audit._PackageAudit._confirmed: if line_no != line.line_no or key not in self.estimate.items: → if False:",
     "audit._PackageAudit._confirmed: if line_no != line.line_no or key not in self.estimate.items: → if line_no != line.line_no and key not in self.estimate.items:",
     "audit._checked: if not ZERO <= vat_rate_pct <= Decimal('100'): → if False:",
@@ -52,8 +52,6 @@
     "audit._checked: if not ZERO <= vat_rate_pct <= Decimal('100'): → if not ZERO <= vat_rate_pct < Decimal('100'):",
     "audit._checked: if not ZERO <= vat_rate_pct <= Decimal('100'): → if not ZERO <= vat_rate_pct <= Decimal('101'):",
     "audit._checked: if not ks2_acts_xml: → if False:",
-    "audit._checked: result.not_checked.insert(0, NotChecked('NO_ACCEPTED_ACTS')) → result.not_checked.insert(1, NotChecked('NO_ACCEPTED_ACTS'))",
-    "audit._checked: result.not_checked.insert(0, NotChecked('NO_JOURNAL')) → result.not_checked.insert(1, NotChecked('NO_JOURNAL'))",
     "audit._checked: return _stopped(breach, 'ESTIMATE', object_id='MALFORMED-ESTIMATE', acts_checked=len(ks2_acts_xml)) → pass",
     "audit._checked: return _stopped(breach, 'KS6A', object_id='MALFORMED-KS6A', acts_checked=len(ks2_acts_xml)) → pass",
     "audit._checked: return _stopped(breach, 'PACKAGE', object_id=estimate.object_id, estimate_format=estimate.source_format, acts_checked=0) → pass",
@@ -84,7 +82,6 @@
     "journal.rows_of_json: rows.append(JournalRow(qty=read_figure(qty, f'ks6a.{place}'), **text)) → pass",
     "journal.rows_of_json: text = {name: str(raw.get(name) or '').strip() for name in ROW_FIELDS if name != 'qty'} → text = {name: str(raw.get(name) and '').strip() for name in ROW_FIELDS if name != 'qty'}",
     "journal.rows_of_json: text = {name: str(raw.get(name) or '').strip() for name in ROW_FIELDS if name != 'qty'} → text = {name: str(raw.get(name) or '').strip() for name in ROW_FIELDS if name == 'qty'}",
-    "journal.rows_of_mapping: stated = sums[code, section][1] if (code, section) in sums else ZERO → stated = sums[code, section][1] if False else ZERO",
     "linking.EstimateIndex._told_apart: elif len(numbers) < len(here): → elif False:",
     "linking.EstimateIndex._told_apart: elif len(numbers) < len(here): → elif True:",
     "linking.EstimateIndex._told_apart: elif len(numbers) < len(here): → elif len(numbers) <= len(here):",
@@ -117,6 +114,7 @@
     "order.number_order: return [(len(p.lstrip('0')), p.lstrip('0')) if i % 2 else p for i, p in enumerate(parts)] → return [(len(p.lstrip('0')), p.lstrip('0')) if False else p for i, p in enumerate(parts)]",
     "order.number_order: return [(len(p.lstrip('0')), p.lstrip('0')) if i % 2 else p for i, p in enumerate(parts)] → return [(len(p.lstrip('0')), p.lstrip('0')) if True else p for i, p in enumerate(parts)]",
     "order.number_order: return [(len(p.lstrip('0')), p.lstrip('0')) if i % 2 else p for i, p in enumerate(parts)] → return [(len(p.lstrip('0')), p.lstrip('0')) if i % 3 else p for i, p in enumerate(parts)]",
+    "rules.Paid.due: rub = (volume - rest) * price.rub * top.unit_size + rest * top.rub * price.unit_size → rub = (volume - rest) * price.rub / top.unit_size + rest * top.rub * price.unit_size",
     "rules.act_vat: return Breach('VAT_MISMATCH', f'Declared VAT {declared} RUB != expected {expected} RUB at {rate}%' + (f' for works of {on.isoformat()}' if on is not None else ''), _above(declared, expected)) → return Breach('VAT_MISMATCH', f'Declared VAT {declared} RUB != expected {expected} RUB at {rate}%' + (f' for works of {on.isoformat()}' if False else ''), _above(declared, expected))",
     "rules.correction_price: if paid is None: → if True:",
     "rules.correction_price: if paid.left is not None: → if False:",
@@ -125,14 +123,14 @@
   "equivalent": [
     {
       "module": "provero/audit.py",
-      "line": 585,
+      "line": 596,
       "function": "_PackageAudit._ask_for_dates",
       "slip": "if all((work.act.act_date is not None for work in works)): → if False:",
       "reason": "когда дата есть у всех актов, спрашивать не о чем: без раннего выхода меняется только время"
     },
     {
       "module": "provero/audit.py",
-      "line": 585,
+      "line": 596,
       "function": "_PackageAudit._ask_for_dates",
       "slip": "return → pass",
       "reason": "когда дата есть у всех актов, спрашивать не о чем: без раннего выхода меняется только время"

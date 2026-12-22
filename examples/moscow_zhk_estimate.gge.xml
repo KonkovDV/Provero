@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<GgeEstimate objectId="MOSCOW-ZHK-214FZ-014" schema="minstroy-lsr-421pr">
-  <Item code="GESN-06-01-001" name="Бетон В25 (монолит перекрытий)" unit="м3" grade="B25" qty="1140" unitPrice="3250.00"/>
-  <Item code="GESN-06-01-019" name="Арматура стальная" unit="т" grade="A500C" qty="85" unitPrice="38039.22"/>
-  <Item code="GESN-08-02-001" name="Кладка перегородок из газобетона" unit="м3" grade="D500" qty="620" unitPrice="4100.00"/>
-</GgeEstimate>

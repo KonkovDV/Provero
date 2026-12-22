@@ -51,7 +51,7 @@ WIDTHS = (280, 320, 390, 768, 1024, 1280, 1920, 2560)
 DARK_WIDTHS = (390, 1280)
 AXE = ROOT / "scripts" / "node_modules" / "axe-core" / "axe.min.js"
 FONT_BUDGET = 110_000  # bytes of woff2 on the site
-DEMO_GGE = ROOT / "examples" / "moscow_minstroy_rim_301.gge.xml"
+DEMO_GGE = ROOT / "examples" / "demo_estimate.gge"
 # A KS-2 as 1C prints it (unified form), which the demo must read as the kernel does.
 DEMO_FORM = ROOT / "examples" / "ks2_unified_form.csv"
 # An estimate laid out by the Minstroy schema LocalEstimateBaseIndexMethod 1.09.

@@ -37,13 +37,15 @@
           "description": "What no rule could look at, because a document does not say: docs/RULES.md",
           "items": {
             "type": "object",
-            "required": ["kind", "act_id", "lines"],
+            "required": ["kind", "act_id", "lines", "names"],
             "properties": {
               "kind": {
                 "enum": [
                   "NO_JOURNAL",
                   "NO_ACCEPTED_ACTS",
+                  "ESTIMATE_TOTAL_APART",
                   "NO_ACT_DATE",
+                  "FIGURE_NOT_READ",
                   "GRADE_NOT_STATED",
                   "NO_ACT_TOTAL",
                   "NO_VAT_ROW",
@@ -52,7 +54,12 @@
                 ]
               },
               "act_id": { "type": "string" },
-              "lines": { "type": "array", "items": { "type": "integer", "minimum": 1 } }
+              "lines": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+              "names": {
+                "type": "array",
+                "description": "Figures of the estimate the price is taken without",
+                "items": { "type": "string", "minLength": 1 }
+              }
             }
           }
         },

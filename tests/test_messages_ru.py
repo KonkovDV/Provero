@@ -44,7 +44,7 @@ def _demo_report() -> dict[str, Any]:
     prior = json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8"))
     return kernel.run_construction_audit(
         contract,
-        gge_xml=(EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        gge_xml=(EXAMPLES / "demo_estimate.gge").read_text(encoding="utf-8"),
         ks2_acts_xml=[(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
         prior_ks6a_cumulative={code: Decimal(str(qty)) for code, qty in prior.items()},
     )

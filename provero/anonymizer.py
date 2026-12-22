@@ -27,15 +27,22 @@ import json
 import re
 import xml.etree.ElementTree as ET  # nosec B405
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
-from provero.act import ParsedKS2Act, parse_ks2_act_full
+from provero.act import ACT_FIELDS, ParsedKS2Act, parse_ks2_act_full
 from provero.act_table import ActTable, act_xml, find_act_table
 from provero.audit import ConstructionAuditResult, audit_construction_package
-from provero.estimate import ParsedEstimate, parse_estimate_full, read_positions
+from provero.estimate import (
+    PLAIN_FIELDS,
+    ParsedEstimate,
+    own_total,
+    parse_estimate_full,
+    read_positions,
+    says_something,
+)
 from provero.gge_parser import (
     ACT_GROSS_FIELDS,
     ACT_PRICE_FIELDS,
@@ -91,10 +98,13 @@ _SENSITIVE_TAGS_PREFIX = {
     "contractid": "ДОГОВОР",
     "inn": "ИНН",
     "kpp": "КПП",
+    "guid": "GUID",
 }
 
-# The Minstroy local estimate schema names the construction and the object in a plain <Name>.
-_OFFICIAL_NAME_OWNERS = {"construction": "СТРОЙКА", "object": "ОБЪЕКТ"}
+# The Minstroy local estimate schema has a plain <Num> and <Name> for the construction, for the object and
+# for the estimate, and the reason of the estimate is a project with its cipher. A position keeps its number.
+_OFFICIAL_OWNERS = {"construction": "СТРОЙКА", "object": "ОБЪЕКТ", "estimate": "СМЕТА"}
+_OF_AN_OWNER = frozenset({"num", "name", "reason"})
 
 _SENSITIVE_ATTRS_PREFIX = {
     "objectid": "OBJ",
@@ -111,6 +121,9 @@ _SENSITIVE_ATTRS_PREFIX = {
 _ESTIMATE_ROOT_ID_ATTRS = {"code": "OBJ", "number": "OBJ", "caption": "ОБЪЕКТ", "name": "ОБЪЕКТ"}
 _ACT_ROOT_ID_ATTRS = {"id": ACT, "number": ACT}
 _ACT_NUMBERS = frozenset({"actid", "refactid"})
+
+# Stands in a copy for a figure the check only names (FIGURE_NOT_READ): neither zero nor one.
+_SOME_FIGURE = "2"
 
 # Money the parser reads, plus totals other exports carry; all scale by the same factor.
 _MONEY_TAGS = MONEY_FIELDS | {
@@ -256,11 +269,22 @@ class ConstructionAnonymizer(Masker):
                 approved, stated = parse_estimate_full(xml_text), read_positions(root)
             except ValueError:
                 stated = []  # the check refuses this estimate, and its copy as well
-            for place, price in self.money.repeated_rates([position.item for position in stated]).items():
+            own_prices = self.money.repeated_rates(stated)
+            for place, price in own_prices.items():
                 if stated[place].price:
                     prices |= dict.fromkeys(stated[place].element.iter(), (stated[place].price, price))
+            element = own_total(root)
+            if approved is not None and element is not None and (total := number(element.text)):
+                prices[element] = total, self.money.own_total(total, stated, own_prices)
+        # The Minstroy schema has a name for every amount; in a plain estimate a name of its own may
+        # hold one.
+        plain = approved is not None and approved.source_format == "xml"
         out = self._xml(
-            root, _ESTIMATE_ROOT_ID_ATTRS, {}, lambda elem, rub: self.money.exactly(rub, prices.get(elem))
+            root,
+            _ESTIMATE_ROOT_ID_ATTRS,
+            {},
+            lambda elem, rub: self.money.exactly(rub, prices.get(elem)),
+            PLAIN_FIELDS if plain else None,
         )
         if approved is not None:
             self.money.hold_to(approved, parse_estimate_full(out))
@@ -272,14 +296,18 @@ class ConstructionAnonymizer(Masker):
         root_ids: Mapping[str, str],
         done: Mapping[ET.Element, set[str]],
         scaled: Callable[[ET.Element, Decimal], Decimal],
+        known: Collection[str] | None,
     ) -> str:
-        """The document with everything hidden but the attributes in `done`, which hold their new values."""
+        """The document with everything hidden but the attributes in `done`, which hold their new values.
+        `known` are the names whose figures are no secret: under any other one a figure may be money."""
 
-        def masked(elem: ET.Element, value: str, prefix: str | None, money: bool) -> str:
+        def masked(elem: ET.Element, value: str, prefix: str | None, key: str) -> str:
             if prefix:
                 return self.code_for(prefix, value)
-            if money and number(value) is not None:
+            if key in _MONEY_TAGS and number(value) is not None:
                 return self.scale(value, lambda rub: scaled(elem, rub))
+            if self.money.changes and known is not None and key not in known and says_something(value):
+                return _SOME_FIGURE
             return self.scrub_free_text(value)
 
         owners = {child: tag_key(parent.tag) for parent in root.iter() for child in parent}
@@ -290,12 +318,12 @@ class ConstructionAnonymizer(Masker):
                 key = name.lower()
                 prefix = root_ids.get(key) if elem is root else None
                 prefix = prefix or _SENSITIVE_ATTRS_PREFIX.get(key)
-                elem.attrib[name] = masked(elem, value, prefix, key in _MONEY_TAGS)
+                elem.attrib[name] = masked(elem, value, prefix, key)
             tag = tag_key(elem.tag)
-            named = _OFFICIAL_NAME_OWNERS.get(owners.get(elem, "")) if tag == "name" else None
+            named = _OFFICIAL_OWNERS.get(owners.get(elem, "")) if tag in _OF_AN_OWNER else None
             if elem.text and elem.text.strip():
                 prefix = _SENSITIVE_TAGS_PREFIX.get(tag) or named
-                elem.text = masked(elem, elem.text, prefix, tag in _MONEY_TAGS)
+                elem.text = masked(elem, elem.text, prefix, tag)
             if elem.tail and elem.tail.strip():
                 elem.tail = self.scrub_free_text(elem.tail)
         return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
@@ -321,7 +349,7 @@ class ConstructionAnonymizer(Masker):
             put(root, ACT_SUM_FIELDS, scaled.total)
             put(root, ACT_VAT_FIELDS, scaled.vat)
             put(root, ACT_GROSS_FIELDS, scaled.gross)
-        return self._xml(root, _ACT_ROOT_ID_ATTRS, done, lambda _, rub: self.money.rounded(rub))
+        return self._xml(root, _ACT_ROOT_ID_ATTRS, done, lambda _, rub: self.money.rounded(rub), ACT_FIELDS)
 
     # ---- Tables ----
 

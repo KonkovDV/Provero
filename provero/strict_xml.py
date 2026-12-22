@@ -22,8 +22,8 @@ _XML_DECLARED_ENCODING = re.compile(rb"""^\s*<\?xml[^>]*?encoding\s*=\s*["']([A-
 def decode_xml_bytes(raw: bytes, name: str = "XML") -> str:
     """Text of an XML file by its byte-order mark or declared encoding, UTF-8 if it declares none.
 
-    Grand-Smeta and many 1C configurations export XML in windows-1251 and say so in the
-    declaration; reading such a file as UTF-8 would turn a valid estimate into an input error.
+    Russian accounting programs often write XML in windows-1251 and say so in the declaration:
+    read as UTF-8, a valid estimate would become an input error.
     """
     if raw.startswith(codecs.BOM_UTF8):
         raw, encoding = raw[len(codecs.BOM_UTF8) :], "utf-8"
@@ -102,18 +102,12 @@ def tag_key(tag: str) -> str:
 
 
 def child_text(node: ET.Element, *names: str) -> str | None:
-    """Find first direct or nested child element matching any local tag name."""
-    if not len(node):  # an element with no children has nothing to find
-        return None
+    """Text of the first direct child with one of these names. What stands deeper belongs to another
+    element: the index of a position is not the index of its section."""
     wanted = {n.lower() for n in names}
     for child in node:
         if tag_key(child.tag) in wanted and child.text and child.text.strip():
             return child.text.strip()
-    for desc in node.iter():
-        if desc is node:
-            continue
-        if tag_key(desc.tag) in wanted and desc.text and desc.text.strip():
-            return desc.text.strip()
     return None
 
 

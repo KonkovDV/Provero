@@ -21,7 +21,7 @@ OneScript выполняет язык 1С без платформы 1С. Пов�
 
 ```bash
 python -m provero.cli audit \
-  --gge examples/moscow_minstroy_rim_301.gge.xml \
+  --gge examples/demo_estimate.gge \
   --ks2 examples/ks2_07_overpayment.xml \
   --ks6a examples/ks6a_prior.json \
   --format 1c-json \

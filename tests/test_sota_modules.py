@@ -114,7 +114,7 @@ def test_notary_verifies_valid_1c_protocol_and_blocks_tampering(tmp_path: Path) 
 
     report = kernel.run_construction_audit(
         contract=_make_contract(),
-        gge_xml=(EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        gge_xml=(EXAMPLES / "demo_estimate.gge").read_text(encoding="utf-8"),
         ks2_acts_xml=[(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
         prior_ks6a_cumulative={
             k: Decimal(str(v))
@@ -176,7 +176,7 @@ def test_notary_verifies_valid_1c_protocol_and_blocks_tampering(tmp_path: Path) 
 
 
 def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: Path) -> None:
-    gge_src = (EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8")
+    gge_src = (EXAMPLES / "demo_estimate.gge").read_text(encoding="utf-8")
     gge_with_pii = gge_src.replace(
         "<ObjectName>",
         "<Contractor>ООО «СтройИнвест-М» ИНН 7701234567 +7 (495) 123-45-67 a@b.ru</Contractor><ObjectName>",
@@ -231,7 +231,7 @@ def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: P
         [
             "anonymize",
             "--gge",
-            str(EXAMPLES / "grand_smeta_export.xml"),
+            str(EXAMPLES / "simple_estimate_sections.xml"),
             "--ks2",
             str(EXAMPLES / "ks2_from_1c.csv"),
             "--out-dir",

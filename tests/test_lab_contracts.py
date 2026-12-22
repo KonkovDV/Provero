@@ -55,7 +55,7 @@ def _act(number: str, qty: int, head: str = "", place: str = "") -> str:
 def _demo() -> ConstructionAuditResult:
     journal = json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8"), parse_float=Decimal)
     return audit_construction_package(
-        (EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        (EXAMPLES / "demo_estimate.gge").read_text(encoding="utf-8"),
         [(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
         prior_ks6a_cumulative={code: Decimal(qty) for code, qty in journal.items()},
     )

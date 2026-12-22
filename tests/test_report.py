@@ -44,6 +44,18 @@ def _estimate(grade: str = "", rate: str = "", name: str = "OBJ-R") -> str:
     )
 
 
+def _official(total: str) -> str:
+    """The same position by the Minstroy schema, under a total of the estimate."""
+    return (
+        "<Construction><Object><Estimate><Num>1</Num>"
+        f"<EstimatePrice><Total><PriceCurrent>{total}</PriceCurrent></Total></EstimatePrice>"
+        "<Sections><Section><Items><Item><Cost><Num>1</Num><Prefix>ГЭСН</Prefix><Code>06-01-001-01</Code>"
+        "<Name>Бетон</Name><QuantityTotal>100</QuantityTotal><Unit>м3</Unit></Cost>"
+        "<Totals><Current>10000</Current></Totals></Item></Items></Section></Sections>"
+        "</Estimate></Object></Construction>"
+    )
+
+
 def _act(number: str = "7", qty: str = "10", total: str = "", head: str = "", **more: str) -> str:
     total = total or f"{Decimal(qty) * 100:.2f}"
     fields = {"code": RATE, "unit": "м3", "qty": qty, "unitPrice": "100.00", "total": total, **more}
@@ -82,7 +94,9 @@ def test_the_summary_adds_up_and_says_what_the_documents_bear_out() -> None:
 GAPS = {
     "NO_JOURNAL": dict(acts=[_act()], journal=None),
     "NO_ACCEPTED_ACTS": dict(acts=[_act()], journal={RATE: Decimal(1)}),
+    "ESTIMATE_TOTAL_APART": dict(gge=_official(total="15000"), acts=[_act()]),
     "NO_ACT_DATE": dict(acts=[_act("1", "60"), _act("2", "60")]),
+    "FIGURE_NOT_READ": dict(gge=_estimate().replace("/>", ' K="1.15"/>'), acts=[_act()]),
     "GRADE_NOT_STATED": dict(gge=_estimate(grade="B25"), acts=[_act()]),
     "NO_ACT_TOTAL": dict(acts=[_act()]),
     "NO_VAT_ROW": dict(gge=_estimate(rate="20"), acts=[_act()]),
@@ -99,8 +113,10 @@ def test_silence_is_never_read_as_checked(kind: str) -> None:
     report = _report(package["gge"], *package["acts"], journal=package.get("journal", ()))
     assert [f["act_id"] for f in report["audit"]["findings"]] == ["2"] * (kind == "NO_ACT_DATE")
     assert kind in {gap["kind"] for gap in report["audit"]["not_checked"]}
-    assert GAPS_RU[kind] in _section(render_shadow_audit_markdown(report), "Что осталось непроверенным")
-    assert GAPS_RU[kind].replace("&", "&amp;") in render_shadow_audit_html(report)
+    before, _, after = GAPS_RU[kind].partition("{names}")
+    text = _section(render_shadow_audit_markdown(report), "Что осталось непроверенным")
+    assert before in text and after in text and "{" not in text
+    assert before.replace("&", "&amp;") in render_shadow_audit_html(report)
 
 
 def test_every_kind_the_core_can_name_has_its_words() -> None:
@@ -130,6 +146,17 @@ def test_the_report_names_the_acts_and_lines_a_gap_is_about() -> None:
     many = [_act(str(n), "1") for n in range(20)]
     text = _section(render_shadow_audit_markdown(_report(_estimate(), *many)), "Что осталось непроверенным")
     assert "акт `7` и ещё 12." in text and "`8`" not in text
+
+
+def test_the_report_names_the_figures_it_does_not_know() -> None:
+    # A hostile name is text, and thirty names are eight and a count.
+    many = "".join(f' k{n}="1.{n}"' for n in range(1, 30))
+    head = _estimate().replace(' objectId="OBJ-R"', ' objectId="OBJ-R" _x.y-1="7"')
+    report = _report(head.replace("/>", many + "/>"), _act("7", "1"), _act("8", "2"))
+    text = _section(render_shadow_audit_markdown(report), "Что осталось непроверенным")
+    assert "не знает: `GgeEstimate._x.y-1`, `k1`, `k2`," in text and "`k7` и ещё 22. Если это" in text
+    assert "цены позиций взяты без них. Акт `7`, строка 1; акт `8`, строка 1." in text
+    assert re.search(r">k7</\w+> и ещё 22\. Если это", render_shadow_audit_html(report))
 
 
 def test_a_guard_that_stopped_the_payment_is_in_both_reports() -> None:

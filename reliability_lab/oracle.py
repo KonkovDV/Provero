@@ -465,6 +465,13 @@ class ReferenceModel:
             and billed_grade(line, item.material_grade) is None
         ]  # fmt: skip
         has_vat, has_gross = act.declared_vat_rub is not None, act.printed_gross is not None
+        beside_price = tuple(
+            line.line_no
+            for line, item in zip(act.lines, placed.items, strict=True)
+            if item is not None and item.unread and size_of(line.unit, item.unit) is not None
+        )
+        if beside_price:
+            gaps.add(("FIGURE_NOT_READ", act.act_id, beside_price))
         for kind, unsaid in (
             ("GRADE_NOT_STATED", bool(silent)),
             ("NO_ACT_TOTAL", act.printed_total is None and not has_gross),
@@ -564,7 +571,8 @@ def disagreements(
         if isinstance(prior_ks6a_cumulative, Mapping):
             for qty in prior_ks6a_cumulative.values():
                 read_figure(qty, "ks6a")
-        model = ReferenceModel(parse_estimate_full(gge), prior_ks6a_cumulative, vat_rate_pct)
+        estimate = parse_estimate_full(gge)
+        model = ReferenceModel(estimate, prior_ks6a_cumulative, vat_rate_pct)
     except ValueError:
         return [] if res.verdict == "BLOCKED_MALFORMED" else ["an unreadable document was checked"]
     if not acts:
@@ -597,6 +605,12 @@ def disagreements(
         gaps.add(("NO_JOURNAL", "", ()))
     if known_prior_act_ids is None and (prior_ks6a_cumulative is None or len(prior_ks6a_cumulative)):
         gaps.add(("NO_ACCEPTED_ACTS", "", ()))
+    for kind, stated in (
+        ("ESTIMATE_TOTAL_APART", estimate.total_apart),
+        ("FIGURE_NOT_READ", estimate.unread),
+    ):
+        if stated:
+            gaps.add((kind, "", ()))
     if (listed := Counter((gap.kind, gap.act_id, gap.lines) for gap in res.not_checked)) != Counter(gaps):
         found.append(f"not checked: {sorted(listed)}, the reference model gives {sorted(gaps)}")
     if (strangers := {_place(name) for name in res.ks6a_not_in_estimate}) != model.strangers:

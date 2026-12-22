@@ -177,6 +177,14 @@ def test_volume_goes_back_at_the_price_it_was_billed_at() -> None:
     assert _money(_audit(gge, act, *twice)) == [("К2", "STORNO_PRICE_MISMATCH", Decimal("10.00"))]
 
 
+def test_volume_goes_back_at_its_price_whatever_units_it_is_billed_in() -> None:
+    # Five cubic metres at 90, and ten at 10 000 for «100 м3», which is 100 for each.
+    act = _act("А", _line("5", "90.00"), _line("0.1", "10000.00", unit="100 м3"))
+    for back in (_line("-6", "90.00"), _line("-0.06", "9000.00", unit="100 м3")):
+        result = _audit(_estimate(qty="200"), act, _act("К", back, corrects="А"))
+        assert _money(result) == [("К", "STORNO_PRICE_MISMATCH", Decimal("10.00"))]
+
+
 def test_one_cheap_unit_does_not_set_the_price_of_the_rest() -> None:
     # A unit billed at a kopeck, so that ninety-nine dear ones could go back at it and be billed again.
     gge = _estimate(qty="200", price="100.00")

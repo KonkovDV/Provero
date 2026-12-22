@@ -85,6 +85,7 @@ class NotChecked:
     kind: str
     act_id: str = ""
     lines: tuple[int, ...] = ()
+    names: tuple[str, ...] = ()  # of the figures of a document the program does not know
 
 
 @dataclass
@@ -142,7 +143,13 @@ class ConstructionAuditResult:
             "prior_volumes_known": self.prior_volumes_known,
             "ks6a_not_in_estimate": list(self.ks6a_not_in_estimate),
             "not_checked": [
-                {"kind": gap.kind, "act_id": gap.act_id, "lines": list(gap.lines)} for gap in self.not_checked
+                {
+                    "kind": gap.kind,
+                    "act_id": gap.act_id,
+                    "lines": list(gap.lines),
+                    "names": list(gap.names),
+                }
+                for gap in self.not_checked
             ],
             "model_matches": list(self.model_matches),
             "estimate_sha256": self.estimate_sha256,
@@ -262,6 +269,8 @@ class _ActInWork(_File):
     model_matches: list[dict[str, object]] = field(default_factory=list)
     # The lines that do not name the grade of a material the estimate names it of.
     without_grade: list[int] = field(default_factory=list)
+    # The lines of the positions whose price is taken without some figures of the estimate, with these.
+    unread: dict[int, tuple[str, ...]] = field(default_factory=dict)
     # The lines of an act without a date whose findings its date could change.
     without_date: set[int] = field(default_factory=set)
 
@@ -430,6 +439,8 @@ class _PackageAudit:
         )
         if reading.grade is None and item.material_grade:
             work.without_grade.append(line.line_no)
+        if item.unread:
+            work.unread[line.line_no] = item.unread
         if work.act.is_storno:
             self._check_correction(work, reading)
         else:
@@ -674,6 +685,9 @@ def _not_checked(work: _ActInWork) -> Iterator[NotChecked]:
     act, rate = work.act, work.vat_rate
     if work.without_date:
         yield NotChecked("NO_ACT_DATE", act.act_id, tuple(sorted(work.without_date)))
+    if work.unread:
+        names = dict.fromkeys(name for of_line in work.unread.values() for name in of_line)
+        yield NotChecked("FIGURE_NOT_READ", act.act_id, tuple(work.unread), tuple(names))
     if work.without_grade:
         yield NotChecked("GRADE_NOT_STATED", act.act_id, tuple(work.without_grade))
     if act.printed_total is None and act.printed_gross is None:
@@ -770,12 +784,23 @@ def _checked(
         accepted_on=accepted_on,
     ).run(entries)
     result.prior_volumes_known = journal is not None
+    result.not_checked[:0] = _not_checked_in_any(estimate, journal, accepted_acts)
+    return result
+
+
+def _not_checked_in_any(
+    estimate: ParsedEstimate, journal: Journal | None, accepted_acts: Iterable[str] | None
+) -> Iterator[NotChecked]:
+    """What the documents of the package leave unsaid for all its acts."""
+    if journal is None:
+        yield NotChecked("NO_JOURNAL")
     if accepted_acts is None and (journal is None or len(journal)):
         # An empty journal says that there were no earlier acts, and then there is no list to ask for.
-        result.not_checked.insert(0, NotChecked("NO_ACCEPTED_ACTS"))
-    if journal is None:
-        result.not_checked.insert(0, NotChecked("NO_JOURNAL"))
-    return result
+        yield NotChecked("NO_ACCEPTED_ACTS")
+    if estimate.total_apart:
+        yield NotChecked("ESTIMATE_TOTAL_APART")
+    if estimate.unread:
+        yield NotChecked("FIGURE_NOT_READ", names=estimate.unread)
 
 
 @exact

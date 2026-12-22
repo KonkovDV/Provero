@@ -32,10 +32,10 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 
 FIXTURE_FILES = [
-    "examples/moscow_zhk_estimate.gge.xml",
-    "examples/moscow_minstroy_rim_301.gge.xml",
-    "examples/grand_smeta_export.xml",
-    "examples/grand_smeta_2026_vat22.xml",
+    "examples/simple_estimate.xml",
+    "examples/demo_estimate.gge",
+    "examples/simple_estimate_sections.xml",
+    "examples/simple_estimate_vat22.xml",
     "examples/ks2_07_overpayment.xml",
     "examples/ks2_from_1c.csv",
     "examples/ks2_unified_form.csv",
@@ -173,6 +173,8 @@ def build_evidence_dict() -> dict[str, Any]:
     r = bench["suites"]["owasp_red_team"]
     m = bench["suites"]["mandat_authority"]
     k = bench["suites"]["merkle_tamper"]
+    reference = bench["suites"]["reference_model"]
+    small = bench["suites"]["small_worlds"]
 
     return {
         "schema": "provero.evidence.v1",
@@ -206,6 +208,10 @@ def build_evidence_dict() -> dict[str, Any]:
             "mandat_false_acceptance_rate": m["false_acceptance_rate"],
             "merkle_tamper_detected": k["tamper_detected"],
             "merkle_tamper_trials": k["total_tamper_trials"],
+            "random_packages": reference["packages"],
+            "random_packages_with_disagreements": reference["packages_with_disagreements"],
+            "small_packages": small["packages"],
+            "small_packages_answered_wrong": small["wrong_answers"],
         },
         "ai_matching": ai_matching_block(),
         # Time on large packages (reliability_lab/scale.py): one entry per size, median and slowest run.

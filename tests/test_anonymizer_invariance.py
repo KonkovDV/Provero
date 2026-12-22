@@ -35,50 +35,56 @@ VAT_ACT = (
 
 # Estimate, acts, KS-6a, the verdict on the original files, identifiers that must not survive.
 PACKAGES: dict[str, tuple[str, list[str], str | None, str, tuple[str, ...]]] = {
-    "gge-783": (
-        "moscow_zhk_estimate.gge.xml",
+    "simple": (
+        "simple_estimate.xml",
         ["ks2_07_overpayment.xml"],
         "ks6a_prior.json",
         "BLOCKED_OVERPAYMENT",
         ("MOSCOW-ZHK-214FZ-014", "KS2-07-MONOLIT"),
     ),
-    "rim-3.01": (
-        "moscow_minstroy_rim_301.gge.xml",
+    "demo": (
+        "demo_estimate.gge",
         ["ks2_07_overpayment.xml"],
         "ks6a_prior.json",
         "BLOCKED_OVERPAYMENT",
-        ("MOSCOW-ZHK-214FZ-014", "Жилой корпус 14", "KS2-07-MONOLIT"),
+        (
+            "MOSCOW-ZHK-214FZ-014",
+            "Жилой корпус 14",
+            "214-ФЗ",
+            "Монолитные конструкции и перегородки",
+            "KS2-07-MONOLIT",
+        ),
     ),
-    "grand-smeta+csv": (
-        "grand_smeta_export.xml",
+    "sections+csv": (
+        "simple_estimate_sections.xml",
         ["ks2_from_1c.csv"],
         None,
         "VERIFIED",
-        ("GS-MOSCOW-KORP-14",),
+        ("MOSCOW-KORP-14",),
     ),
     "lsr-1.09+form": (
         "lsr_bim_1_09.gge",
         ["ks2_unified_form.csv"],
         None,
         "VERIFIED",
-        ("Северный", "Корпус 14, монолитный каркас", "Монолит-Строй"),
+        ("Северный", "Корпус 14, монолитный каркас", "02-01-01", "Монолит-Строй"),
     ),
     "unified-form": (
-        "grand_smeta_export.xml",
+        "simple_estimate_sections.xml",
         ["ks2_unified_form.csv"],
         None,
         "VERIFIED",
         ("Монолит-Строй", "Девелопер Север"),
     ),
-    "grand-smeta+xlsx": (
-        "grand_smeta_export.xml",
+    "sections+xlsx": (
+        "simple_estimate_sections.xml",
         ["ks2_from_1c.xlsx"],
         None,
         "VERIFIED",
-        ("GS-MOSCOW-KORP-14", "СтройИнвест", "7701234567", "123-45-67"),
+        ("MOSCOW-KORP-14", "СтройИнвест", "7701234567", "123-45-67"),
     ),
     "vat-22": (
-        "grand_smeta_2026_vat22.xml",
+        "simple_estimate_vat22.xml",
         ["vat_ok.xml", "vat_old_rate.xml"],
         None,
         "BLOCKED_OVERPAYMENT",
