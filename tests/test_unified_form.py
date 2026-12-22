@@ -26,7 +26,8 @@ from provero.gge_parser import (
     parse_ks2_act_full,
     vat_rate_on,
 )
-from provero.tabular_io import is_column_number_row, tabular_ks2_to_xml
+from provero.table_layout import is_column_number_row, total_kind
+from provero.tabular_io import tabular_ks2_to_xml
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -189,12 +190,12 @@ def test_grades_compare_by_look_and_come_from_the_work_name() -> None:
 
 def test_the_anonymizer_keeps_the_form_and_the_vat_side(tmp_path: Path) -> None:
     rows = _form_rows()
-    # 60 days back would move 31.01.2026 into 2025 and change the VAT rate: the date stops at 1 January.
+    # 60 days back would move 31.01.2026 into 2025 and change the VAT rate: dates move away from 1 January.
     anon = ConstructionAnonymizer(shift_days=-60, price_scale=Decimal("0.8")).anonymize_rows(rows)
     flat = [";".join(row) for row in anon]
     number_row = next(row for row in anon if any(cell.startswith("АКТ-") for cell in row))
     assert number_row[3].startswith("АКТ-")  # «Номер документа» is coded like every act number
-    assert number_row[4] == "01.01.2026"  # «Дата составления», stopped at the VAT boundary
+    assert number_row[4] == "01.04.2026"  # «Дата составления», on the same side of the boundary
     assert "1;2;3;4;5;6;7;8" in flat  # the column numbers are layout, not a line to scale
     assert not any("Монолит-Строй" in r or "Девелопер Север" in r for r in flat)
 
@@ -311,9 +312,7 @@ def test_the_official_two_page_blank_reads_line_by_line(tmp_path: Path) -> None:
     ],
 )
 def test_the_vat_row_is_the_tax_not_a_total(label: str, is_vat: bool) -> None:
-    from provero.tabular_io import _is_vat_label
-
-    assert _is_vat_label(label) is is_vat
+    assert (total_kind(label) == "vat") is is_vat
 
 
 def test_a_blank_grade_the_act_states_is_still_checked() -> None:

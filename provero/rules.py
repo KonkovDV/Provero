@@ -99,6 +99,12 @@ class Price(NamedTuple):
     rub: Decimal
     unit_size: Decimal
 
+    @property
+    def each(self) -> Decimal:
+        """The price of a base unit. A division rounds, but in the core's context equal prices give equal
+        quotients and a higher price a higher one, whatever their units."""
+        return self.rub / self.unit_size
+
     def above(self, other: Price) -> Decimal:
         """How much dearer than `other`, times both unit sizes: a cross product instead of a division."""
         return self.rub * other.unit_size - other.rub * self.unit_size
@@ -136,6 +142,33 @@ class Approved(NamedTuple):
     def per_unit(self, price: Price) -> str:
         """A price for a message, for the estimate's unit: «325.00 / 100 м3»."""
         return f"{price.of(self.price.unit_size)} / {self.item.unit}"
+
+
+def dearest(prices: Iterable[Price]) -> Price:
+    """The highest price. Of equal ones, that of the smallest unit: a kopeck of its rounding explains
+    the most."""
+    return max(prices, key=lambda price: (price.each, -price.unit_size))
+
+
+class Paid(NamedTuple):
+    """What the act of this package that a correction names was paid for the position."""
+
+    highest: Price
+    # Of the volume the act bills at the correction's own price, what no correction has returned yet,
+    # or None when the act has no such price.
+    left: Decimal | None = None
+
+    def covers(self, volume: Decimal) -> bool:
+        """Whether the act still has this much, a negative volume, at the correction's own price."""
+        return volume + (self.left or ZERO) >= ZERO
+
+    def due(self, price: Price, volume: Decimal) -> Decimal:
+        """What a correction of `volume` returns at least, to the kopeck: what the act bills at the
+        correction's price goes back at this price, and the rest at the highest."""
+        own = max(volume, -(self.left or ZERO))
+        top = self.highest
+        rub = own * price.rub * top.unit_size + (volume - own) * top.rub * price.unit_size
+        return to_kopeck(rub / (price.unit_size * top.unit_size))
 
 
 def _above(asked: Decimal, owed: Decimal) -> Decimal:
@@ -242,29 +275,38 @@ def correction_price(
     act: ParsedKS2Act,
     approved: Approved,
     price: Price,
-    paid: Price | None,
+    paid: Paid | None,
     volume: Decimal,
     asked: Decimal,
 ) -> Breach | None:
     """R-14: the volume goes back at the price it was paid by.
 
-    The act of this package that the correction names knows that price (`paid`); for an act of an
-    earlier package it is None and the estimate's price stands. `volume` is negative, and so are the
-    sums. A correction at a lower price returns less than was paid, and the difference is money; at
-    a higher price it returns more, and the documents disagree without an overpayment.
+    The act of this package that the correction names knows these prices (`paid`). At the correction's
+    own price goes back as much as the act bills at it, and the rest is held to the highest price of the
+    position: if any price of the act would do for any volume, a hundred units could be returned at the
+    price of the one cheap unit among them and billed again. For an act of an earlier package `paid` is
+    None, and the estimate's price stands.
+
+    `volume` is negative, and so are the sums. A correction at a lower price returns less than was paid,
+    and the difference is money; at a higher price it returns more, and the documents disagree without
+    an overpayment.
     """
-    reference = approved.price if paid is None else paid
-    if not reference.dearer_than(price, volume) and not price.dearer_than(reference, volume):
+    held_to = paid or Paid(approved.price)
+    highest = held_to.highest
+    if held_to.covers(volume) or not (
+        highest.dearer_than(price, volume) or price.dearer_than(highest, volume)
+    ):
         return None
-    source = (
-        f"approved estimate price {approved.item.unit_price} / {approved.item.unit}"
-        if paid is None
-        else f"price {approved.per_unit(paid)} of act {act.ref_act_id!r}"
-    )
+    if paid is None:
+        source = f"approved estimate price {approved.item.unit_price} / {approved.item.unit}"
+    else:
+        source = f"price {approved.per_unit(highest)} of act {act.ref_act_id!r}"
+        if paid.left is not None:
+            source += f", which has {approved.volume(paid.left)} left at the storno price"
     return Breach(
         "STORNO_PRICE_MISMATCH",
         f"Storno price {approved.per_unit(price)} does not match {source} (price arbitrage blocked)",
-        _above(asked, reference.of(volume)),
+        _above(asked, held_to.due(price, volume)),
     )
 
 

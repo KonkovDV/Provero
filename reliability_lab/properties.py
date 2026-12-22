@@ -2,8 +2,9 @@
 
 `contract_violations`, `line_money_violations` and `tolerance_violations` look at one answer.
 `relation_violations` asks the core again in a way that must not matter: the files in another order,
-a host program with decimal settings of its own, the acts month by month instead of all at once. Such
-a question needs no expected answer, so it holds the core to account where nobody has worked one out.
+a host program with decimal settings of its own, the acts month by month instead of all at once, and
+`copy_violations` asks it about the anonymized copy of the package. Such a question needs no expected
+answer, so it holds the core to account where nobody has worked one out.
 
 `run_reference_suite` puts random packages (reliability_lab/packages.py) through all of this and
 through the reference model (reliability_lab/oracle.py). Run it on its own for a longer check:
@@ -25,6 +26,7 @@ from fractions import Fraction
 from typing import Any
 
 from provero.act import ActEntry, ParsedKS2Act, in_order_of_events, parse_ks2_act_full
+from provero.anonymizer import ConstructionAnonymizer
 from provero.audit import ConstructionAuditResult, audit_construction_package
 from provero.estimate import parse_estimate_full
 from provero.grades import grade_key
@@ -43,6 +45,9 @@ _GRADE_FINDINGS = {"MATERIAL_SUBSTITUTION", "STORNO_MATERIAL_MISMATCH", "GRADE_A
 _ON_TOP = {"VAT_MISMATCH", "ACT_TOTAL_MISMATCH"}
 _CENT = Decimal("0.01")
 _ZERO = Decimal("0")
+# How a customer may multiply the prices and move the dates of a copy.
+_PRICE_SCALES = tuple(map(Decimal, ("0.2", "0.5", "0.8", "1", "1.07", "1.5", "3")))
+_DAYS = (0, 30, 90)
 # A host program that rounds up to six digits and lets nothing be rounded in silence.
 _HOST = decimal.Context(prec=6, rounding=decimal.ROUND_UP, traps=[decimal.Inexact, decimal.FloatOperation])
 
@@ -298,6 +303,46 @@ def _month_by_month(
     return []
 
 
+def copy_violations(
+    gge: str, acts: Sequence[str], res: ConstructionAuditResult, rng: random.Random, **settings: Any
+) -> list[str]:
+    """Where the anonymized copy of a package gets other findings than the package (theorem 10)."""
+    accepted = sorted(settings.get("known_prior_act_ids") or ())
+    scale = rng.choice(_PRICE_SCALES)
+    anonymizer = ConstructionAnonymizer(price_scale=scale, shift_days=rng.choice(_DAYS))
+    try:
+        estimate, copies, known = anonymizer.anonymize_texts(gge, acts, accepted)
+    except ValueError:
+        # A file that is no XML has no copy, and the check names it.
+        unread = any(f.finding_type == "MALFORMED_XML" for f in res.findings)
+        return [] if unread else ["a package that reads has no anonymized copy"]
+    if "known_prior_act_ids" in settings and settings["known_prior_act_ids"] is not None:
+        settings["known_prior_act_ids"] = set(known)
+    copy = audit_construction_package(estimate, copies, **settings)
+    # The rate and the day of acceptance that only 1C knows are not in the copy: the VAT row of an act
+    # of a few roubles may then get another answer.
+    aside = {"VAT_MISMATCH"} if settings.get("vat_rate_pct") or settings.get("accepted_on") else set()
+    number = {text_sha256(text): str(place) for place, text in enumerate(acts)}
+    number |= {text_sha256(text): str(place) for place, text in enumerate(copies)}
+    ids = {act_key(str(a["act_id"])): number[str(a["sha256"])] for r in (res, copy) for a in r.checked_acts}
+
+    def shape(answer: ConstructionAuditResult) -> Counter[tuple[str, str, int, str]]:
+        return Counter(
+            (f.finding_type, ids.get(act_key(f.act_id), ""), f.line_no, f.gge_code)
+            for f in answer.findings if f.finding_type not in aside
+        )  # fmt: skip
+
+    lost, new = shape(res) - shape(copy), shape(copy) - shape(res)
+    found = [f"the anonymized copy (x{scale}) loses {key[0]}" for key in lost]
+    found += [f"the anonymized copy (x{scale}) has a new {key[0]}" for key in new]
+    gaps = [
+        sorted((g.kind, ids.get(act_key(g.act_id), ""), g.lines) for g in r.not_checked) for r in (res, copy)
+    ]
+    if gaps[0] != gaps[1]:
+        found.append("the anonymized copy leaves other things unchecked")
+    return found
+
+
 def model_match_violations(
     gge: str, acts: Sequence[str], res: ConstructionAuditResult, **settings: Any
 ) -> list[str]:
@@ -354,6 +399,7 @@ def run_reference_suite(rng: random.Random, packages: int) -> dict[str, Any]:
             + tolerance_violations(gge, acts, res)
             + disagreements(gge, acts, res, **settings)
             + relation_violations(gge, acts, res, rng, **settings)
+            + copy_violations(gge, acts, res, rng, **settings)
             + model_match_violations(gge, acts, res, **settings)
         )
         if package.right and res.findings:

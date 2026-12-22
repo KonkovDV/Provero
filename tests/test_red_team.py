@@ -15,6 +15,7 @@ import pytest
 
 from provero.anonymizer import ConstructionAnonymizer
 from provero.gge_parser import audit_construction_package
+from provero.journal import JournalRow
 from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
 from reliability_lab.oracle import disagreements
 
@@ -254,7 +255,7 @@ def test_a_journal_with_signatures_under_it_still_reads(tmp_path: Path) -> None:
         "Шифр;Количество\nGESN-01;10\nСдал;Иванов И. И.\n(должность);(подпись)\nПринял;Петров П. П.\n",
         encoding="utf-8",
     )
-    assert load_tabular_ks6a(ks6a) == {"GESN-01": Decimal("10")}
+    assert load_tabular_ks6a(ks6a) == [JournalRow("GESN-01", Decimal("10"))]
 
 
 # Excel formulas: what is checked must be what a person sees ---------------------------------------
@@ -392,7 +393,7 @@ def test_a_workbook_with_two_parts_of_one_name_is_refused(tmp_path: Path) -> Non
     # opens a part by name gets the last: what is checked would not be what a person sees.
     import warnings
 
-    from provero.tabular_io import read_xlsx_sheets
+    from provero.spreadsheet import read_xlsx_sheets
 
     source = EXAMPLES / "ks2_from_1c.xlsx"
     forged = tmp_path / "forged.xlsx"

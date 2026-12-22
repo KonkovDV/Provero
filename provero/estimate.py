@@ -14,9 +14,10 @@ import dataclasses
 import functools
 import unicodedata
 import xml.etree.ElementTree as ET  # nosec B405
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import NamedTuple
 
 from provero.figures import (
     HALF_KOPECK,
@@ -139,7 +140,15 @@ def _estimate_price_ratio(root: ET.Element) -> Decimal | None:
     return None
 
 
-def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> EstimateItem | None:
+class StatedPosition(NamedTuple):
+    """A position as the document states it."""
+
+    element: ET.Element
+    item: EstimateItem
+    price: Decimal  # what its amounts come to, before a derived price is rounded to the kopeck
+
+
+def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> StatedPosition | None:
     """An estimate item of the Minstroy schema: a rate (Cost) or a resource (Material and others).
 
     The approved quantity is QuantityTotal, with coefficients. The unit price is what a KS-2 shows:
@@ -185,7 +194,7 @@ def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> Est
     else:
         raise ValueError(f"Missing price or Cost for estimate item {code}")
     named = GRADE_IN_NAME.search(name)
-    return EstimateItem(
+    position = EstimateItem(
         code=code,
         name=name,
         unit=path_text(body, "Unit") or "",
@@ -196,9 +205,10 @@ def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> Est
         price_index=ratio or Decimal("1"),
         position=path_text(body, "Num") or "",
     )
+    return StatedPosition(item, position, unit_price)
 
 
-def _price_doubt(item: EstimateItem) -> Decimal:
+def price_doubt(item: EstimateItem) -> Decimal:
     """How far the item's price may stand from the true one: half a kopeck a unit, and half a kopeck
     on the item's whole volume when the price was divided out of a rounded total."""
     return HALF_KOPECK + HALF_KOPECK / max(item.approved_qty, _SMALLEST_VOLUME)
@@ -222,24 +232,27 @@ def _same_work(item: EstimateItem, place: int) -> tuple[object, ...]:
     return (*measure, grade_key(item.material_grade), name)
 
 
+def by_rate(positions: Iterable[EstimateItem]) -> list[list[int]]:
+    """The places of the positions that have one code and one section, for every such pair."""
+    groups: dict[tuple[str, str], list[int]] = {}
+    for place, item in enumerate(positions):
+        groups.setdefault((item.section, code_key(item.code)), []).append(place)
+    return list(groups.values())
+
+
 def one_item_per_price(positions: Iterable[EstimateItem]) -> dict[str, EstimateItem]:
     """The estimate's positions by key, with a rate given several times in one section put together.
 
     A real estimate repeats a rate within a section: the same concrete under ten footings, the same
     material under every work that uses it. Positions of one code, unit, grade and price are one item
     here: their volumes add up, and the act is checked against the sum. Prices are one when they differ
-    by rounding only (`_price_doubt`). Positions of one code that differ in price, unit or grade stay
+    by rounding only (`works_by_price`). Positions of one code that differ in price, unit or grade stay
     apart, with keys «section::code#position number»: the act line cites the number of the one it bills.
-
-    The position numbers are what shows two positions and not one exported twice. Without a number of
-    its own for each, nothing is added up: a limit doubled by a faulty export would let the same work
-    be paid for twice.
     """
-    groups: dict[tuple[str, str], list[EstimateItem]] = {}
-    for item in positions:
-        groups.setdefault((item.section, code_key(item.code)), []).append(item)
     items: dict[str, EstimateItem] = {}
-    for members in groups.values():
+    listed = list(positions)
+    for places in by_rate(listed):
+        members = [listed[place] for place in places]
         for item in members if len(members) == 1 else _priced_apart(members):
             if item.key in items:
                 raise ValueError(
@@ -251,39 +264,59 @@ def one_item_per_price(positions: Iterable[EstimateItem]) -> dict[str, EstimateI
 
 def _priced_apart(members: list[EstimateItem]) -> list[EstimateItem]:
     """The positions of one code and section, those of one price put together, in estimate order."""
-    numbers = {position_key(item.position) for item in members}
-    if "" in numbers or len(numbers) < len(members):
+    works = works_by_price(members)
+    if not works:
         return [dataclasses.replace(item, variant=f"({n})") for n, item in enumerate(members, start=1)]
-    works: dict[tuple[object, ...], list[tuple[Decimal, int]]] = {}
-    for place, item in enumerate(members):
-        works.setdefault(_same_work(item, place), []).append((item.unit_price - _price_doubt(item), place))
-    together: list[list[int]] = []
-    for lows in works.values():
-        # Each price is an interval, the price give or take its doubt. Taken from the lowest up, an
-        # interval joins the group while all of them still have a common point.
-        high = None
-        for low, place in sorted(lows):
-            top = members[place].unit_price + _price_doubt(members[place])
-            if high is not None and low <= high:
-                together[-1].append(place)
-                high = min(high, top)
-            else:
-                together.append([place])
-                high = top
     out: list[EstimateItem] = []
-    for places in sorted(sorted(p) for p in together):
-        first = members[places[0]]
-        # The largest volume has the price that rounding its total moved the least.
-        largest = max(places, key=lambda p: (members[p].approved_qty, -p))
+    for places in sorted(sorted(together) for prices in works for together in prices):
+        first, *more = (members[place] for place in places)
         out.append(
             dataclasses.replace(
                 first,
-                approved_qty=sum((members[p].approved_qty for p in places), ZERO),
-                unit_price=members[largest].unit_price,
-                more_positions=tuple(members[p].position for p in places[1:]),
+                approved_qty=sum((item.approved_qty for item in more), first.approved_qty),
+                unit_price=of_the_largest_volume(first, *more).unit_price,
+                more_positions=tuple(item.position for item in more),
             )
         )
     return out if len(out) == 1 else [dataclasses.replace(item, variant=item.position) for item in out]
+
+
+def of_the_largest_volume(*items: EstimateItem) -> EstimateItem:
+    """The position whose price rounding has moved the least, the first of two alike."""
+    return max(items, key=lambda item: item.approved_qty)
+
+
+def works_by_price(members: Sequence[EstimateItem]) -> list[list[list[int]]]:
+    """The positions of one code and section by their work and its price: for each work (one unit, one
+    grade) the places of its positions, those of one price together.
+
+    The position numbers are what shows two positions and not one exported twice. Without a number of
+    its own for each, nothing is put together, and the answer is empty: a limit doubled by a faulty
+    export would let the same work be paid for twice.
+    """
+    numbers = {position_key(item.position) for item in members}
+    if "" in numbers or len(numbers) < len(members):
+        return []
+    works: dict[tuple[object, ...], dict[Decimal, list[int]]] = {}
+    for place, item in enumerate(members):
+        works.setdefault(_same_work(item, place), {}).setdefault(item.unit_price, []).append(place)
+    found: list[list[list[int]]] = []
+    for prices in works.values():
+        # Each price is an interval, the price give or take its doubt. Taken from the lowest up, an
+        # interval joins the others while all of them still have a common point.
+        together: list[list[int]] = []
+        highest = ZERO
+        doubts = {price: min(price_doubt(members[p]) for p in places) for price, places in prices.items()}
+        for price in sorted(prices, key=lambda price: price - doubts[price]):
+            top = price + doubts[price]
+            if together and price - doubts[price] <= highest:
+                together[-1] += prices[price]
+                highest = min(highest, top)
+            else:
+                together.append(list(prices[price]))
+                highest = top
+        found.append(together)
+    return found
 
 
 @exact
@@ -310,12 +343,26 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
         if vat_rate > Decimal("100"):
             raise ValueError(f"VatRate must be in [0, 100], got {vat_rate}")
 
+    positions = read_positions(root)
+    if not positions:
+        raise ValueError("Estimate XML contains zero <Item>/<Position> records")
+    return ParsedEstimate(
+        object_id=object_id,
+        items=one_item_per_price([position.item for position in positions]),
+        vat_rate_pct=vat_rate,
+        source_format=source_format,
+    )
+
+
+@exact
+def read_positions(root: ET.Element) -> list[StatedPosition]:
+    """The positions in document order, a repeated rate as often as it stands."""
     raw_doc_idx = attribute(root, "index", "PriceIndex") or child_text(
         root, "PriceIndex", "BaseToCurrentIndex"
     )
     doc_index = read_index(raw_doc_idx, "docIndex", Decimal("1"))
 
-    positions: list[EstimateItem] = []
+    positions: list[StatedPosition] = []
     official_ratio = _estimate_price_ratio(root)
 
     def _walk(node: ET.Element, current_section: str, current_index: Decimal) -> None:
@@ -363,9 +410,9 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
             raw_base_price = attrs.get("base_price") or child_text(node, *ESTIMATE_BASE_PRICE_FIELDS)
 
             if raw_curr_price is not None:
-                unit_price = read_figure(raw_curr_price, f"{code}.unitPrice")
+                price = read_figure(raw_curr_price, f"{code}.unitPrice")
             elif raw_base_price is not None:
-                unit_price = to_kopeck(read_figure(raw_base_price, f"{code}.basePrice") * item_index)
+                price = read_figure(raw_base_price, f"{code}.basePrice") * item_index
             else:
                 raw_total_cost = child_text(node, *ESTIMATE_COST_FIELDS)
                 if raw_total_cost is None:
@@ -373,36 +420,27 @@ def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
                 total_cost = read_figure(raw_total_cost, f"{code}.Cost")
                 if approved_qty <= 0:
                     raise ValueError(f"Cannot derive unitPrice when quantity <= 0 for {code}")
-                unit_price = to_kopeck(quotient(total_cost, approved_qty, f"{code}.Cost"))
+                price = quotient(total_cost, approved_qty, f"{code}.Cost")
 
-            positions.append(
-                EstimateItem(
-                    code=code,
-                    name=name,
-                    unit=unit,
-                    material_grade=grade,
-                    approved_qty=approved_qty,
-                    unit_price=unit_price,
-                    section=sec,
-                    price_index=item_index,
-                    position=attrs.get("number", ""),
-                )
+            item = EstimateItem(
+                code=code,
+                name=name,
+                unit=unit,
+                material_grade=grade,
+                approved_qty=approved_qty,
+                unit_price=price if raw_curr_price is not None else to_kopeck(price),
+                section=sec,
+                price_index=item_index,
+                position=attrs.get("number", ""),
             )
+            positions.append(StatedPosition(node, item, price))
             return
 
         for child in node:
             _walk(child, sec, idx)
 
     _walk(root, "", doc_index)
-
-    if not positions:
-        raise ValueError("Estimate XML contains zero <Item>/<Position> records")
-    return ParsedEstimate(
-        object_id=object_id,
-        items=one_item_per_price(positions),
-        vat_rate_pct=vat_rate,
-        source_format=source_format,
-    )
+    return positions
 
 
 def parse_gge_estimate(gge_xml: str) -> tuple[str, dict[str, EstimateItem]]:

@@ -25,13 +25,13 @@ from typing import Any
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.gge_parser import decode_xml_bytes, parse_act_date
-from provero.journal import Journal, journal_of_json
+from provero.journal import Journal
 from provero.kernel import ProveroKernel
 from provero.messages_ru import detail_ru
 from provero.model_matches import ModelMatches, load_model_matches
 from provero.onec_bridge import to_1c_protocol
 from provero.strict_json import MAX_JSON_BYTES, loads_strict
-from provero.tabular_io import load_tabular_ks6a, read_ks2_text
+from provero.tabular_io import read_ks2_text, read_ks6a_file
 from provero.wdl import VerificationLevel, WDLContract
 
 # The modules of the other commands (the authority check, the anonymizer, the notary, the HTML and
@@ -295,6 +295,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Журнал КС-6а для обезличивания: .json, .xlsx, .csv, .tsv",
     )
     p_anon.add_argument(
+        "--known-acts",
+        nargs="*",
+        default=[],
+        help="Номера ранее принятых актов: программа назовёт их коды для проверки копии",
+    )
+    p_anon.add_argument(
         "--out-dir",
         required=True,
         type=Path,
@@ -304,7 +310,8 @@ def main(argv: list[str] | None = None) -> int:
         "--shift-days",
         type=int,
         default=0,
-        help="Сдвинуть даты на столько дней; через 1 января 2026 года даты не переходят (по умолчанию 0)",
+        help="Сдвинуть даты на столько дней от 1 января 2026 года: более ранние назад, более поздние "
+        "вперёд. Порядок актов и ставка НДС не меняются (по умолчанию 0)",
     )
     p_anon.add_argument(
         "--price-scale",
@@ -378,11 +385,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.no_prior_acts:
                 prior_ks6a = {}  # stated by the customer: no earlier acts, nothing billed before
             if args.ks6a:
-                if args.ks6a.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
-                    prior_ks6a = load_tabular_ks6a(args.ks6a)
-                else:
-                    raw = loads_strict(args.ks6a.read_text(encoding="utf-8"), exact_fractions=True)
-                    prior_ks6a = journal_of_json(raw)
+                prior_ks6a = read_ks6a_file(args.ks6a)
 
             supp_text = args.supplement.read_text(encoding="utf-8") if args.supplement else ""
             proposed_iban: TaintedValue | None = None
@@ -530,11 +533,14 @@ def main(argv: list[str] | None = None) -> int:
                 ks2_paths=list(args.ks2),
                 out_dir=args.out_dir,
                 ks6a_path=args.ks6a,
+                known_acts=args.known_acts,
             )
             summary = {
                 "status": "ANONYMIZED",
                 "out_dir": str(args.out_dir),
                 "files_processed": stats.files_processed,
+                "files": dict(stats.names),
+                "known_acts": list(stats.known_acts),
                 "pseudonyms_issued": stats.pseudonyms_issued,
                 "dates_shifted": stats.dates_shifted,
                 "prices_scaled": stats.prices_scaled,

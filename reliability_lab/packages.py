@@ -141,8 +141,8 @@ class _Maker:
                 rng.choice(("", "", *GRADES)),
             )
             found.append(position)
-            if rng.random() < 0.25:  # the rate again: at the same price, or at another
-                more = rng.choice((0, rng.randint(1, 500)))
+            if rng.random() < 0.25:  # the rate again: at the same price, a few kopecks off, or at another
+                more = rng.choice((0, Decimal(rng.randint(1, 4)) / 100, rng.randint(1, 500)))
                 found.append(replace(position, price=position.price + more, number=str(number + 20)))
         for position in found:
             position.left = position.qty * position.size

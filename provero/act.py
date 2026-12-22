@@ -195,16 +195,19 @@ ActEntry = tuple[int, str, "ParsedKS2Act | Exception"]
 _DIGITS = re.compile(r"(\d+)")
 
 
+def number_order(act_id: str) -> list[tuple[int, str]]:
+    """The place of an act number among others, as a person counts them: «КС2-9» before «КС2-10»."""
+    parts = _DIGITS.split(act_key(act_id))
+    # Every other part is a run of digits: without leading zeros, the longer one is the larger.
+    return [(len(p.lstrip("0")), p.lstrip("0")) if i % 2 else (0, p) for i, p in enumerate(parts)]
+
+
 def _event_key(entry: ActEntry) -> tuple[date, list[tuple[int, str]], str]:
-    """The place of a dated act among the others: its day, then its number as a person reads it
-    («КС2-9» before «КС2-10»), then its text."""
+    """The place of a dated act among the others: its day, then its number, then its text."""
     _, text, act = entry
     if not isinstance(act, ParsedKS2Act) or act.act_date is None:
         raise TypeError("only a dated act has a place in the order of events")
-    parts = _DIGITS.split(act_key(act.act_id))
-    # Every other part is a run of digits: without leading zeros, the longer one is the larger.
-    number = [(len(p.lstrip("0")), p.lstrip("0")) if i % 2 else (0, p) for i, p in enumerate(parts)]
-    return act.act_date, number, text
+    return act.act_date, number_order(act.act_id), text
 
 
 def in_order_of_events(entries: list[ActEntry]) -> list[ActEntry]:

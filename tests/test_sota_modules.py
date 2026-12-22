@@ -195,7 +195,7 @@ def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: P
     assert stats.pseudonyms_issued >= 2
     assert stats.prices_scaled > 0
 
-    anon_gge = (out_dir / "anon_est.gge.xml").read_text(encoding="utf-8")
+    anon_gge = (out_dir / "estimate.xml").read_text(encoding="utf-8")
     assert "СтройИнвест" not in anon_gge
     assert "7701234567" not in anon_gge
     assert "a@b.ru" not in anon_gge
@@ -213,10 +213,10 @@ def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: P
     anon_report = kernel.run_construction_audit(
         contract=_make_contract(),
         gge_xml=anon_gge,
-        ks2_acts_xml=[(out_dir / "anon_ks2_07_overpayment.xml").read_text(encoding="utf-8")],
+        ks2_acts_xml=[(out_dir / "act_001.xml").read_text(encoding="utf-8")],
         prior_ks6a_cumulative={
             k: Decimal(str(v))
-            for k, v in json.loads((out_dir / "anon_ks6a_prior.json").read_text(encoding="utf-8")).items()
+            for k, v in json.loads((out_dir / "ks6a.json").read_text(encoding="utf-8")).items()
         },
     )
     assert anon_report["final_verdict"] == orig_report["final_verdict"] == "BLOCKED_OVERPAYMENT"
@@ -241,8 +241,7 @@ def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: P
         ]
     )
     assert rc == 0
-    assert (cli_out / "anon_grand_smeta_export.xml").exists()
-    assert (cli_out / "anon_ks2_from_1c.csv").exists()
+    assert sorted(p.name for p in cli_out.iterdir()) == ["act_001.csv", "estimate.xml"]
 
 
 def test_schemas_and_cyclonedx_sbom_are_valid() -> None:

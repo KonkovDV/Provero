@@ -32,6 +32,7 @@ from provero.rules import (
     RULES,
     Approved,
     Breach,
+    Paid,
     Price,
     act_drift,
     act_gross,
@@ -41,6 +42,7 @@ from provero.rules import (
     correction_price,
     correction_within_its_act,
     correction_within_volume,
+    dearest,
     grade_changed,
     journal_unit_does_not_convert,
     journal_volume_nameless,
@@ -189,6 +191,28 @@ class _Reading(NamedTuple):
     grade: str | None  # the grade it states, where the estimate names one
 
 
+class _Billed:
+    """What an act that a correction of this package names bills of one position, and what has gone back.
+    Volumes are in base units."""
+
+    def __init__(self, lines: Sequence[tuple[Price, Decimal]] = ()) -> None:
+        self.volume = sum((volume for _, volume in lines), ZERO)
+        self.returned = ZERO
+        self._highest = dearest(price for price, _ in lines) if lines else None
+        self._left: dict[Decimal, Decimal] = {}  # not returned yet, by the price of a base unit
+        for price, volume in lines:
+            self._left[price.each] = self._left.get(price.each, ZERO) + volume
+
+    def paid(self, price: Price) -> Paid | None:
+        """What a correction at this price is held to; None for a position the act does not bill."""
+        return self._highest and Paid(self._highest, self._left.get(price.each))
+
+    def give_back(self, price: Price, volume: Decimal) -> None:
+        self.returned -= volume
+        if (left := self._left.get(price.each)) is not None:
+            self._left[price.each] = max(left + volume, ZERO)
+
+
 @dataclass
 class _File:
     """A file of the package and what the check has found in it."""
@@ -211,10 +235,8 @@ class _ActInWork(_File):
     # The sums over the lines no rule has taken money from: the act's drift is counted on them.
     sound_claimed: Decimal = ZERO_RUB
     sound_expected: Decimal = ZERO_RUB
-    # For an act a correction of this package names: the volume it bills per position and the highest
-    # price it bills it at, and the volume its corrections have returned.
-    bill: dict[str, tuple[Decimal, Price]] | None = None
-    returned: dict[str, Decimal] = field(default_factory=dict)
+    # For an act a correction of this package names: what it bills, by position.
+    bill: dict[str, _Billed] | None = None
     # The lines checked against a position a person confirmed, as the protocol names them.
     model_matches: list[dict[str, object]] = field(default_factory=list)
     # The lines that do not name the grade of a material the estimate names it of.
@@ -417,9 +439,8 @@ class _PackageAudit:
         line, position, price, volume, worth, wrong_sum, grade = reading
         act, corrected, code, line_no = work.act, work.corrected, line.code, line.line_no
         approved, key = position.approved, position.approved.item.key
-        billed, paid = ZERO, None
-        if corrected is not None:
-            billed, paid = self._bill(corrected).get(key, (ZERO, None))
+        billed = _Billed() if corrected is None else self._bill(corrected).setdefault(key, _Billed())
+        paid = billed.paid(price)
         asked = line.claimed_total if wrong_sum is None else line.claimed_total - wrong_sum.rub
         wrong_price = correction_price(act, approved, price, paid, volume, asked)
         if wrong_price is None and wrong_sum is None:
@@ -427,7 +448,7 @@ class _PackageAudit:
             work.sound_expected += worth
         elif wrong_price is not None and wrong_sum is not None:
             # At a price above the one it was paid by, the line owes the return at the price paid.
-            owed = max(worth, (approved.price if paid is None else paid).of(volume))
+            owed = max(worth, (paid or Paid(approved.price)).due(price, volume))
             wrong_sum = wrong_sum._replace(rub=max(line.claimed_total - owed, ZERO_RUB))
         self._add(work, wrong_sum, code, line_no)
         self._doubt_journal(work, line, position)
@@ -442,10 +463,10 @@ class _PackageAudit:
                 return
             position.prior += volume
         else:
-            returned = corrected.returned.get(key, ZERO) - volume
-            if self._add(work, correction_within_its_act(act, approved, billed, returned), code, line_no):
+            too_much = correction_within_its_act(act, approved, billed.volume, billed.returned - volume)
+            if self._add(work, too_much, code, line_no):
                 return
-            corrected.returned[key] = returned
+            billed.give_back(price, volume)
         position.volume += volume
         self.storno_applied += 1
 
@@ -467,22 +488,18 @@ class _PackageAudit:
         position = self._positions[item.key] = _Position(approved, prior, prior, in_doubt)
         return position
 
-    def _bill(self, work: _ActInWork) -> dict[str, tuple[Decimal, Price]]:
+    def _bill(self, work: _ActInWork) -> dict[str, _Billed]:
         """What an act of this package bills, by position: read once, for the first correction of it."""
         if work.bill is None:
-            work.bill = {}
+            lines: dict[str, list[tuple[Price, Decimal]]] = {}
             for at, line in enumerate(work.act.lines, start=1):
                 item = self.index.find_line(line) or self._confirmed(work, at, line)
                 sizes = common_base(line.unit, item.unit) if item is not None else None
                 if item is None or sizes is None:
                     continue
-                price = Price(line.unit_price, sizes[0])
-                volume, top = work.bill.get(item.key, (ZERO, price))
-                above = price.above(top)
-                # Of two equal prices, the one for the smaller unit: its rounding allows for more.
-                if above > ZERO or (above == ZERO and price.unit_size < top.unit_size):
-                    top = price
-                work.bill[item.key] = (volume + line.billed_qty * sizes[0], top)
+                billed = Price(line.unit_price, sizes[0]), line.billed_qty * sizes[0]
+                lines.setdefault(item.key, []).append(billed)
+            work.bill = {key: _Billed(of_position) for key, of_position in lines.items()}
         return work.bill
 
     def _doubt_journal(self, work: _ActInWork, line: KS2Line, position: _Position) -> bool:

@@ -204,7 +204,7 @@ class ReferenceModel:
         accepted = {act_key(number) for number in accepted_acts}
         corrections, ordinary = self._admitted(acts, accepted, matches or {}, out)
         before_package = dict(self.prior)  # less what corrections of earlier acts return
-        returned: dict[tuple[str, str], Fraction] = {}
+        returned: list[tuple[str, Reading]] = []  # what went back to the acts of this package, line by line
         sound: dict[str, Fraction] = {}
         for placed in corrections:
             number, act = placed.number, placed.act
@@ -216,15 +216,18 @@ class ReferenceModel:
                 # The price this position was paid by: the dearest line of the act, or the estimate's. Of
                 # two equal ones, the one a kopeck of rounding says less about.
                 paid = self._lines_of(corrected, reading.item.key)
+                back = [r for of, r in returned if of == number and r.item.key == reading.item.key]
                 dearest = max(paid, key=lambda r: (r.price, r.rounding), default=_approved(reading.item))
-                price = dearest.price
                 worth = kopecks(reading.volume * reading.price)
                 due = worth
-                wrong_price = _dearer(reading, dearest, reading.volume) or _dearer(
-                    dearest, reading, reading.volume
+                # What the act bills at the price of this very line goes back at it, and no more.
+                alike = [r.volume for r in (*paid, *back) if r.price == reading.price]
+                own = min(positive(sum(alike, Fraction(0))), -reading.volume)
+                wrong_price = own < -reading.volume and (
+                    _dearer(reading, dearest, reading.volume) or _dearer(dearest, reading, reading.volume)
                 )
                 if wrong_price:
-                    due = kopecks(reading.volume * price)
+                    due = kopecks((reading.volume + own) * dearest.price - own * reading.price)
                 total = Fraction(line.claimed_total)
                 wrong_sum = abs(total - worth) > SUM_TOLERANCE
                 if wrong_sum:
@@ -249,15 +252,14 @@ class ReferenceModel:
                         continue
                     before_package[key] = before_package.get(key, Fraction(0)) + reading.volume
                 else:
-                    so_far = returned.get((number, key), Fraction(0)) - reading.volume
-                    if so_far > sum((r.volume for r in paid), Fraction(0)):
+                    if sum((r.volume for r in (*paid, *back, reading)), Fraction(0)) < 0:
                         out.add(act.act_id, line.line_no, "STORNO_EXCEEDS_REF_ACT")
                         continue
-                    returned[(number, key)] = so_far
+                    returned.append((number, reading))
                 out.returned_lines += 1
         volumes = dict(before_package)
-        for (_, key), volume in returned.items():
-            volumes[key] = volumes.get(key, Fraction(0)) - volume
+        for _, reading in returned:
+            volumes[reading.item.key] = volumes.get(reading.item.key, Fraction(0)) + reading.volume
         for placed in ordinary:
             act = placed.act
             for line, item in zip(act.lines, placed.items, strict=True):

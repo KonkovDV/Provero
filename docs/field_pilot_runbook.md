@@ -32,8 +32,8 @@ docker run --rm --read-only --network none -v "$PWD/flow:/flow" provero-mvk anon
 
 ```bash
 docker run --rm --read-only --network none -v "$PWD/flow:/flow" provero-mvk audit \
-  --gge /flow/anon/anon_estimate.xml --ks2 /flow/anon/anon_act_03.csv /flow/anon/anon_act_04.csv \
-  --ks6a /flow/anon/anon_ks6a.json --format 1c-json --out /flow/protocol.json \
+  --gge /flow/anon/estimate.xml --ks2 /flow/anon/act_001.csv /flow/anon/act_002.csv \
+  --ks6a /flow/anon/ks6a.json --format 1c-json --out /flow/protocol.json \
   --ledger-file /flow/journal.jsonl --report-md /flow/report.md --report-html /flow/report.html
 ```
 
