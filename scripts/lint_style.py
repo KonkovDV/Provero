@@ -10,7 +10,8 @@ Checked in prose only (Markdown and HTML, code spans and code blocks removed):
 
 - chat fillers such as «стоит отметить» or "Hope this helps";
 - LaTeX in business text;
-- on jury surfaces (README, LIMITS, academy/, docs/, site/, examples/ and the reports): English
+- on jury surfaces (README, LIMITS, academy/, docs/, site/, examples/ and the reports, and what the
+  program itself says: Russian strings of its code, the comments of the 1C modules): English
   jargon where a Russian word exists, buzzwords, claims the project cannot prove, self-deprecation
   («главный риск», «пока нет», «честно», «не прячем»), slogans in place of facts, and the turns by
   which readers recognise a text written by a machine («призван обеспечить», «это не про…, это про»);
@@ -25,9 +26,11 @@ Usage: python scripts/lint_style.py
 
 from __future__ import annotations
 
+import ast
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -131,7 +134,7 @@ PROSE = [
     ("временный путь", re.compile(r"(?<![\w$])/tmp/")),
 ]
 
-JURY_PREFIXES = ("academy/", "docs/", "site/", "examples/")
+JURY_PREFIXES = ("academy/", "docs/", "site/", "examples/", "reliability_lab/reports/")
 JURY_FILES = {
     "README.md",
     "LIMITS.md",
@@ -141,7 +144,6 @@ JURY_FILES = {
     "NOTICE.md",
     "SUPPORT.md",
     "integrations/1c/README.md",
-    "reliability_lab/reports/BENCHMARK_REPORT.md",
     "docs/pilot_legal.md",
     "docs/RULES.md",
 }
@@ -176,7 +178,7 @@ JURY = [
             r"(?i)\bне пряч\w*|(?:пишем|сказано|называ\w*|назван\w*)(?:\s+\w+)?\s+прямо\b|(?<![а-яё])честно(?![а-яё])|"
             r"без прикрас|главн\w+ (?:риск|слабост\w*)|в команде (?:пока )?один человек|команда (?:пока )?из одного человека|"
             r"к сожалению|(?<![а-яё])увы(?![а-яё])|не претенду(?:ем|ет)|только (?:предположени|гипотез)\w*|"
-            r"(?<![а-яё])(?:пока|ещё) (?:нет(?![а-яё])|не (?:уме(?:ет|ем)|готов|запущ|провер|сделан|работает|подписан|пробовал|"
+            r"(?<![а-яё])(?:пока|ещё) (?:нет(?![а-яё])|не (?:уме(?:ет|ем)|готов|запу[щс]|провер|сделан|работает|подписан|пробовал|"
             r"видел|зна(?:ет|ем)|измерен|доказан))|"
             r"(?<![а-яё])(?:продаж|клиентов|выручки|пилотов|заказчиков|договоров) (?:у нас )?нет(?![а-яё])"
         ),
@@ -205,6 +207,9 @@ JURY = [
         ),
     ),
 ]
+
+# The programs whose Russian strings reach a person: reports, refusals, pages.
+PROGRAMS = ("provero/", "provero_ai/", "reliability_lab/", "site/")
 
 # The texts a selection jury reads first: the application, the talk, the deck and the main site pages.
 # Technical words are explained once in docs/JURY.md; here they are written in plain Russian.
@@ -299,6 +304,31 @@ def is_jury_surface(rel: str) -> bool:
     return rel in JURY_FILES or rel.startswith(JURY_PREFIXES)
 
 
+def spoken_lines(rel: str, text: str) -> Iterator[tuple[int, str]]:
+    """The lines of a program that a person reads, in Russian: the comments and the strings of a 1C
+    module, the strings of the Python code that writes reports, refusals and pages."""
+    lines = text.splitlines()
+    if rel.endswith(".bsl"):
+        numbers = set(range(1, len(lines) + 1))
+    elif rel.endswith(".py") and rel.startswith(PROGRAMS):
+        try:
+            code = ast.parse(text)
+        except SyntaxError:  # ruff names it
+            return
+        numbers = {
+            number
+            for node in ast.walk(code)
+            if isinstance(node, ast.JoinedStr)
+            or (isinstance(node, ast.Constant) and isinstance(node.value, str))
+            for number in range(node.lineno, (node.end_lineno or node.lineno) + 1)
+        }
+    else:
+        return
+    for number in sorted(numbers):
+        if re.search("[а-яё]", lines[number - 1], re.I):
+            yield number, lines[number - 1]
+
+
 def scan(root: Path, files: list[str]) -> list[Hit]:
     hits: list[Hit] = []
     for rel in files:
@@ -333,6 +363,10 @@ def scan(root: Path, files: list[str]) -> list[Hit]:
                     if pattern.search(strings):
                         hits.append(Hit(rel, number, name, line))
             continue
+        for number, line in spoken_lines(rel, text):
+            for name, pattern in JURY:
+                if pattern.search(line):
+                    hits.append(Hit(rel, number, name, line))
         if path.suffix not in PROSE_SUFFIXES:
             continue
         prose_rules = (

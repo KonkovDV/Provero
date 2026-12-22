@@ -70,7 +70,7 @@ Every number can be repeated: the command or the source is in the [claims regist
 | The draw | the contractor's best plan to overstate earns 0 roubles on average | a sample act of 4.3 million roubles, a penalty of 1 million; when the two dearest positions are measured instead, the same contractor earns 1.6 million. Proved as theorems 11–13 ([calculation](docs/LOT.md)) |
 | Attacks through contractor data | 200 of 200 stopped | text in a contractor's file leaves the checking rules intact |
 | Log tampering | 50 of 50 found | even an edit by the database administrator shows in the control number |
-| Automated tests | 1123 automated tests | pass on every change on Python 3.11–3.14, on Windows and in Docker without a network |
+| Automated tests | 1126 automated tests | pass on every change on Python 3.11–3.14, on Windows and in Docker without a network |
 | Third-party libraries in the core | 0 | the Python standard library is enough: security can read the whole code |
 | Astra Linux 1.8 | the core and the tests pass | the system Python 3.11 from the Astra repository ([`make astra-check`](scripts/astra_check.sh)) |
 | Large archives | 12 acts of 1,000 lines against an estimate of 5,000 positions in under a second | the core with the 1C protocol on one CPU core ([report](reliability_lab/reports/SCALE_REPORT.md)) |

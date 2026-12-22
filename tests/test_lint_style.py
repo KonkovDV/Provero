@@ -174,6 +174,28 @@ def test_flags_self_deprecation_slogans_service_notes_and_placeholders(tmp_path:
         assert verdicts(line) == {"машинный оборот: скажите глаголом и примером"}, line
 
 
+def test_what_the_program_says_is_read_as_well(tmp_path: Path) -> None:
+    said = "Программу ещё не " + "запускали на архивах.\n"
+    files = _write(
+        tmp_path,
+        {
+            "reliability_lab/report.py": f'def text(n: int) -> str:\n    return f"""# Отчёт {{n}}\n{said}"""\n',
+            "integrations/1c/module.bsl": f"// Модуль приёма протокола.\n// {said}",
+            "reliability_lab/reports/REPORT.md": f"# Отчёт\n\n{said}",
+            # A comment is for the developer, a test holds samples, and broken code is ruff's business.
+            "provero/rules.py": f"LIMIT = 3  # {said}",
+            "tests/test_text.py": f"SAMPLE = '{said.strip()}'\n",
+            "provero/broken.py": f"def (:\n    '{said.strip()}'\n",
+        },
+    )
+    hits = lint_style.scan(tmp_path, files)
+    assert {(hit.path, hit.line) for hit in hits} == {
+        ("reliability_lab/report.py", 3),
+        ("integrations/1c/module.bsl", 2),
+        ("reliability_lab/reports/REPORT.md", 3),
+    }
+
+
 def test_confident_scope_and_plain_words_pass(tmp_path: Path) -> None:
     files = _write(
         tmp_path,

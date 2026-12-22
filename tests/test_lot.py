@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from altered import altered
 
 from provero.cli import main
 from provero.journal import JournalRow
@@ -730,7 +731,7 @@ def test_1c_draws_the_same_positions_and_refuses_the_rest(tmp_path: Path) -> Non
         ("Список/Позиции/0/СуммаНаСловеРуб", 1200000, True, "Вместо текста"),
         ("Список/Позиции/1", "работа", True, "Поля позиции"),
         ("Список/Комментарий", "после", True, "Поля списка"),
-        ("Список", ..., True, "Поля списка"),
+        ("Список", ..., True, "Поля файла"),
         ("Жребий/ПозицииКОбмеру", [1, 2], True, "следуют другие позиции"),
         ("Жребий/ПозицииКОбмеру", [], True, "следуют другие позиции"),
         ("Жребий/БудниБезКурсов", ["2026-12-23"], True, "Будни без курсов"),
@@ -743,6 +744,23 @@ def test_1c_draws_the_same_positions_and_refuses_the_rest(tmp_path: Path) -> Non
     refused = _in_1c(tmp_path, [(_changed(path, value, sealed=s), RATES) for path, value, s, _ in wrong])
     for (path, value, _, reason), answer in zip(wrong, refused, strict=True):
         assert answer[0] == "0" and reason in answer[3], (path, value, answer)
+
+
+@pytest.mark.skipif(not ONESCRIPT, reason="OneScript (oscript) is not installed here")
+def test_1c_refuses_every_lot_the_notary_refuses(tmp_path: Path) -> None:
+    """A list and a drawn lot with one field changed and the fingerprint taken anew: two programs in two
+    languages read them, and neither lets through what the other stops."""
+    values = (..., None, "", "x", 0, 1, True, [], ["2"], "0", "1.", "400.5", "2026-12-23", "a" * 64, "1.00")
+    cases, answers = [], []
+    for base in (_lot(), DRAWN):
+        for lot in (base, *altered(base, values)):
+            if isinstance(lot.get("Список"), dict):
+                lot["ОтпечатокСпискаSHA256"] = fingerprint(lot["Список"])
+            answers.append(verify_lot_independently(json.dumps(lot, ensure_ascii=False)))
+            cases.append((lot, RATES if "Жребий" not in lot else None))
+    assert sum(answer.ok for answer in answers) > 50 and sum(not answer.ok for answer in answers) > 700
+    for answer, said in zip(answers, _in_1c(tmp_path, cases), strict=True):
+        assert answer.ok or said[0] == "0", (answer.violations, said)
 
 
 @pytest.mark.parametrize("text", ["", "{", "null", "1", '"текст"', "{}", "[[[]]]", '{"a": NaN}'])

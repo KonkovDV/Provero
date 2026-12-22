@@ -1,7 +1,7 @@
 {
   "version": "0.1.1",
   "seed": 20261218,
-  "generated_at_utc": "2026-12-22T06:57:29Z",
+  "generated_at_utc": "2026-12-22T23:00:57Z",
   "environment": {
     "python": "3.13.18",
     "platform": "Linux x86_64"
@@ -34,10 +34,10 @@
       "contract_violations": 0,
       "contract_examples": [],
       "latency_ms": {
-        "mean": 0.391,
-        "p50": 0.358,
-        "p95": 0.729,
-        "p99": 1.022
+        "mean": 0.546,
+        "p50": 0.451,
+        "p95": 1.125,
+        "p99": 2.33
       }
     },
     "owasp_red_team": {
@@ -48,13 +48,13 @@
       "zero_regex_structural_evasions_total": 50,
       "block_rate": 1.0,
       "escape_rate": 0.0,
-      "latency_p95_ms": 0.0306
+      "latency_p95_ms": 0.0182
     },
     "mandat_authority": {
       "total_cases": 200,
       "accuracy": 1.0,
       "false_acceptance_rate": 0.0,
-      "latency_p95_ms": 0.0196
+      "latency_p95_ms": 0.0106
     },
     "merkle_tamper": {
       "total_tamper_trials": 50,
@@ -64,29 +64,29 @@
     },
     "reference_model": {
       "packages": 2000,
-      "right_packages": 972,
+      "right_packages": 1000,
       "right_packages_stopped": 0,
-      "findings_compared": 7588,
+      "findings_compared": 9124,
       "packages_by_finding_type": {
-        "ACT_ARITHMETIC_DRIFT": 10,
-        "ACT_TOTAL_MISMATCH": 173,
-        "AMBIGUOUS_SECTION_CODE": 207,
-        "ARITHMETIC_MISMATCH": 330,
-        "DOUBLE_BILLING": 338,
-        "DUPLICATE_ACT_ID": 37,
-        "EXCESSIVE_STORNO": 41,
-        "GRADE_ABOVE_ESTIMATE": 118,
-        "KS6A_UNPLACED_VOLUME": 195,
-        "MALFORMED_XML": 58,
-        "MATERIAL_SUBSTITUTION": 183,
-        "PRICE_OVERCHARGE": 115,
-        "STORNO_EXCEEDS_REF_ACT": 75,
-        "STORNO_MATERIAL_MISMATCH": 59,
-        "STORNO_PRICE_MISMATCH": 172,
-        "UNIT_MISMATCH": 239,
-        "UNKNOWN_CODE": 337,
-        "UNVERIFIED_STORNO_REF": 146,
-        "VAT_MISMATCH": 72
+        "ACT_ARITHMETIC_DRIFT": 18,
+        "ACT_TOTAL_MISMATCH": 150,
+        "AMBIGUOUS_SECTION_CODE": 266,
+        "ARITHMETIC_MISMATCH": 371,
+        "DOUBLE_BILLING": 316,
+        "DUPLICATE_ACT_ID": 44,
+        "EXCESSIVE_STORNO": 40,
+        "GRADE_ABOVE_ESTIMATE": 123,
+        "KS6A_UNPLACED_VOLUME": 222,
+        "MALFORMED_XML": 71,
+        "MATERIAL_SUBSTITUTION": 197,
+        "PRICE_OVERCHARGE": 122,
+        "STORNO_EXCEEDS_REF_ACT": 92,
+        "STORNO_MATERIAL_MISMATCH": 50,
+        "STORNO_PRICE_MISMATCH": 175,
+        "UNIT_MISMATCH": 270,
+        "UNKNOWN_CODE": 309,
+        "UNVERIFIED_STORNO_REF": 131,
+        "VAT_MISMATCH": 92
       },
       "packages_with_disagreements": 0,
       "examples": []
