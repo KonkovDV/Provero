@@ -137,12 +137,16 @@ docker-smoke:
 
 # Astra Linux 1.8 with Python 3.11 from its own repository: the core on the system Python with nothing
 # installed, then the whole test suite. Behind a TLS-inspecting proxy add the proxy and its certificate
-# through ASTRA_DOCKER_ARGS (see scripts/astra_check.sh). `make astra-image ASTRA_TAR=<file>` pulls the image and
-# keeps it as a file: CI has it in the cache, for the registry does not always answer the runners.
+# through ASTRA_DOCKER_ARGS (see scripts/astra_check.sh). `make astra-image ASTRA_TAR=<file>` pulls the image, adds
+# Python from the Astra repository and keeps it as a file: CI has it in the cache, for neither the registry nor the
+# repository always answers the runners.
 ASTRA_IMAGE := registry.astralinux.ru/astra/ubi18@sha256:786169c9a41bfd3de0f5096f7c9e392abc0514284f780f15f6d2192658fa917a
 astra-image:
 	docker pull $(ASTRA_IMAGE)
-	docker tag $(ASTRA_IMAGE) provero-astra:pinned
+	docker rm --force provero-astra-python >/dev/null 2>&1 || true
+	docker run --name provero-astra-python $(ASTRA_DOCKER_ARGS) -v "$(CURDIR)/scripts":/src/scripts:ro $(ASTRA_IMAGE) sh /src/scripts/astra_python.sh
+	docker commit provero-astra-python provero-astra:pinned
+	docker rm provero-astra-python
 	docker save --output $(ASTRA_TAR) provero-astra:pinned
 
 astra-check:

@@ -1,20 +1,13 @@
 #!/bin/sh
 # Runs inside the Astra Linux 1.8 container (registry.astralinux.ru/astra/ubi18, pinned by digest in the
 # Makefile and in CI):
-#   1. Python 3.11 from the Astra repository;
+#   1. Python 3.11 from the Astra repository (astra_python.sh; the image CI caches already has it);
 #   2. the core on that system Python with nothing else installed: the demo act must stop payment;
 #   3. the whole test suite in a virtual environment built from the hash-pinned requirements/dev.lock.
 # Behind a TLS-inspecting proxy pass APT_CA and PIP_CERT with the path of its certificate inside the container.
 set -eu
 
-apt_opts=""
-if [ -n "${APT_CA:-}" ]; then
-    apt_opts="-o Acquire::https::CAInfo=$APT_CA"
-fi
-# shellcheck disable=SC2086  # apt_opts is empty or one option
-apt-get -qq $apt_opts update
-# shellcheck disable=SC2086
-DEBIAN_FRONTEND=noninteractive apt-get -qq $apt_opts install -y --no-install-recommends python3 python3-venv >/dev/null
+sh /src/scripts/astra_python.sh
 
 echo "Astra Linux $(cat /etc/astra_version), $(python3 --version)"
 
