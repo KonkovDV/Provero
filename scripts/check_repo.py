@@ -1,4 +1,4 @@
-"""Repository hygiene: old brand names, <br> tags in Markdown and the files a release must contain.
+"""Repository hygiene: old brand names, <br> tags in Markdown, the author's name, the files a release needs.
 
 This was an inline script in the CI workflow; it lives here so ``make claims`` runs the same check.
 
@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {
     ".git",
     ".venv",
+    "_site",
     "var",
     "node_modules",
     "__pycache__",
@@ -27,6 +28,9 @@ SKIP_DIRS = {
 OLD_BRAND = re.compile(r"NeuroStaffing|NeuroStaff|НейроСтаффинг|urn:ns:")
 BR_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
 FENCE = re.compile(r"^\s*(```|~~~)")
+# The author's name goes into the Rospatent application as the passport has it, so no file may give another.
+OTHER_PATRONYMIC = re.compile(r"Дмитри(?:й|я|ю|ем|и)\s+(?!Викторович)[А-ЯЁ][а-яё]+ич(?:а|у|ем|е)?\b")
+AUTHOR_FILES = ("*.md", "*.cff", "*.html", "*.py", "LICENSE")
 
 REQUIRED = [
     # Kernel: 0 runtime dependencies, typed package.
@@ -143,13 +147,23 @@ REQUIRED = [
 ]
 
 
-def main() -> int:
-    errors: list[str] = []
-    md_files = [
+def files(pattern: str) -> list[Path]:
+    return [
         path
-        for path in sorted(ROOT.rglob("*.md"))
+        for path in sorted(ROOT.rglob(pattern))
         if not any(part in SKIP_DIRS for part in path.relative_to(ROOT).parts)
     ]
+
+
+def main() -> int:
+    errors: list[str] = []
+    md_files = files("*.md")
+    for path in (path for pattern in AUTHOR_FILES for path in files(pattern)):
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if other := OTHER_PATRONYMIC.search(line):
+                errors.append(
+                    f"{path.relative_to(ROOT).as_posix()}:{lineno}: the author is not «{other.group()}»"
+                )
     for md in md_files:
         rel = md.relative_to(ROOT).as_posix()
         in_code = False
