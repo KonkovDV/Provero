@@ -244,6 +244,42 @@ def test_a_factor_that_no_amount_can_take_is_refused(factor: str) -> None:
         ConstructionAnonymizer(price_scale=Decimal(factor))
 
 
+def test_an_act_refused_for_two_kopecks_below_zero_is_refused_in_the_copy() -> None:
+    gge = _estimate(("1", "м3", "100.00"))
+    act = _act("7", ("1", "м3", "10", "100.00", "1000.00")).replace(
+        "<KS2Act ", '<KS2Act actTotalWithVat="-0.02" '
+    )
+    estimate, copies, _ = ConstructionAnonymizer(price_scale=Decimal("0.2")).anonymize_texts(gge, [act])
+    for answer in (audit_construction_package(gge, [act]), audit_construction_package(estimate, copies)):
+        assert [f.finding_type for f in answer.findings] == ["MALFORMED_XML"]
+
+
+def test_a_copy_that_would_get_another_answer_is_not_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    estimate, act = tmp_path / "estimate.xml", tmp_path / "act.xml"
+    estimate.write_text(_estimate(("1", "м3", "100.00")), encoding="utf-8")
+    act.write_text(_act("7", ("1", "м3", "10", "100.00", "1000.00")), encoding="utf-8")
+
+    def anonymize(folder: str) -> None:
+        ConstructionAnonymizer(price_scale=Decimal("0.8")).anonymize_package(
+            gge_path=estimate, ks2_paths=[act], out_dir=tmp_path / folder
+        )
+
+    anonymize("copy")
+    assert len(list((tmp_path / "copy").iterdir())) == 2
+
+    def forgotten(self: PriceScale, act: object) -> ScaledAct:
+        """The act keeps its prices while those of the estimate are multiplied by 0.8."""
+        lines = [(line.unit_price, line.claimed_total) for line in act.lines]  # type: ignore[attr-defined]
+        return ScaledAct(lines, None, None, None, (Decimal(1), Decimal(1)))
+
+    monkeypatch.setattr(PriceScale, "act", forgotten)
+    with pytest.raises(ValueError, match="answer of the original: PRICE_OVERCHARGE in act 1, line 1"):
+        anonymize("refused")
+    assert not (tmp_path / "refused").exists()
+
+
 def test_the_lab_notices_amounts_multiplied_one_by_one(monkeypatch: pytest.MonkeyPatch) -> None:
     """The check of theorem 10 must fail when the copy is made the simple way."""
 

@@ -155,7 +155,6 @@ class AnonymizeStats:
     # before the package: for the screen of the customer.
     names: Mapping[str, str] = field(default_factory=dict)
     known_acts: Sequence[str] = ()
-    findings: int = 0  # of the check, the same in the original and in the copy
 
 
 @dataclass(frozen=True)
@@ -591,7 +590,6 @@ class ConstructionAnonymizer(Masker):
             pii_patterns_scrubbed=self.pii_patterns_scrubbed,
             names={str(path): name for path, name, _ in copies},
             known_acts=known_copies,
-            findings=before.total(),
         )
 
     def _copies_of_acts(self, acts: Sequence[_Act], known_acts: Sequence[str]) -> list[tuple[str, str]]:
