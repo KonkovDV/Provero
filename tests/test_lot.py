@@ -444,7 +444,7 @@ def test_the_rates_of_the_bank_of_russia_are_read_as_published(tmp_path: Path) -
         ("ValCurs", "Rates", "это не файл курсов Банка России на день (XML_daily.asp)"),
         ("<CharCode>USD", "<CharCode>AUD", "в файле курсов нет: USD"),
         ("83,2114", "0,0000", "курс USD должен быть больше нуля"),
-        ("83,2114", "курс", "некорректное число в поле USD Value: «курс»"),
+        ("83,2114", "курс", "курс USD: вместо числа стоит «курс»"),
         ('Date="22.12.2026" ', "", "ValCurs: дата «» не читается, нужен вид 31.01.2026 или 2026-01-31"),
     ],
 )
@@ -470,7 +470,7 @@ DRAWN = draw(_lot(), RATES)
         (lambda: _lot(limit_rub=None, measurements=0), "--measurements: укажите целое число от 1"),
         (lambda: _lot(limit_rub=Decimal("0")), "--loss-limit: укажите сумму"),
         (lambda: _lot(limit_rub=Decimal("0.005")), "--loss-limit: укажите сумму"),
-        (lambda: _lot(limit_rub=Decimal("-5")), "отрицательное значение недопустимо: --loss-limit"),
+        (lambda: _lot(limit_rub=Decimal("-5")), "--loss-limit меньше нуля"),
         (lambda: _lot(after=DRAWN, prior_accepted=True), "укажите либо прошлый жребий"),
         (lambda: _lot(after=_lot()), "прошлый жребий ещё не брошен"),
         (lambda: _lot(after=DRAWN), "новых денег на слове подрядчика в этих актах нет"),

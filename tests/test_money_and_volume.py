@@ -492,7 +492,7 @@ def test_a_figure_has_at_most_forty_digits(figure: str, known: bool) -> None:
     result = _audit(_estimate(), _act("1", _line(figure, "1.00", "1.11")))
     assert (result.verdict != "BLOCKED_MALFORMED") is known
     if not known:
-        assert "больше 40 цифр" in detail_ru(result.findings[0].detail)
+        assert "длиннее 40 цифр" in detail_ru(result.findings[0].detail)
 
 
 # ---- The numbers an act gives itself and its lines -----------------------------------------------------

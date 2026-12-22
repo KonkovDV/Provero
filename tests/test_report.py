@@ -258,7 +258,10 @@ def test_a_report_without_earlier_acts_does_not_speak_of_a_journal() -> None:
         (dict(gge=_estimate()[:-30]), "* Смета: ошибка синтаксиса XML ("),
         (dict(acts=["<нет"]), "* Акт `ACT-1`, файл № 1 в списке актов: ошибка синтаксиса XML ("),
         (dict(acts=[]), "* Акты: Не передано ни одного акта КС-2"),
-        (dict(journal={RATE: "много"}), "* Журнал КС-6а: некорректное число"),
+        (
+            dict(journal={RATE: "много"}),
+            "* Журнал КС-6а: ГЭСН06-01-001-01, объём: вместо числа стоит «много» (",
+        ),
     ],
     ids=["estimate", "act", "no-acts", "journal"],
 )

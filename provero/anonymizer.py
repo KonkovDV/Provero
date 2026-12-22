@@ -54,7 +54,7 @@ from provero.gge_parser import (
 from provero.journal import Journal, journal_of_json
 from provero.journal_table import JournalTable, find_journal_table, journal_rows
 from provero.keys import act_key
-from provero.masking import ACT, Masker, is_inn, number
+from provero.masking import ACT, Masker, is_inn, is_sum_alone, number
 from provero.order import in_order_of_events, number_order
 from provero.spreadsheet import (
     Rows,
@@ -521,7 +521,7 @@ class ConstructionAnonymizer(Masker):
                 cells.append(self.code_for("ДОГОВОР", cell))
             elif prefix and keys[c] and not keys[c].startswith((*_FORM_CAPTIONS, _FORM_CODE)):
                 cells.append(self.code_for(prefix, cell))
-            elif money and is_figure(cell):
+            elif is_figure(cell) and (money or is_sum_alone(cell)):
                 cells.append(self.scale(cell))
             else:
                 prefix = "" if keys[c].startswith(_FORM_CODE) else prefix

@@ -115,14 +115,15 @@ _KINDS = tuple(
         ("grade", r"\bмарк[аи]\b|\bкласс\b|^grade$"),
         ("section", r"\bраздел|^глава$|^section$|^chapter$"),
         ("order", r"\bп ?[/.] ?п\b|\bпп\b|по порядку|^n$|^no$|^номер$"),
-        # «Выполнено» and a month, when nothing else is said.
+        # «Выполнено» and a month say that work was done; the group above says whether it is money.
         (
-            "qty",
+            "done",
             r"\bвыполнен(?:о|ы|н\w+)\b|^выполнение\b|\bнакоплен|\bпринято\b"
             rf"|^{MONTH}\w*(?: \d{{4}}(?: ?г\w*\.?)?)?$",
         ),
     )
 )
+_MONEY = re.compile(r"\bстоимост|\bсумм|\bруб")
 # Captions that say what a column holds only together with the group above them.
 _SAYS_LITTLE = re.compile(
     r"(?:всего|итого|руб\w*\.?|(?:за|на) (?:1 |одну )?ед\w*\.?(?: ?изм\w*\.?)?|единицы|по \w+|план|факт"
@@ -136,7 +137,7 @@ def _kind(caption: Caption) -> str:
     for text in texts[2:] if _SAYS_LITTLE.fullmatch(caption.own) else texts:
         for kind, pattern in _KINDS:
             if text and pattern.search(text):
-                return kind
+                return ("total" if _MONEY.search(caption.full) else "qty") if kind == "done" else kind
     return ""
 
 

@@ -165,7 +165,7 @@ def rows_of_json(payload: Sequence[object]) -> list[JournalRow]:
         qty = raw.get("qty")
         if isinstance(qty, bool) or not isinstance(qty, (str, int, float, Decimal)):
             raise ValueError(f"KS-6a row {place} has no volume in the field qty")
-        rows.append(JournalRow(qty=read_figure(qty, f"ks6a.{place}"), **text))
+        rows.append(JournalRow(qty=read_figure(qty, f"ks6a:{place}.qty"), **text))
     return rows
 
 

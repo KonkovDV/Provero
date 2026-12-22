@@ -215,9 +215,9 @@ def _not_read(report: dict[str, Any]) -> Section | None:
     """Which files were not read and why. Without them there is nothing to compare, so this comes first."""
     rows: list[Text] = []
     for f in _unread(report):
-        # «Invalid estimate XML: why»: the list names the file itself.
-        kind, _, reason = str(f["detail"]).partition(": ")
-        place, why = str(f["act_id"]), f": {detail_ru(reason or kind)} ({RULE_IDS[f['finding_type']]})"
+        # «Некорректный XML сметы: почему»: the list names the file itself.
+        what, _, reason = detail_ru(f["detail"]).partition(": ")
+        place, why = str(f["act_id"]), f": {reason or what} ({RULE_IDS[f['finding_type']]})"
         if document := UNREAD_DOCUMENTS.get(place):
             rows.append(document + why)
         else:

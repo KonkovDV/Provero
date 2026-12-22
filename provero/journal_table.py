@@ -100,11 +100,17 @@ class Volumes:
     def of(self, volumes: Mapping[int, Decimal]) -> Decimal:
         """The volume of a row out of its cells; an empty cell is not in the mapping."""
 
-        def total(columns: Iterable[int]) -> Decimal:
-            return sum((volumes[k] for k in columns if k in volumes), ZERO)
+        def total(columns: Iterable[int]) -> Decimal | None:
+            stated = [volumes[k] for k in columns if k in volumes]
+            return sum(stated, ZERO) if stated else None
 
-        periods = total(self.parts) + sum((max(map(total, year.values())) for year in self.years), ZERO)
-        return max((periods, *(volumes[k] for k in self.whole if k in volumes)))
+        def largest(totals: Iterable[Decimal | None]) -> Decimal | None:
+            return max((t for t in totals if t is not None), default=None)
+
+        years = (largest(map(total, year.values())) for year in self.years)
+        periods = [t for t in (total(self.parts), *years) if t is not None]
+        since_the_start = (volumes.get(k) for k in self.whole)
+        return largest((sum(periods, ZERO) if periods else None, *since_the_start)) or ZERO
 
     @functools.cached_property
     def columns(self) -> list[int]:

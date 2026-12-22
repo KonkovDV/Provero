@@ -78,7 +78,7 @@ def _demo_report() -> dict[str, Any]:
         ),
         (
             "Invalid KS-2 XML: Negative value disallowed for KS2-7-NEG:1.qty: -100",
-            "Некорректный XML акта КС-2: отрицательное значение недопустимо: KS2-7-NEG:1.qty = -100",
+            "Некорректный XML акта КС-2: акт KS2-7-NEG, строка 1, объём меньше нуля (-100)",
         ),
         (
             "Invalid KS-2 XML: unclosed token: line 1, column 23",
@@ -108,6 +108,9 @@ FOR_A_PROGRAMMER = {
 # What stands in the braces of a message, where a plain number would not fit its words.
 IN_BRACES = {
     "act_table.py": {"where": "KS-2 table акт.csv, row 7", "what": "unit price"},
+    "anonymizer.py": {
+        "_unlike(before, after)": "DOUBLE_BILLING in act 1, line 2; ACT_TOTAL_MISMATCH in act 3, line 0"
+    },
     "audit.py": {"exc": "not well-formed (invalid token): line 1, column 0"},
     "estimate_table.py": {
         "where": "Estimate table смета.csv, row 7",
@@ -182,6 +185,47 @@ def test_every_refusal_of_the_program_has_russian_words() -> None:
             "запись программа в него не добавит: восстановите журнал из копии",
         ),
         ("Missing field 'inn'", "в файле нет поля «inn»"),
+        (
+            "The copy would not get the answer of the original: DOUBLE_BILLING in act 1, line 2; "
+            "UNKNOWN_CODE in act 1, line 2; ACT_TOTAL_MISMATCH in act 3, line 0; NO_JOURNAL in act None, line ",
+            "копия получила бы не тот ответ, что оригинал (акт 1, строка 2; акт 3; журнал и смета). Файлы не "
+            "записаны. Повторите без --salt или с другим --price-scale",
+        ),
+        # The figures of the documents are named as a person names them.
+        ("Missing decimal value for КС-2/14:3.unitPrice", "акт КС-2/14, строка 3, цена: число не указано"),
+        ("Invalid decimal value for 7:2.total: '12 т'", "акт 7, строка 2, сумма: вместо числа стоит «12 т»"),
+        ("Non-finite decimal value for 7.vatTotal: 'NaN'", "акт 7, НДС: вместо числа стоит «NaN»"),
+        (
+            "Value out of range for 7.actTotalWithVat: '1E+30'",
+            "акт 7, всего с НДС больше десяти триллионов («1E+30»)",
+        ),
+        (
+            "Value out of range for ГЭСН06-01.Totals.Current: 5.00 / 1E-20",
+            "позиция сметы ГЭСН06-01, стоимость больше десяти триллионов (5.00 / 1E-20)",
+        ),
+        ("More than 40 digits in ГЭСН06-01.PerUnit.Current", "позиция сметы ГЭСН06-01, цена длиннее 40 цифр"),
+        ("Negative value disallowed for ks6a:4.qty: -1", "журнал КС-6а, строка 4, объём меньше нуля (-1)"),
+        ("Negative value disallowed for ks6a.1::Г-10: -1", "журнал КС-6а, 1::Г-10, объём меньше нуля (-1)"),
+        (
+            "Price index must be strictly positive for priceIndex, got 0",
+            "индекс сметы priceIndex не больше нуля (0)",
+        ),
+        ("Missing decimal value for vatRate", "ставка НДС в смете: число не указано"),
+        ("Invalid decimal value for USD Value: 'курс'", "курс USD: вместо числа стоит «курс»"),
+        ("Negative value disallowed for --loss-limit: -5", "--loss-limit меньше нуля (-5)"),
+        (
+            "Invalid KS-2 XML: XML declaration not well-formed: line 1, column 35",
+            "Некорректный XML акта КС-2: ошибка синтаксиса XML (первая строка с версией и кодировкой записана "
+            "неверно): строка 1, позиция 35",
+        ),
+        (
+            "Invalid \\escape: line 1 column 10 (char 9)",
+            "после обратной черты стоит не тот знак, строка 1, позиция 10",
+        ),
+        (
+            "Model matches file: confirmed position 0 is not in the estimate",
+            "Файл сопоставлений модели: подтверждённой позиции 0 нет в смете",
+        ),
         (
             "Invalid date of --accepted-on: '31 января'",
             "--accepted-on: дата «31 января» не читается, нужен вид 31.01.2026 или 2026-01-31",

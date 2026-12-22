@@ -87,13 +87,13 @@ def read_figure(
         try:
             val = Decimal(cleaned)
         except InvalidOperation as exc:
-            raise ValueError(f"Invalid decimal value for {field_name}: {raw!r}") from exc
+            raise ValueError(f"Invalid decimal value for {field_name}: {str(raw)!r}") from exc
         # Most figures are short plain text: their digits need no second look.
         short = len(cleaned) <= MAX_DIGITS and "e" not in cleaned and "E" not in cleaned
     if not val.is_finite():
-        raise ValueError(f"Non-finite decimal value for {field_name}: {raw!r}")
+        raise ValueError(f"Non-finite decimal value for {field_name}: {str(raw)!r}")
     if val.copy_abs() >= MAX_FIGURE:
-        raise ValueError(f"Value out of range for {field_name}: {raw!r}")
+        raise ValueError(f"Value out of range for {field_name}: {str(raw)!r}")
     if not allow_negative and val < ZERO:
         raise ValueError(f"Negative value disallowed for {field_name}: {val}")
     if not short:

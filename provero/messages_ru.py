@@ -30,6 +30,12 @@ _EXPAT = {
     "junk after document element": "лишние данные после корневого элемента",
     "undefined entity": "неизвестная сущность",
     "duplicate attribute": "повторяющийся атрибут",
+    "partial character": "документ оборван посреди знака",
+    "reference to invalid character number": "ссылка на знак, которого нет",
+    "unclosed CDATA section": "незакрытый раздел CDATA",
+    "unbound prefix": "префикс без своего пространства имён",
+    "XML declaration not well-formed": "первая строка с версией и кодировкой записана неверно",
+    "XML or text declaration not at start of entity": "строка с версией и кодировкой стоит не первой",
 }
 
 _MONTHS = (
@@ -56,6 +62,8 @@ _JSON = {
     "Unterminated string starting at": "незакрытая строка",
     "Extra data": "лишние данные после конца документа",
     "Invalid control character at": "недопустимый управляющий символ",
+    "Invalid \\escape": "после обратной черты стоит не тот знак",
+    "Invalid \\uXXXX escape": "после \\u нужны четыре шестнадцатеричные цифры",
     # Python 3.13 names a trailing comma itself; older versions report the missing value.
     "Illegal trailing comma before end of object": "лишняя запятая перед концом объекта",
     "Illegal trailing comma before end of array": "лишняя запятая перед концом списка",
@@ -323,9 +331,9 @@ _RULES: tuple[_Wording, ...] = tuple(
         ),
         (
             r"^No KS-2 acts supplied; empty package cannot be marked VERIFIED$",
-            "Не передано ни одного акта КС-2: пустой пакет не может получить статус VERIFIED",
+            "Не передано ни одного акта КС-2",
         ),
-        (r"^Invalid KS-6a ledger value: (?P<error>.+)$", "Некорректное значение в журнале КС-6а: {error}"),
+        (r"^Invalid KS-6a ledger value: (?P<volume>.+)$", "Некорректное значение в журнале КС-6а: {volume}"),
         (r"^Invalid estimate XML: (?P<error>.+)$", "Некорректный XML сметы: {error}"),
         (r"^Invalid date of KS-2 act (?P<act>.+?): (?P<raw>.+)$", "неверная дата акта КС-2 {act}: {raw}"),
         (
@@ -630,8 +638,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "возьмите другой множитель",
         ),
         (
-            r"^The copy would not get the answer of the original: (?P<what>.+)$",
-            "копия получила бы не тот ответ, что оригинал ({what}). Файлы не записаны. Повторите без --salt "
+            r"^The copy would not get the answer of the original: (?P<places>.+)$",
+            "копия получила бы не тот ответ, что оригинал ({places}). Файлы не записаны. Повторите без --salt "
             "или с другим --price-scale",
         ),
         (
@@ -716,8 +724,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "вложенность XML глубже допустимых {n} уровней",
         ),
         (
-            rf"^Negative value disallowed for (?P<field>.+?): (?P<value>{_NUM})$",
-            "отрицательное значение недопустимо: {field} = {value}",
+            rf"^Negative value disallowed for (?P<field>.+): (?P<value>{_NUM})$",
+            "{field} меньше нуля ({value})",
         ),
         (
             r"^Duplicate lineNo (?P<line>\S+) detected in KS-2 act (?P<act>.+)$",
@@ -736,8 +744,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "ставка НДС должна быть от 0 до 100 %, получено {value}",
         ),
         (
-            r"^Price index must be strictly positive for (?P<field>.+?), got (?P<value>.+)$",
-            "индекс пересчёта должен быть больше нуля: {field} = {value}",
+            rf"^Price index must be strictly positive for (?P<field>.+), got (?P<value>{_NUM})$",
+            "{field} не больше нуля ({value})",
         ),
         (
             r"^Estimate XML contains zero <Item>/<Position> records$",
@@ -756,23 +764,19 @@ _RULES: tuple[_Wording, ...] = tuple(
             "в сторно-акте КС-2 {act} строка {line} должна иметь отрицательные объём и сумму",
         ),
         (
-            r"^Invalid decimal value for (?P<field>.+?): (?P<raw>.+)$",
-            "некорректное число в поле {field}: {raw}",
-        ),
-        (
-            r"^Non-finite decimal value for (?P<field>.+?): (?P<raw>.+)$",
-            "недопустимое число в поле {field}: {raw}",
+            rf"^(?:Invalid|Non-finite) decimal value for (?P<field>.+?): (?P<raw>{_Q})$",
+            "{field}: вместо числа стоит {raw}",
         ),
         (
             r"^Value out of range for (?P<field>.+?): (?P<raw>.+)$",
-            "число в поле {field} больше десяти триллионов: {raw}",
+            "{field} больше десяти триллионов ({raw})",
         ),
         (
             r"^More than (?P<n>\d+) digits in (?P<field>.+)$",
-            "в числе поля {field} больше {n} цифр",
+            "{field} длиннее {n} цифр",
         ),
-        (r"^Missing decimal value for (?P<field>.+)$", "не заполнено числовое поле {field}"),
-        (r"^Invalid decimal for (?P<field>.+?): (?P<raw>.+)$", "некорректное число в {field}: {raw}"),
+        (r"^Missing decimal value for (?P<field>.+)$", "{field}: число не указано"),
+        (r"^Invalid decimal for (?P<field>.+?): (?P<raw>.+)$", "{field}: вместо числа стоит {raw}"),
         (
             r"^--no-prior-acts and --ks6a exclude each other$",
             "укажите либо журнал КС-6а (--ks6a), либо что прошлых актов нет (--no-prior-acts)",
@@ -826,8 +830,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "множитель единицы {unit} меньше миллионной, больше миллиона или длиннее двадцати цифр",
         ),
         (
-            r"^(?P<what>[a-z][a-z ()-]+): line (?P<line>\d+), column (?P<col>\d+)$",
-            "ошибка синтаксиса XML ({what}): строка {line}, позиция {col}",
+            r"^(?P<expat>[A-Za-z][A-Za-z ()-]+): line (?P<line>\d+), column (?P<col>\d+)$",
+            "ошибка синтаксиса XML ({expat}): строка {line}, позиция {col}",
         ),
         # Policy decisions (provero/camel_guard.py)
         (
@@ -1075,7 +1079,7 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Файл сопоставлений модели: формат должен быть {format}",
         ),
         (
-            rf"^Model matches file: confirmed position (?P<key>{_Q}|None) is not in the estimate$",
+            r"^Model matches file: confirmed position (?P<key>.+) is not in the estimate$",
             "Файл сопоставлений модели: подтверждённой позиции {key} нет в смете",
         ),
         (
@@ -1112,6 +1116,40 @@ _RULES: tuple[_Wording, ...] = tuple(
 
 
 _QUOTED = re.compile(_Q)
+
+# How the core names a figure of a document, «KS2-07:3.qty», and what a person calls it.
+_FIGURES = {
+    "qty": "объём",
+    "unitPrice": "цена",
+    "total": "сумма",
+    "vatTotal": "НДС",
+    "actTotal": "итог",
+    "actTotalWithVat": "всего с НДС",
+    "basePrice": "базисная цена",
+    "Cost": "стоимость",
+    "Totals.Current": "стоимость",
+    "PerUnit.Current": "цена",
+    "index": "индекс",
+    "Value": "курс",
+    "Nominal": "номинал",
+}
+_OF_ESTIMATE = {"vatRate": "ставка НДС в смете", "EstimatePrice.Total": "итог сметы"}
+_PLACES = tuple(
+    (re.compile(pattern, re.DOTALL), words)
+    for pattern, words in (
+        (r"^ks6a:(?P<line>\d+)\.(?P<name>qty)$", "журнал КС-6а, строка {line}, {name}"),
+        (r"^ks6a\.(?P<work>.+)$", "журнал КС-6а, {work}, объём"),
+        (r"^(?P<act>.+):(?P<line>\d+)\.(?P<name>qty|unitPrice|total)$", "акт {act}, строка {line}, {name}"),
+        (r"^(?P<act>.+)\.(?P<name>vatTotal|actTotal|actTotalWithVat)$", "акт {act}, {name}"),
+        (r"^(?P<of>USD|EUR|CNY) (?P<name>Value|Nominal)$", "{name} {of}"),
+        (
+            r"^(?P<work>.+)\.(?P<name>qty|unitPrice|basePrice|Cost|Totals\.Current|PerUnit\.Current|index)$",
+            "позиция сметы {work}, {name}",
+        ),
+        (r"^(?P<index>\w*[Ii]nde[xk]\w*)$", "индекс сметы {index}"),
+    )
+)
+_IN_ACT = re.compile(r"^\w+ in act (\d+|None), line (.*)$")
 # Why a column of an act will not do (act_table._unfit).
 _UNFIT = {
     "with VAT": "с НДС",
@@ -1121,19 +1159,47 @@ _UNFIT = {
 }
 
 
+def _place(field: str) -> str:
+    """The figure of a document in the words of a person; the name of an option stays as it is."""
+    for pattern, words in _PLACES:
+        found = pattern.match(field)
+        if found is not None:
+            said = found.groupdict()
+            if "name" in said:
+                said["name"] = _FIGURES[said["name"]]
+            return words.format(**said)
+    return _OF_ESTIMATE.get(field, field)
+
+
+def _of_an_act(found: re.Match[str]) -> str:
+    act, lines = found.groups()
+    if act == "None":
+        return "журнал и смета"
+    # A finding about the whole act stands at line 0.
+    return f"акт {act}" if lines in {"", "0"} else f"акт {act}, строка {lines}"
+
+
 def _fields(groups: dict[str, str], figures: tuple[str, ...]) -> dict[str, str]:
     fields = {key: _figure(value) if key in figures else _unquote(value) for key, value in groups.items()}
     for of_another_message in ("error", "reason"):
         if of_another_message in fields:
             fields[of_another_message] = detail_ru(groups[of_another_message])
+    if "volume" in fields:  # of the journal, which the message has named already
+        fields["volume"] = detail_ru(groups["volume"]).removeprefix("журнал КС-6а, ")
     for captions in ("column", "columns"):
         if captions in fields:
             fields[captions] = _QUOTED.sub(lambda m: _unquote(m.group(0)), groups[captions])
     if "column" in fields:
         for english, russian in _UNFIT.items():
             fields["column"] = fields["column"].replace(f"» is {english}", f"» {russian}")
-    if "what" in fields:
-        fields["what"] = _EXPAT.get(groups["what"], groups["what"])
+    if "expat" in fields:
+        fields["expat"] = _EXPAT.get(groups["expat"], "нарушена структура XML")
+    if "field" in fields:
+        fields["field"] = _place(groups["field"])
+    if "places" in fields:
+        # «DOUBLE_BILLING in act 1, line 2; …» as the anonymizer says it: a place may be told twice.
+        found = (_IN_ACT.sub(_of_an_act, place) for place in groups["places"].split("; "))
+        fields["places"] = "; ".join(dict.fromkeys(found))
     if "kind" in fields:
         fields["kind"] = _FILE_KINDS.get(groups["kind"], groups["kind"])
     for name in fields:

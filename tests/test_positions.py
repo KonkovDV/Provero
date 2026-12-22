@@ -422,7 +422,7 @@ def test_a_price_divided_out_of_a_rounded_total_is_no_overcharge() -> None:
 
 @pytest.mark.parametrize(
     "qty, reason",
-    [("1E-20", "больше десяти триллионов"), ("1E-999999", "больше 40 цифр")],
+    [("1E-20", "больше десяти триллионов"), ("1E-999999", "длиннее 40 цифр")],
 )
 def test_a_quantity_too_small_to_divide_by_is_an_input_error(qty: str, reason: str) -> None:
     gge = (
