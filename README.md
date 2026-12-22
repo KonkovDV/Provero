@@ -218,6 +218,7 @@ docker run --rm --read-only --network none provero:local audit \
 - [docs/QUESTIONS.md](docs/QUESTIONS.md) — трудные вопросы и ответы.
 - [docs/RULES.md](docs/RULES.md) — каталог правил проверки, [docs/FORMAL_MODEL.md](docs/FORMAL_MODEL.md) — те же правила формулами и доказательства того, что обещает «можно платить».
 - [docs/FORMATS.md](docs/FORMATS.md) — что программа берёт из сметы, акта и журнала.
+- [docs/LOT_DESIGN.md](docs/LOT_DESIGN.md) — замысел «Проверо.Жребий»: какие позиции измерить на площадке, чтобы завышать стало невыгодно. В версию 0.1 не входит.
 - [docs/field_runs.md](docs/field_runs.md) — прогоны на открытых настоящих файлах.
 - [docs/pilot_security_brief.md](docs/pilot_security_brief.md) и [docs/field_pilot_runbook.md](docs/field_pilot_runbook.md) — пилот: требования и порядок работ.
 - [CHANGELOG.md](CHANGELOG.md) — история изменений, [CONTRIBUTING.md](CONTRIBUTING.md) — правила для всех, кто меняет код или тексты.
