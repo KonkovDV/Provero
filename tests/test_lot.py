@@ -16,20 +16,23 @@ import shlex
 import shutil
 import subprocess  # nosec B404 - runs the OneScript binary with a fixed argument list
 from collections.abc import Callable, Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache
 from math import ceil, floor, prod
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from altered import altered
 
+import provero.lot as lot_module
 from provero.cli import main
 from provero.journal import JournalRow
 from provero.lot import (
+    COIN_DIGITS,
     CURRENCIES,
     MOST_KOPECKS,
     WHOLE,
@@ -48,6 +51,7 @@ from provero.lot import (
 from provero.lot_page import render_lot_html
 from provero.messages_ru import detail_ru
 from provero.notary import verify_lot_independently
+from provero.strict_json import canonical_jcs_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -249,6 +253,9 @@ def test_the_limit_for_a_number_of_measurements_is_the_least_one() -> None:
 
         assert limit % 100 == 0 and mean(limit // 100) <= wanted
         assert limit == 100 or mean(limit // 100 - 1) > wanted
+    # Exactly the measurements asked for are not too many, and a limit may take all the money there is.
+    assert limit_for([100, 100], 1) == 100
+    assert limit_for([100] * 3, 1) == 300 and limit_for([100] * 300, 1) == 30_000
 
 
 # --- packages -----------------------------------------------------------------------------------------------
@@ -415,6 +422,15 @@ def test_every_product_of_the_draw_fits_the_numbers_of_1c() -> None:
     assert most < 10**28
 
 
+def test_a_coin_that_falls_on_nothing_measures_a_position_there_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    # As many digits of a SHA-256 as LOT.md, the notary and the 1C module take. All of them may be
+    # zeros, and even then a chance of nothing does not come up: position 0 does not exist.
+    assert COIN_DIGITS == 12
+    lot, zeros = _lot(), SimpleNamespace(hexdigest=lambda: "0" * 64)
+    monkeypatch.setattr(lot_module, "hashlib", SimpleNamespace(sha256=lambda _: zeros))
+    assert draw(lot, RATES)["Жребий"]["ПозицииКОбмеру"] == [1]
+
+
 @pytest.mark.parametrize(
     ("day", "skipped"),
     [
@@ -433,10 +449,18 @@ def test_the_weekdays_without_rates_are_named(day: date, skipped: list[str] | No
     assert verify_lot_independently(json.dumps(lot)).ok
 
 
-def test_the_rates_of_the_bank_of_russia_are_read_as_published(tmp_path: Path) -> None:
+def test_the_rates_of_the_last_day_are_still_in_time() -> None:
+    last = draw(_lot(), RATES._replace(day=MADE + timedelta(days=31)))
+    assert verify_lot_independently(json.dumps(last)).ok
+
+
+def test_the_rates_of_the_bank_of_russia_are_read_as_published() -> None:
     text = RATES_XML.format(day="22.12.2026")
-    rates = read_rates(text)
-    assert rates == Rates(date(2026, 12, 22), {"USD": "83.2114", "EUR": "89.0695", "CNY": "12.3718"})
+    published = Rates(date(2026, 12, 22), {"USD": "83.2114", "EUR": "89.0695", "CNY": "12.3718"})
+    assert read_rates(text) == published
+    # Only a <Valute> is a rate, whatever else the file comes to hold.
+    note = "<Note><CharCode>USD</CharCode><Nominal>1</Nominal><Value>1,0000</Value></Note></ValCurs>"
+    assert read_rates(text.replace("</ValCurs>", note)) == published
 
 
 @pytest.mark.parametrize(
@@ -445,6 +469,7 @@ def test_the_rates_of_the_bank_of_russia_are_read_as_published(tmp_path: Path) -
         ("ValCurs", "Rates", "это не файл курсов Банка России на день (XML_daily.asp)"),
         ("<CharCode>USD", "<CharCode>AUD", "в файле курсов нет: USD"),
         ("83,2114", "0,0000", "курс USD должен быть больше нуля"),
+        ("<Nominal>10<", "<Nominal>0<", "курс CNY должен быть больше нуля"),
         ("83,2114", "курс", "курс USD: вместо числа стоит «курс»"),
         ('Date="22.12.2026" ', "", "ValCurs: дата «» не читается, нужен вид 31.01.2026 или 2026-01-31"),
     ],
@@ -459,6 +484,13 @@ def test_a_wrong_file_of_rates_is_refused_in_russian(old: str, new: str, russian
 
 OVERPRICED = FIRST.replace('unitPrice="4000"', 'unitPrice="5000"').replace("1200000.00", "1500000.00")
 DRAWN = draw(_lot(), RATES)
+
+
+def _huge() -> dict[str, Any]:
+    """Sixteen works that come to a hundred trillion roubles exactly."""
+    works = [(str(n), f"ГЭСН06-01-{n:03d}-01", "м3", "1000000", "6250000") for n in range(1, 17)]
+    act = _act("1", "2026-11-30", *works)
+    return make_list(_estimate(*works), [act], {}, registered=MADE, limit_rub=LIMIT)
 
 
 @pytest.mark.parametrize(
@@ -486,6 +518,7 @@ DRAWN = draw(_lot(), RATES)
             ),
             "прошлый жребий составлен по объекту «КОРПУС-14», а смета — по объекту «КОРПУС-15»",
         ),
+        (_huge, "на слове подрядчика больше ста триллионов рублей"),
         (lambda: draw(DRAWN, RATES), "жребий уже брошен"),
         (lambda: draw(_lot(), RATES._replace(day=date(2026, 12, 23))), "могли быть известны 22 декабря 2026"),
         (lambda: draw(_lot(), RATES._replace(day=date(2027, 1, 23))), "слишком поздние"),
@@ -497,6 +530,36 @@ def test_a_lot_that_cannot_be_made_says_why_in_russian(make: Callable[[], object
     with pytest.raises(ValueError) as refusal:
         make()
     assert russian in detail_ru(str(refusal.value))
+
+
+def test_the_smallest_settings_are_taken() -> None:
+    assert sum(chances_of(_lot(limit_rub=None, measurements=1)["Список"])) <= WHOLE
+    assert _lot(limit_rub=Decimal("0.01"))["Список"]["ПределПотерьРуб"] == "0.01"
+
+
+def test_a_list_too_large_to_read_back_is_not_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    size = 2 * len(canonical_jcs_bytes(_lot()))
+    monkeypatch.setattr(lot_module, "MAX_JSON_BYTES", size)
+    _lot()
+    monkeypatch.setattr(lot_module, "MAX_JSON_BYTES", size - 1)
+    with pytest.raises(ValueError, match="larger than the 8 MiB the program reads back"):
+        _lot()
+
+
+def test_a_file_goes_to_the_draw_only_when_it_is_a_list_as_it_was_made() -> None:
+    made = _lot()
+    assert read_lot(json.dumps(made)) == made
+    for other in ("[]", '{"ФорматОбмена": "Provero.1C.Protocol.v1"}'):
+        with pytest.raises(ValueError) as refusal:
+            read_lot(other)
+        assert detail_ru(str(refusal.value)) == "это не файл жребия (формат Provero.Жребий.v1)"
+    # The contractor has seen the list and swaps two sums in it: the total stands, and the dear position
+    # would be drawn less often.
+    dear, cheap = made["Список"]["Позиции"]
+    dear["СуммаНаСловеРуб"], cheap["СуммаНаСловеРуб"] = cheap["СуммаНаСловеРуб"], dear["СуммаНаСловеРуб"]
+    with pytest.raises(ValueError) as refusal:
+        read_lot(json.dumps(made))
+    assert "список не сходится со своим отпечатком SHA-256" in detail_ru(str(refusal.value))
 
 
 def test_a_volume_of_the_journal_that_finds_no_position_stops_the_lot() -> None:

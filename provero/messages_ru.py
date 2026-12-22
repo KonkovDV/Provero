@@ -183,10 +183,10 @@ _RULES: tuple[_Wording, ...] = tuple(
             "одна, наименование в акте должно быть таким же, как в смете",
         ),
         (
-            rf"^KS-2 line (?P<billed>{_Q}) fits several estimate positions \((?P<names>.+)\); "
+            rf"^KS-2 line (?P<billed>{_Q}) fits several estimate positions, (?P<names>.+) among them; "
             r"it must cite the number of one$",
-            "Строке акта {billed} подходит несколько позиций сметы ({names}): в ней нужны раздел и номер "
-            "позиции из сметы",
+            "Строке акта {billed} подходит несколько позиций сметы, например {names}: в ней нужны раздел и "
+            "номер позиции из сметы",
         ),
         (
             rf"^KS-2 line has no rate code \((?P<code>{_Q})\) to match the approved estimate$",

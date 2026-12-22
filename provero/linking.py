@@ -171,9 +171,11 @@ class EstimateIndex:
         found, other = self._without_a_code(code, line.section, number, line.name)
         name = shortened(line.name)
         if len(found) > 1:
+            # There may be more of them: `_named` keeps two of a name.
             at = listed(f"{item.key} «{shortened(item.name)}»" for item in found)
             return "AMBIGUOUS_SECTION_CODE", (
-                f"KS-2 line {name!r} fits several estimate positions ({at}); it must cite the number of one"
+                f"KS-2 line {name!r} fits several estimate positions, {at} among them; "
+                f"it must cite the number of one"
             )
         # An act drawn up by rates numbers its works by another estimate: the number says nothing here.
         if other is not None and not is_rate_code(code):

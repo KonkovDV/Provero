@@ -30,8 +30,8 @@ the rules is accounted for in one of two ways:
   by line: if lines without the expected finding changed too, the package is counted apart, as a mixed
   change, and the report shows how each such line changed.
 
-Any other difference fails. A field of the result that the earlier version does not have is named with
-`--new-field NAME`: it is left out of the comparison, and the report says so.
+Any other difference fails. A field of the result that was added, dropped or given other values on
+purpose is named with `--new-field NAME`: it is left out of the comparison, and the report says so.
 
     python -m reliability_lab.differential --base 9e73f60 --head 0a1a2dc
     python -m reliability_lab.differential --base 0a1a2dc --expect STORNO_EXCEEDS_REF_ACT
@@ -906,7 +906,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     command += "".join(f' --expect "{t}"' if " " in t else f" --expect {t}" for t in expect)
     command += "".join(f" --new-field {name}" for name in new_fields)
     if new_fields:
-        verdict += " Не сравнивались поля, которых в прежней версии нет: " + ", ".join(
+        verdict += " Не сравнивались поля, которые менялись намеренно: " + ", ".join(
             f"`{name}`" for name in new_fields
         )
         verdict += "."
@@ -935,7 +935,7 @@ def main(argv: list[str] | None = None) -> int:
         help="TYPE or TYPE:text, a finding or an error every changed answer may carry",
     )
     parser.add_argument(
-        "--new-field", action="append", default=None, help="a result field the earlier version does not have"
+        "--new-field", action="append", default=None, help="a result field changed on purpose"
     )
     parser.add_argument(
         "--reference-model",

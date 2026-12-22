@@ -92,13 +92,14 @@ NBSP = "\u00a0"
 
 # Russian typography in page text, after mandat/scripts/build_site.py: «№ 783» stays together, a dash never
 # starts a line, a one- or two-letter preposition or conjunction does not hang at the end of a line, and a
-# number keeps its unit and its thousands («1 365 000 ₽»). «3–5» and «214-ФЗ» do not break after the dash.
+# number keeps its unit and its thousands («1 365 000 ₽»). «3–5» and «214-ФЗ» do not break after the dash,
+# «871/пр» after the slash, and «акт КС-2» is one name.
 # Scripts, styles, code, preformatted text, form fields, drawings, titles and attributes are left alone.
 TEXT_NODE = re.compile(
     r"(<(script|style|code|pre|textarea|svg|title|option|button)\b.*?</\2>)|(?<=>)([^<]+)(?=<)", re.S | re.I
 )
 ONE_LINE = re.compile(
-    r"(?<![\w.,–-])(\d+(?:[.,]\d+)?–\d+(?:[.,]\d+)?|\d+-(?:ФЗ|процентн\w+|[а-яё]{1,2})|(?:HMAC-)?SHA-?256|КС-\d[а-я]?)(?![\w–-])"
+    r"(?<![\w.,–-])(\d+(?:[.,]\d+)?–\d+(?:[.,]\d+)?|\d+-(?:ФЗ|процентн\w+|[а-яё]{1,2})|(?:HMAC-)?SHA-?256|КС-\d[а-я]?|\d+/пр)(?![\w–-])"
 )
 
 
@@ -108,6 +109,7 @@ def typo(page: str) -> str:
             return match.group(1)
         body = match.group(3)
         body = re.sub(r"№ (?=\d)", "№" + NBSP, body)
+        body = re.sub(r"(?<!\w)([Аа]кт\w*) (?=КС-\d)", "\\1" + NBSP, body)
         body = re.sub(r" +—", NBSP + "—", body)
         body = re.sub(r"(?<![\w&;-])([А-ЯЁа-яё]{1,2}) +(?=[\w«„(№])", "\\1" + NBSP, body)
         body = re.sub(r"(?<=\d) (?=\d{3}(?!\d))", NBSP, body)

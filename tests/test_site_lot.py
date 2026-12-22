@@ -119,3 +119,10 @@ def test_a_text_after_code_gets_the_same_typography() -> None:
         "1 365 000 ₽ за 48 ч", "1\u00a0365\u00a0000\u00a0₽ за\u00a048\u00a0ч"
     )
     assert build_site.typo(page) == want.replace("5 $ в ч", "5\u00a0$ в\u00a0ч")
+
+
+def test_a_name_of_a_document_stays_on_one_line() -> None:
+    said = build_site.typo("<p>Акты КС-2 и акт КС-2 по приказу № 871/пр</p>")
+    assert said.count('кт\u00a0<span class="nobr">КС-2</span>') == 1
+    assert said.count('кты\u00a0<span class="nobr">КС-2</span>') == 1
+    assert '№\u00a0<span class="nobr">871/пр</span>' in said

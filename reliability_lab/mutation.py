@@ -14,7 +14,8 @@ to be looked at: `EQUIVALENT` names those that cannot change an answer, with the
 fails on one that is not on the list.
 
 The modules the reference model works out again are mutated: the rules, the run, the order of acts, the
-search for a position and the reading of the journal.
+search for a position and the reading of the journal. So is the lot; no package asks it anything, and its
+judge is its own tests, which go through every outcome of small acts and repeat the draw by the notary's code.
 
     python -m reliability_lab.mutation            # a few minutes in four processes
     make mutation                                 # and rewrites reliability_lab/reports/MUTATION_REPORT.md
@@ -46,7 +47,7 @@ from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ROOT / "reliability_lab" / "reports"
-MODULES = ("rules", "audit", "order", "linking", "journal")
+MODULES = ("rules", "audit", "order", "linking", "journal", "lot")
 # What words the finding, times the run or prints the result: no answer to a payment turns on it.
 WORDS = {"to_dict", "volume", "per_unit", "volumes_text", "listed", "audit_construction_package"}
 PACKAGES = 3000
@@ -56,6 +57,7 @@ SECONDS = 120  # a slip may leave a loop without an end
 TESTS = (
     "money_and_volume",
     "positions",
+    "works_without_codes",
     "red_team",
     "model_matches",
     "unified_form",
@@ -65,6 +67,8 @@ TESTS = (
     "rules_catalogue",
     "provero_mvk",
 )
+# A module no answer of the check turns on, and the tests that judge it.
+OWN_TESTS = {"lot": ("lot",)}
 
 _SWAPS: dict[type[ast.AST], type[ast.AST]] = {
     ast.Lt: ast.LtE,
@@ -301,25 +305,26 @@ def _judge(numbered: tuple[int, Mutant]) -> tuple[int, str]:
         del sys.modules[name]
     sys.meta_path.insert(0, _Swapped(f"provero.{mutant.module}", mutant.source))
     signal.signal(signal.SIGALRM, _stop)
+    if mutant.module not in OWN_TESTS:
+        signal.alarm(SECONDS)
+        try:
+            for said, expected in zip(_answers(pickle.loads(packages)), right, strict=True):  # noqa: S301  # nosec B301
+                if said != expected:
+                    return number, "packages"
+        except (Exception, _TooLong):  # whatever it is, a check that breaks down is noticed
+            return number, "packages"
     signal.alarm(SECONDS)
     try:
-        for said, expected in zip(_answers(pickle.loads(packages)), right, strict=True):  # noqa: S301  # nosec B301
-            if said != expected:
-                return number, "packages"
-    except (Exception, _TooLong):  # whatever it is, a check that breaks down is noticed
-        return number, "packages"
-    signal.alarm(SECONDS)
-    try:
-        return number, "tests" if _tests_fail() else "nobody"
+        return number, "tests" if _tests_fail(OWN_TESTS.get(mutant.module, TESTS)) else "nobody"
     except _TooLong:
         return number, "tests"
 
 
-def _tests_fail() -> bool:
+def _tests_fail(names: Sequence[str]) -> bool:
     import pytest
 
     os.chdir(ROOT)
-    files = [f"tests/test_{name}.py" for name in TESTS]
+    files = [f"tests/test_{name}.py" for name in names]
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         return pytest.main(["-x", "-q", "-p", "no:cacheprovider", *files]) != 0
 
@@ -371,6 +376,50 @@ EQUIVALENT: dict[tuple[str, str, str], str] = {
         )
         for other in ("if True:", "if len(same) < 3:", "if len(same) <= 2:")
     },
+    **{
+        ("linking", "EstimateIndex._named", f"if len(same) < 2: → {other}"): (
+            "двух позиций с одним названием достаточно, чтобы строка назвала номер: меняется только их перечень"
+        )
+        for other in ("if True:", "if len(same) < 3:", "if len(same) <= 2:")
+    },
+    (
+        "linking",
+        "EstimateIndex._by_name",
+        "return numbered if len(alike) > 1 and number and numbered else alike → "
+        "return numbered if len(alike) >= 1 and number and numbered else alike",
+    ): "если такое название у одной позиции, номер укажет на неё же",
+    (
+        "linking",
+        "EstimateIndex._without_a_code",
+        "words, foreign = (name_key(name) if self.without_code else '', is_rate_code(code)) → "
+        "words, foreign = (name_key(name) if True else '', is_rate_code(code))",
+    ): "когда шифр есть у всех позиций, по названию ничего не ищут: меняется только время",
+    (
+        "linking",
+        "EstimateIndex._without_a_code",
+        "found = self._by_name(section, number, words) if words else [] → "
+        "found = self._by_name(section, number, words) if True else []",
+    ): "у каждой позиции без шифра в названии есть слова, поэтому пустое название с ней не совпадёт",
+    (
+        "linking",
+        "EstimateIndex._why_without_a_code",
+        "if len(found) > 1: → if len(found) >= 1:",
+    ): "объясняют строку, которая не нашла одну позицию: подходящих у неё ноль или больше одной",
+    (
+        "lot",
+        "tournament",
+        "holder, held = (0, 0) → holder, held = (1, 0)",
+    ): "пока шанс нулевой, держать его некому: первая же позиция с деньгами займёт это место",
+    (
+        "lot",
+        "tournament",
+        "if both <= WHOLE: → if both < WHOLE:",
+    ): "когда два шанса дают ровно единицу, обе ветки бросают одну монету и выбирают одну позицию",
+    (
+        "lot",
+        "limit_for",
+        "low, high = (1, sum(kopecks) // 100 + 1) → low, high = (1, sum(kopecks) // 100 + 2)",
+    ): "искомый предел меньше верхней границы, поэтому граница может быть и выше: меняется только время",
 }
 
 
@@ -434,7 +483,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     reasons = [f"- {reason[0].upper()}{reason[1:]}.\n" + _bullets(slips) for reason, slips in same.items()]
     left = [f"`{one['module']}:{one['line']}`: `{one['slip']}`" for one in report["unexplained"]]
     verdict = (
-        "Не объяснённых среди них нет."
+        "Каждая из них объяснена."
         if not left
         else f"Без объяснения — {len(left)}, их нужно разобрать:\n\n" + _bullets(left, indent="")
     )
@@ -450,6 +499,9 @@ def render_markdown(report: dict[str, Any]) -> str:
 1. случайными пакетами, на которых ядро совпало с независимой моделью `reliability_lab/oracle.py`: другой ответ
    хотя бы на один из них и есть расхождение с моделью;
 2. тестами ядра — то, чего пакеты не заметили.
+
+Жребий судят его тесты: они перебирают все исходы для актов до четырёх позиций, а независимый нотариус повторяет
+выбор своим кодом.
 
 | Модуль | Испорченных версий | Заметили пакеты | Заметили тесты | Не заметил никто |
 | :--- | ---: | ---: | ---: | ---: |

@@ -15,6 +15,7 @@ import pytest
 from provero.gge_parser import ConstructionAuditResult, audit_construction_package, parse_estimate_full
 from provero.journal import Journal, JournalRow
 from provero.keys import name_key, names_agree
+from provero.linking import shortened
 from provero.messages_ru import detail_ru
 from reliability_lab.oracle import disagreements
 
@@ -105,7 +106,7 @@ def test_a_line_is_not_paid_for_while_its_number_and_name_disagree() -> None:
     # Number 3 could be «Кровля» as well, but position 2 has this very name.
     torn = _audit(CONTRACT, _line("3", "Кровля", "100", "2000.00"))
     assert _found(torn) == [("№ 3", "AMBIGUOUS_SECTION_CODE")]
-    assert "подходит несколько позиций сметы (#3 «Кровля, этап 2», #2 «Кровля»)" in detail_ru(
+    assert "подходит несколько позиций сметы, например #3 «Кровля, этап 2», #2 «Кровля»: в ней" in detail_ru(
         torn.findings[0].detail
     )
     for line in (
@@ -162,6 +163,9 @@ def test_rates_of_an_estimate_tell_the_works_of_another_one_apart() -> None:
     )
     stranger = JournalRow("ГЭСН12-01-013-01", Decimal("250"))
     assert _found(_audit(gge, _line("2", "Кровля", "100", "2000.00"), journal=[stranger])) == []
+    # The estimate has rates, so an unknown one is a stranger, and a local estimate is not to blame.
+    (finding,) = _audit(gge, _line("", "Стяжка", "1", "1.00", code="ГЭСН11-01-011-01")).findings
+    assert detail_ru(finding.detail) == "Кода работ «ГЭСН11-01-011-01» нет в утверждённой смете"
     # A line without a code is linked to a position with one by the number alone, as before.
     assert _found(_audit(gge, _line("5", "Бетонные работы", "10", "500.00"))) == []
 
@@ -169,3 +173,11 @@ def test_rates_of_an_estimate_tell_the_works_of_another_one_apart() -> None:
 def test_positions_without_codes_are_never_put_together() -> None:
     gge = "<Estimate>" + "".join(_item(str(n), "Кровля", "10", "2000.00") for n in (1, 2)) + "</Estimate>"
     assert _found(_audit(gge, _line("1", "Кровля", "11", "2000.00"))) == [("№ 1", "DOUBLE_BILLING")]
+
+
+def test_a_long_name_is_cut_in_a_message() -> None:
+    assert shortened("  Устройство \n кровли ") == "Устройство кровли"
+    assert shortened("а" * 120) == "а" * 120
+    assert shortened("а" * 121) == "а" * 120 + "…" and shortened("а" * 119 + " бв") == "а" * 119 + "…"
+    # Only the beginning of an endless name is read: an act may repeat it on every line.
+    assert shortened("а" + " " * 479 + "б") == "а"
