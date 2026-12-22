@@ -112,6 +112,10 @@ body {
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
 }
 .slide.active, body.mode-all .slide { display: flex; }
+/* All slides at once: there is nothing to turn. */
+body.mode-all .bar-step { display: none; }
+/* What only a phone shows in place of a wide drawing. */
+.slide .phone-only { display: none; }
 .slide-dark { background: var(--night); color: #f4f7fa; }
 
 .slide-top { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 12px; font-size: 15px; color: var(--muted); }
@@ -379,33 +383,56 @@ h1.cover-name { display: flex; align-items: center; gap: 16px; margin: 0 0 24px;
   .scheme, .about-row { grid-template-columns: minmax(0, 1fr); }
   .scheme-arrow { transform: rotate(90deg); }
   .cols-2 .terms, .cols-wide .terms, .terms.fields { grid-template-columns: minmax(0, 1fr); }
-  .cover, .call, .cols-2, .cols-3, .cols-wide, .sum, .plan-text, .contacts, .terms { grid-template-columns: minmax(0, 1fr); }
+  .cover, .call, .cols-2, .cols-3, .cols-wide, .sum, .deck-read .sum, .plan-text, .contacts, .terms { grid-template-columns: minmax(0, 1fr); }
   .cover, .cols-2, .cols-3, .cols-wide, .plan-text { gap: 28px; }
   .sum { gap: 10px; }
   .sum-sign, .deck-read .sum-sign { line-height: 1; }
   .terms dd { padding-top: 0; border-top: 0; }
   .flow, .deck-read .flow { grid-auto-flow: row; gap: 38px; }
   .flow > li + li::before, .deck-read .flow > li + li::before { content: "↓"; left: 0; top: -33px; }
-  h1.cover-name { font-size: 42px; }
+  h1.cover-name, .deck-read h1.cover-name { gap: 10px; font-size: clamp(19px, 7vw, 42px); }
+  .cover-name img, .deck-read .cover-name img { width: 1.25em; height: 1.25em; }
   h2.slide-title, .deck-read h2.slide-title { font-size: 26px; }
   .figure-num { font-size: 48px; }
   .slide .cover-lead { font-size: 24px; }
   .slide, .deck-read .slide { padding: 26px 24px 22px; }
 }
 
+@media screen and (max-width: 600px) {
+  .deck-bar { padding: 0 12px; }
+  .bar-wide { display: none; }
+  .slide .wide-only { display: none; }
+  .slide .phone-only { display: block; }
+  .contacts .qr { max-width: 100%; }
+  /* A table on a phone: a row is a card, and each cell names its column itself (scripts/build_site.py). */
+  .sheet thead, .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sheet table, .sheet tbody, .sheet tr, .tbl, .tbl tbody, .tbl tr { display: block; }
+  .sheet tr, .tbl tr { padding: 12px 0; border-top: 1px solid var(--line); }
+  .deck-stage .slide td[data-label] { display: block; padding: 3px 0; border: 0; text-align: left; white-space: normal; }
+  .deck-stage .slide .tbl.roomy td[data-label] { padding: 4px 0; }
+  .deck-stage .slide td.bad[data-label], .deck-stage .slide td.ask[data-label] { padding: 3px 8px; margin: 2px -8px; border-radius: 4px; }
+  .sheet td:first-child { font-weight: 700; color: var(--ink); }
+  .sheet td + td::before, .tbl td + td::before { content: attr(data-label) ": "; font-weight: 400; color: var(--ink-2); }
+  .slide .tbl tr.ours { margin: 0 -12px; padding: 12px; border-top-color: transparent; border-radius: 10px; background: var(--green-wash); }
+  .slide .tbl tr.ours td { border-radius: 0; background: none; }
+}
+
 @media screen and (max-width: 480px) {
   .slide, .deck-read .slide { padding: 24px 18px 20px; }
-  h1.cover-name { gap: 10px; font-size: 32px; }
-  .cover-name img { width: 40px; height: 40px; }
   h2.slide-title, .deck-read h2.slide-title { font-size: 22px; }
-  .figure-num, .deck-read .figure-num, .figure-num.mid { font-size: 36px; }
+  .figure-num, .deck-read .figure-num, .figure-num.mid, .sum .figure-num, .deck-read .sum .figure-num { font-size: 32px; white-space: normal; }
+  .about { font-size: 18px; }
+  .facts dt, .deck-read .facts dt { font-size: 26px; white-space: normal; }
+  .engine { padding: 20px 18px 22px; }
+  .slide .engine h3 { font-size: 20px; }
+  .engine img { width: 24px; height: 24px; }
+  .slide .contact-card p { font-size: 17px; }
   .person, .deck-read .person { grid-template-columns: 88px minmax(0, 1fr); gap: 16px; align-items: start; }
   .person img, .deck-read .person img { width: 88px; height: 88px; }
   .facts, .about { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .facts dd, .about dd { margin-bottom: 14px; }
   .sheet { padding: 20px 16px; }
-  .sheet table { font-size: 15px; }
-  .sheet td, .sheet th { padding-left: 4px; padding-right: 4px; }
+  .sheet table { font-size: 16px; }
 }
 
 /* A reader who asked the system for less motion gets none. */

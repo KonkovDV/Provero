@@ -66,9 +66,13 @@
       btnPrev.addEventListener("click", function () { show(current - 1); });
       btnNext.addEventListener("click", function () { show(current + 1); });
 
+      function showAll(all) {
+        document.body.classList.toggle("mode-all", all);
+        document.getElementById("mode-name").textContent = all ? "По 1 слайду" : "Все слайды";
+      }
+
       btnMode.addEventListener("click", function () {
-        document.body.classList.toggle("mode-all");
-        btnMode.textContent = document.body.classList.contains("mode-all") ? "По 1 слайду (G)" : "Все слайды (G)";
+        showAll(!document.body.classList.contains("mode-all"));
       });
 
       btnFs.addEventListener("click", function () {
@@ -106,4 +110,6 @@
       });
 
       show(0);
+      // On a phone the deck is a page to scroll: the slides stand one under another.
+      if (window.matchMedia("screen and (max-width: 600px)").matches) { showAll(true); }
     })();

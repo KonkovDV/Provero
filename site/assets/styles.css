@@ -590,7 +590,7 @@ a {
   color: var(--navy);
 }
 
-.slider-label span:last-child {
+.slider-label output {
   font-family: var(--font-mono);
   color: var(--accent-text);
 }
@@ -1026,6 +1026,22 @@ main dd a:not(.btn) {
   color: var(--ink-2);
 }
 
+/* A figure that opens a card: what the reader should remember of it. */
+.card .figure {
+  margin: 0 0 6px;
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.card .figure-bad {
+  color: var(--danger-text);
+}
+
+.card .figure-good {
+  color: var(--accent-text);
+}
+
 .list-yes,
 .list-no,
 .list-next {
@@ -1344,7 +1360,7 @@ table.claims th {
 
 /* The numbers band is a list for screen readers (число, затем подпись) and a row of cards on screen. */
 ul.kpi-band {
-  margin: 0;
+  margin: 36px 0 0;
   padding: 0;
   list-style: none;
 }

@@ -1,6 +1,6 @@
 <!--page
 title: Проверо.Строй — проверка акта КС-2 до оплаты в 1С
-description: Сверяет акт КС-2 со сметой по схеме Минстроя и журналом КС-6а до копейки, на сервере заказчика без интернета. Суммы считают правила, итог — протокол для 1С с контрольным кодом.
+description: Программа сверяет акт КС-2 со сметой и журналом КС-6а, показывает переплату в рублях и отвечает 1С: платить или остановить. Что измерить на объекте, выбирает жребий. Работает у заказчика без интернета.
 scripts: index.js
 jsonld: yes
 -->
@@ -9,31 +9,31 @@ jsonld: yes
     <div class="hero-grid">
       <div>
         <p class="eyebrow"><span class="dot" aria-hidden="true"></span> Проверо.Строй · версия {{version}}</p>
-        <h1>Проверка акта КС-2 до&nbsp;оплаты в&nbsp;1С</h1>
-        <p class="hero-lead">Сверяет акт со сметой и с журналом КС-6а до копейки — до того, как деньги уйдут подрядчику. Работает на сервере заказчика без интернета. Суммы считают правила; модель подсказывает позицию сметы для строки без шифра, решает человек. Итог — протокол для 1С с контрольным кодом и решением, можно ли платить по акту, и отчёт для финансового директора.</p>
+        <h1>Проверяем акт КС-2 до&nbsp;оплаты и&nbsp;показываем, сколько в&nbsp;нём лишнего</h1>
+        <p class="hero-lead">Программа сверяет акт подрядчика со сметой и журналом КС-6а и отвечает 1С: платить или остановить. Что измерить на объекте, выбирает жребий, который никто не может подстроить. Всё это работает на вашем сервере, без интернета.</p>
         <div class="hero-cta">
-          <a href="demo.html" class="btn btn-primary btn-lg">Открыть демо</a>
+          <a href="demo.html" class="btn btn-primary btn-lg">Проверить акт сейчас</a>
           <a href="report.html" class="btn btn-outline btn-lg">Образец отчёта</a>
           <a href="pilot.html" class="btn btn-outline btn-lg">Пилот на ваших актах</a>
         </div>
       </div>
 
       <aside class="hero-card" aria-labelledby="case-title">
-        <h2 class="hero-card-title" id="case-title">Демо-комплект: акт КС-2 № 7</h2>
-        <div class="case-preview-row"><span>Переплата по расчёту</span><strong>{{demo_confirmed}}</strong></div>
-        <p class="case-note">Бетон: с актом № 7 предъявлено 1&nbsp;560&nbsp;м³ при лимите сметы 1&nbsp;140&nbsp;м³.</p>
-        <div class="case-preview-row"><span>Оценочный риск</span><strong>{{demo_risk}}</strong></div>
-        <p class="case-note">Арматура: в смете А500С, в акте А400. Нужна проверка на объекте.</p>
+        <h2 class="hero-card-title" id="case-title">Демо-акт КС-2 № 7</h2>
+        <div class="case-preview-row"><span>Переплата</span><strong>{{demo_confirmed}}</strong></div>
+        <p class="case-note">Бетон: по смете 1&nbsp;140&nbsp;м³, вместе с этим актом подрядчик предъявил 1&nbsp;560&nbsp;м³.</p>
+        <div class="case-preview-row"><span>Под вопросом</span><strong>{{demo_risk}}</strong></div>
+        <p class="case-note">Арматура: в смете А500С, в акте А400. Марку смотрят на объекте.</p>
         <div class="case-alert">
           <div class="case-alert-num">Оплату остановить</div>
-          <div class="case-alert-sub">Такой вывод дал протокол для 1С по демо-акту. Решает человек. Данные модельные.</div>
+          <div class="case-alert-sub">Так программа ответила 1С. Последнее слово за человеком. Данные модельные.</div>
         </div>
         <p class="case-link"><a href="report.html">Отчёт по этому акту</a> · <a href="protocol-demo.json">протокол для 1С (JSON)</a></p>
       </aside>
     </div>
 
-    <ul class="kpi-band" aria-label="Проверяемые числа этой версии">
-      <li class="kpi-card"><span class="kpi-value">{{lab_bad}} из {{lab_bad}}</span> <span class="kpi-label">пакетов с ошибкой остановлены на тест-стенде</span></li>
+    <ul class="kpi-band" aria-label="Результаты испытаний">
+      <li class="kpi-card"><span class="kpi-value">{{lab_bad}} из {{lab_bad}}</span> <span class="kpi-label">пакетов с ошибками остановлены на испытаниях</span></li>
       <li class="kpi-card"><span class="kpi-value">{{lab_clean}} из {{lab_clean}}</span> <span class="kpi-label">чистых пакетов пропущены к оплате</span></li>
       <li class="kpi-card"><span class="kpi-value">48&nbsp;часов</span> <span class="kpi-label">аудит архива одного объекта</span></li>
       <li class="kpi-card"><span class="kpi-value">{{tests}}</span> <span class="kpi-label">{{tests_word}} при каждом изменении кода</span></li>
@@ -45,114 +45,129 @@ jsonld: yes
   <div class="container">
     <div class="section-head">
       <p class="section-kicker">Как это работает</p>
-      <h2 id="how-title">Четыре шага от выгрузки до решения об оплате</h2>
+      <h2 id="how-title">От файла подрядчика до ответа «платить» или «остановить»</h2>
     </div>
     <ol class="steps">
       <li>
-        <h3>Обезличивание</h3>
-        <p>Команда <code>provero anonymize</code> на компьютере заказчика заменяет названия, фамилии и реквизиты кодами, сдвигает даты и умножает суммы на коэффициент. Таблица замен нигде не сохраняется. Перед передачей копию просматривает служба безопасности заказчика.</p>
+        <h3>Загружаете файлы</h3>
+        <p>Смету из сметной программы, акт и журнал КС-6а из 1С. Программа читает XML, Excel и CSV как есть.</p>
       </li>
       <li>
-        <h3>Проверка без интернета</h3>
-        <p>Программа без доступа к сети и без права менять файлы сверяет акт со сметой и КС-6а: объёмы, марки материалов, цены, арифметику.</p>
+        <h3>Программа сверяет</h3>
+        <p>Каждую строку: объём с учётом прошлых актов, цену, марку материала, единицы, НДС и арифметику. Акт в 1&nbsp;000 строк занимает доли секунды.</p>
       </li>
       <li>
-        <h3>Вывод</h3>
-        <p>Переплата по расчёту (видна по документам) отделена от оценочного риска (нужна проверка на объекте). Протокол для 1С защищён кодом на ключе заказчика. Решение об оплате принимает человек.</p>
+        <h3>Читаете отчёт</h3>
+        <p>Где переплата, сколько и почему. То, что надо посмотреть на объекте, стоит отдельно.</p>
       </li>
       <li>
-        <h3>Журнал и проверка протокола</h3>
-        <p>Каждый вывод записывается в журнал проверок. Изменённую запись видно, если контрольное число журнала хранится отдельно. Команда <code>provero verify-protocol</code> показывает, что протокол не меняли после проверки.</p>
+        <h3>1С получает ответ</h3>
+        <p>Протокол с контрольным кодом на вашем ключе. 1С пропускает к оплате только тот акт, который в нём назван, и только на ту же сумму.</p>
       </li>
     </ol>
   </div>
 </section>
 
-<section id="checks" class="section section-alt" aria-labelledby="checks-title">
+<section id="lot" class="section section-alt" aria-labelledby="lot-title">
   <div class="container">
     <div class="section-head">
-      <p class="section-kicker">Что проверяется</p>
-      <h2 id="checks-title">Форматы и проверки версии {{version}}</h2>
+      <p class="section-kicker">Проверо.Жребий</p>
+      <h2 id="lot-title">Документы сошлись. А построен ли объём?</h2>
+      <p>Правдоподобный акт и фотографию работ ИИ теперь делает за минуту. Верить можно только обмеру, а измерить всё некогда. Программа выбирает несколько позиций так, что завышать подрядчику становится невыгодно.</p>
+    </div>
+    <div class="grid-3">
+      <div class="card"><p class="figure figure-bad">{{lot_gain_dearest}}</p><p>в среднем выигрывает подрядчик, если измеряют две самые дорогие позиции: он завышает остальные.</p></div>
+      <div class="card"><p class="figure figure-bad">{{lot_gain_random}}</p><p>выигрывает, если две позиции берут наугад: дорогую строку выгодно завысить даже с риском попасться.</p></div>
+      <div class="card"><p class="figure figure-good">{{lot_gain_lot}}</p><p>выигрывает, если позиции выбирает наш жребий. Завышать не стоит ни одну из них.</p></div>
+    </div>
+    <p class="calc-note">Учебный акт на 4,3&nbsp;млн&nbsp;₽, штраф за завышение 1&nbsp;млн&nbsp;₽, подрядчик знает правила и выбирает лучший для себя план. Чем дороже позиция, тем выше её шанс попасть в обмер. Выбор делают курсы Банка России, установленные уже после того, как список закрыт. Из акта в 500 строк на 4,6&nbsp;млн&nbsp;₽ при пределе потерь 1&nbsp;млн&nbsp;₽ измеряют {{lot_measured}}. Прототип работает, первый обмер проводим в пилоте: <a href="{{repo}}/blob/main/docs/LOT.md">расчёт, доказательство и пример</a>.</p>
+  </div>
+</section>
+
+<section id="checks" class="section" aria-labelledby="checks-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="section-kicker">Что внутри</p>
+      <h2 id="checks-title">Что программа читает и что находит</h2>
     </div>
     <div class="grid-2">
       <div class="card">
         <h3>Читает</h3>
         <ul class="list-yes">
-          <li>Сметы в XML по схеме Минстроя: такой файл выгружают «ГРАНД-Смета» и другие сметные программы. Разбор проверен по XSD Минстроя версии 1.09.</li>
-          <li>Смету контракта и другие сметы таблицей — в Excel или CSV, с шифрами расценок и без них.</li>
-          <li>Простой XML с разделами, ценами и индексами — из учётной системы заказчика.</li>
-          <li>Акты КС-2 из Excel и CSV из 1С в cp1251 и UTF-8, в том числе по унифицированной форме: шапка, разделы, строка НДС.</li>
-          <li>Журнал учёта выполненных работ КС-6а, в том числе по официальному бланку с помесячными графами, и корректировочные акты.</li>
+          <li>Смету в XML по схеме Минстроя: её выгружают «ГРАНД-Смета» и другие сметные программы.</li>
+          <li>Смету контракта в Excel или CSV, с шифрами расценок и без них.</li>
+          <li>Акты КС-2 из 1С, в том числе по унифицированной форме, и корректировочные акты.</li>
+          <li>Журнал КС-6а своей таблицей или по официальному бланку с помесячными графами.</li>
         </ul>
       </div>
       <div class="card">
         <h3>Находит</h3>
         <ul class="list-yes">
-          <li>Объём сверх сметы с учётом уже оплаченного по КС-6а, в том числе повторное предъявление.</li>
-          <li>Цену выше сметной и подмену марки материала: в акте не то, что в смете.</li>
-          <li>Ошибки арифметики, повторный номер акта, НДС по ставке на дату акта: 22&nbsp;% с 2026 года, 20&nbsp;% до него.</li>
-          <li>Расхождение единиц (<span class="mono">100&nbsp;м³</span> и <span class="mono">м³</span>, <span class="mono">т</span> и <span class="mono">кг</span>) и сторно без ссылки на исходный акт или сверх него.</li>
+          <li>Объём сверх сметы и работу, которую предъявили второй раз.</li>
+          <li>Цену выше сметной и материал другой марки.</li>
+          <li>Ошибку в арифметике, повторный номер акта, неверный НДС: 22&nbsp;% с 2026 года, 20&nbsp;% до него.</li>
+          <li>Путаницу единиц, <span class="mono">100&nbsp;м³</span> вместо <span class="mono">м³</span>, и сторно больше исходного акта.</li>
         </ul>
       </div>
     </div>
   </div>
 </section>
 
-<section id="who" class="section" aria-labelledby="who-title">
+<section id="who" class="section section-alt" aria-labelledby="who-title">
   <div class="container">
     <div class="section-head">
       <p class="section-kicker">Кому</p>
       <h2 id="who-title">Тем, кто подписывает платёж и отвечает за него</h2>
     </div>
     <div class="grid-3">
-      <div class="card"><h3>Финансовый директор</h3><p>Видит переплату до платежа. Отчёт — на одной странице.</p></div>
-      <div class="card"><h3>Внутренний аудит и служба безопасности</h3><p>Получают след проверки: протокол, журнал и прогон, который можно повторить.</p></div>
-      <div class="card"><h3>Технический заказчик и застройщик</h3><p>Сверяют объёмы каждого акта с КС-6а по всем объектам.</p></div>
+      <div class="card"><h3>Финансовый директор</h3><p>Видит переплату раньше, чем уйдут деньги. Проверка не зависит ни от подрядчика, ни от тех, кто принимал работы.</p></div>
+      <div class="card"><h3>Банк, который кредитует стройку</h3><p>Сверяет акты со сметой перед каждым траншем и знает, за что платит.</p></div>
+      <div class="card"><h3>Технический заказчик и стройконтроль</h3><p>Проверяют больше актов теми же людьми: сметчик разбирает только найденное, инженер измеряет только выпавшее.</p></div>
     </div>
   </div>
 </section>
 
-<section id="roi" class="section section-alt" aria-labelledby="roi-title">
+<section id="roi" class="section" aria-labelledby="roi-title">
   <div class="container">
     <div class="section-head">
       <p class="section-kicker">Окупаемость</p>
       <h2 id="roi-title">Когда подписка окупается</h2>
-      <p>Задайте свою оценку доли переплат — калькулятор покажет срок окупаемости и порог, начиная с которого подписка выгодна. Долю на ваших актах измерит аудит архива.</p>
+      <p>Поставьте свои оплаты и долю, которую рассчитываете удержать. Калькулятор покажет срок окупаемости и порог, с которого подписка выгодна.</p>
     </div>
     <div class="calc-box">
       <div class="calc-form">
         <fieldset class="tariff">
           <legend>Тариф</legend>
-          <label><input type="radio" name="tariff" value="4.2" checked> <span>50–100 актов в месяц: 3,0–4,2&nbsp;млн&nbsp;₽ в год (считаем по верхней границе)</span></label>
-          <label><input type="radio" name="tariff" value="7.8"> <span>200–300 актов в месяц: 6,6–7,8&nbsp;млн&nbsp;₽ в год (считаем по верхней границе)</span></label>
+          <label><input type="radio" name="tariff" value="4.2" checked> <span>50–100 актов в месяц: 3,0–4,2&nbsp;млн&nbsp;₽ в год, считаем по верхней границе</span></label>
+          <label><input type="radio" name="tariff" value="7.8"> <span>200–300 актов в месяц: 6,6–7,8&nbsp;млн&nbsp;₽ в год, считаем по верхней границе</span></label>
         </fieldset>
         <div class="slider-group">
           <div class="slider-label"><label for="in-budget">Оплаты по актам КС-2 за год</label><output id="val-budget" for="in-budget">2,0&nbsp;млрд&nbsp;₽</output></div>
           <input id="in-budget" type="range" min="0.5" max="30" step="0.5" value="2">
         </div>
         <div class="slider-group">
-          <div class="slider-label"><label for="in-rate">Доля оплат, которую заказчик удержит по находкам (допущение)</label><output id="val-rate" for="in-rate">0,5&nbsp;%</output></div>
+          <div class="slider-label"><label for="in-rate">Доля оплат, которую вы удержите по находкам</label><output id="val-rate" for="in-rate">0,5&nbsp;%</output></div>
           <input id="in-rate" type="range" min="0.1" max="3" step="0.1" value="0.5">
         </div>
       </div>
       <div class="calc-results">
-        <div class="calc-tile highlight"><div class="calc-tile-val" id="out-found">10,0&nbsp;млн&nbsp;₽</div><div class="calc-tile-lbl">Удержано за год, по допущению</div></div>
+        <div class="calc-tile highlight"><div class="calc-tile-val" id="out-found">10,0&nbsp;млн&nbsp;₽</div><div class="calc-tile-lbl">Удержано за год при этой доле</div></div>
         <div class="calc-tile"><div class="calc-tile-val" id="out-price">4,2&nbsp;млн&nbsp;₽</div><div class="calc-tile-lbl">Подписка за год</div></div>
         <div class="calc-tile highlight"><div class="calc-tile-val" id="out-payback">5,0&nbsp;мес.</div><div class="calc-tile-lbl">Срок окупаемости</div></div>
-        <div class="calc-tile"><div class="calc-tile-val" id="out-threshold">0,21&nbsp;%</div><div class="calc-tile-lbl">Порог: доля оплат, при которой подписка окупается за год</div></div>
+        <div class="calc-tile"><div class="calc-tile-val" id="out-threshold">0,21&nbsp;%</div><div class="calc-tile-lbl">Порог, с которого подписка окупается за год</div></div>
       </div>
     </div>
     <p class="roi-summary" id="roi-summary" aria-live="polite">Подписка окупается за 5,0 мес.; порог — 0,21 % оплат.</p>
-    <p class="calc-note">Формулы: удержано = оплаты × доля; срок = 12 × цена ÷ удержано; порог = цена ÷ оплаты. Доля — допущение: найденное расхождение, подтверждённое нарушение и неуплаченные деньги — разные величины, и на ваших актах их измерит аудит архива. Экономия времени инженеров в расчёт не входит.</p>
+    <p class="calc-note">Удержано = оплаты × доля. Срок = 12 × цена ÷ удержано. Порог = цена ÷ оплаты. Свою долю узнаете из аудита архива. Время сметчиков, которое освободит программа, мы сюда не прибавляли.</p>
   </div>
 </section>
 
-<section id="pilot" class="section" aria-labelledby="pilot-title">
+<section id="pilot" class="section section-alt" aria-labelledby="pilot-title">
   <div class="container">
     <div class="section-head">
       <p class="section-kicker">Как начать</p>
-      <h2 id="pilot-title">Аудит архива ваших актов за 48 часов</h2>
-      <p>Вы обезличиваете архив одного объекта у себя и передаёте нам копию, подключаться к 1С не нужно. Первые два аудита — 200&nbsp;тыс.&nbsp;₽, далее 400–500&nbsp;тыс.&nbsp;₽. Подписка после пилота — 3,0–4,2 или 6,6–7,8&nbsp;млн&nbsp;₽ в год, в зависимости от числа актов.</p>
+      <h2 id="pilot-title">Проверим архив вашего объекта за 48 часов</h2>
+      <p>Вы сами обезличиваете смету и акты одного завершённого объекта и передаёте нам копию. Через 48 часов читаете, где переплатили, сколько и почему. 1С трогать не нужно. Первые два аудита стоят 200&nbsp;тыс.&nbsp;₽, следующие 400–500&nbsp;тыс.&nbsp;₽, и эту сумму мы засчитываем в подписку.</p>
     </div>
     <div class="cta-row">
       <a href="pilot.html" class="btn btn-primary">Как проходит пилот</a>
@@ -161,37 +176,37 @@ jsonld: yes
   </div>
 </section>
 
-<section id="status" class="section section-alt" aria-labelledby="status-title">
+<section id="status" class="section" aria-labelledby="status-title">
   <div class="container">
     <div class="section-head">
-      <p class="section-kicker">Статус</p>
-      <h2 id="status-title">Что работает в версии {{version}} и что дальше</h2>
+      <p class="section-kicker">Где мы сейчас</p>
+      <h2 id="status-title">Программа работает. В 2027 году выходит к заказчикам</h2>
     </div>
     <div class="grid-2">
       <div class="card">
-        <h3>Работает и проверяется при каждом изменении кода</h3>
+        <h3>Уже работает</h3>
         <ul class="list-yes">
-          <li>Сверка на точной десятичной арифметике и разбор четырёх форматов выгрузок.</li>
-          <li>Протокол для 1С с контрольным кодом, отчёт для финансового директора, журнал проверок.</li>
-          <li>Обезличивание данных и проверка протокола командой <code>verify-protocol</code>.</li>
-          <li>Работа без сети, {{tests}} {{tests_word}} и {{lab_construction}} пакетов сверки на тест-стенде.</li>
+          <li>Сверка до копейки, отчёт и протокол для 1С, журнал проверок.</li>
+          <li>Модуль на языке 1С, который пропускает к оплате только проверенный акт.</li>
+          <li>Обезличивание архива на вашем компьютере.</li>
+          <li>Прототип жребия: в командной строке и на языке 1С.</li>
+          <li>{{tests}} {{tests_word}} и {{lab_construction}} пакетов сверки проходят при каждом изменении кода.</li>
         </ul>
       </div>
       <div class="card">
-        <h3>Следующий шаг</h3>
+        <h3>План на 2027 год</h3>
         <ul class="list-next">
-          <li>Аудит архива первых заказчиков: 48 часов, каждая находка в рублях.</li>
-          <li>Распознавание сканов — следующая версия; версия {{version}} читает XML, Excel и CSV.</li>
-          <li>Расширение 1С (<code>.cfe</code>) — следующая версия; сейчас протокол загружается в 1С файлом.</li>
-          <li>Хранилище журнала с защитой записей от изменения — после пилота.</li>
+          <li>Весна: первые платные аудиты архивов и пилот с обмером по жребию.</li>
+          <li>Вторая половина года: чтение сканов и расширение для 1С, которое забирает протокол само.</li>
+          <li>После пилота: хранилище, где запись о проверке нельзя ни изменить, ни удалить.</li>
         </ul>
       </div>
     </div>
-    <p class="calc-note">Подробно — в <a href="{{repo}}/blob/main/LIMITS.md">границах версии</a> и на странице <a href="evidence.html">доказательств</a>.</p>
+    <p class="calc-note">Каждое число можно повторить: <a href="evidence.html">доказательства</a>. Что программа гарантирует, записано в <a href="{{repo}}/blob/main/LIMITS.md">границах версии</a>.</p>
   </div>
 </section>
 
-<section id="team" class="section" aria-labelledby="team-title">
+<section id="team" class="section section-alt" aria-labelledby="team-title">
   <div class="container">
     <div class="section-head">
       <p class="section-kicker">Кто делает</p>
@@ -203,7 +218,7 @@ jsonld: yes
         <div>
           <h3>Дмитрий Коньков</h3>
           <p class="person-role">Руководитель проекта, архитектор</p>
-          <p>Спроектировал и написал «Проверо.Строй»: ядро, правила, тесты, протокол для 1С. Капитан команды AeroBIM: открытая проверка модели здания по требованиям экспертизы.</p>
+          <p>Придумал и написал «Проверо.Строй»: сверку, жребий, протокол для 1С и {{tests}} {{tests_word}} к ним. Капитан команды AeroBIM, которая проверяет модель здания по требованиям экспертизы.</p>
         </div>
       </div>
       <div class="card person-card">
@@ -211,20 +226,20 @@ jsonld: yes
         <div>
           <h3>Елена Конькова</h3>
           <p class="person-role">Системный инженер</p>
-          <p>Требования и риски, методика измерений, испытания и приёмка. МГТУ им. Н. Э. Баумана, «Биотехнические и медицинские аппараты и системы».</p>
+          <p>Отвечает за требования, методику измерений, испытания и приёмку. В пилоте ведёт первый обмер по жребию. Окончила МГТУ им. Н. Э. Баумана.</p>
         </div>
       </div>
     </div>
-    <p class="team-note">Вместе — команды AeroBIM и Kontur: задача Мосгосстройнадзора на хакатоне «Лидеры цифровой трансформации» 2026 года. Портфель команды — <a href="https://konkovdv.github.io/demo/">29 разработок для девяти отраслей</a>. Исходный код «Проверо.Строй» открыт для оценки: <a href="{{repo}}">репозиторий на GitHub</a>; пилот — по договору.</p>
+    <p class="team-note">В 2026 году мы вместе решали на хакатоне «Лидеры цифровой трансформации» задачу Мосгосстройнадзора: сверяли проектную, рабочую и исполнительную документацию. Другие наши разработки — в <a href="https://konkovdv.github.io/demo/">портфеле</a>, код «Проверо.Строй» открыт для оценки <a href="{{repo}}">на GitHub</a>.</p>
   </div>
 </section>
 
-<section id="contact" class="section section-alt" aria-labelledby="contact-title">
+<section id="contact" class="section" aria-labelledby="contact-title">
   <div class="container">
     <div class="section-head">
       <p class="section-kicker">Контакты</p>
       <h2 id="contact-title">Проверим ваш акт до оплаты</h2>
-      <p>Напишите или позвоните: обсудим аудит архива одного объекта и покажем расчёт на демо.</p>
+      <p>Позвоните или напишите. Покажем программу на демо-акте и договоримся об аудите вашего объекта.</p>
     </div>
     <ul class="contact-list">
       <li><span>Почта</span><a href="{{contact_mailto}}">{{contact_email}}</a></li>

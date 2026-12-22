@@ -8,15 +8,15 @@ scripts: pitch.js
   <div class="deck-bar" role="toolbar" aria-label="Управление презентацией">
     <div class="bar-group">
       <a href="index.html" class="bar-btn">← На сайт</a>
-      <button id="btn-prev" class="bar-btn">← Назад</button>
-      <span id="counter" class="slide-counter">1 / 13</span>
-      <button id="btn-next" class="bar-btn">Далее →</button>
-      <button id="btn-mode" class="bar-btn">Все слайды (G)</button>
-      <button id="btn-fs" class="bar-btn">Полный экран (F)</button>
+      <button id="btn-prev" class="bar-btn bar-step">← Назад</button>
+      <span id="counter" class="slide-counter bar-step">1 / 13</span>
+      <button id="btn-next" class="bar-btn bar-step">Далее →</button>
+      <button id="btn-mode" class="bar-btn"><span id="mode-name">Все слайды</span><span class="bar-wide">&nbsp;(G)</span></button>
+      <button id="btn-fs" class="bar-btn bar-wide">Полный экран (F)</button>
     </div>
     <div class="bar-group">
       <a href="demo.html" class="bar-btn">Демо</a>
-      <button id="btn-pdf" class="bar-btn bar-btn-main">Сохранить в PDF</button>
+      <button id="btn-pdf" class="bar-btn bar-btn-main"><span class="bar-wide">Сохранить в&nbsp;</span>PDF</button>
     </div>
   </div>
 

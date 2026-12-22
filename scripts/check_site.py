@@ -303,8 +303,10 @@ def roi_model(tariff: str, budget: str, rate: str) -> dict[str, str]:
 
 def _lasting(text: str) -> str:
     """An answer of the program without what passes: the time and the numbers that depend on it. The
-    build also ties short words to their neighbours, so a no-break space is a space here."""
+    build also ties short words to their neighbours and keeps «КС-2» or «3–5» on one line, so a no-break
+    space is a space here and a .nobr wrapper is its text."""
     text = text.replace("&nbsp;", " ").replace("\u00a0", " ")
+    text = re.sub(r'<span class="nobr">([^<]*)</span>', r"\1", text)
     for pattern, name in _PASSING:
         text = pattern.sub(name, text)
     return text

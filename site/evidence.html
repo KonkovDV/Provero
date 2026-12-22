@@ -1,33 +1,33 @@
 <!--page
 title: Доказательства: что проверено и чем — Проверо.Строй
-description: Числа о проверках «Проверо.Строй» и реестр утверждений с источниками: что проверяется автоматически, что взято из открытых источников и что стоит в плане.
+description: Каждое число «Проверо.Строй»: результат испытаний с командой, которая его повторит, и факт о рынке со ссылкой на источник.
 -->
 <section class="page-hero">
   <div class="container">
     <p class="section-kicker">Доказательства</p>
-    <h1>Что проверено и чем</h1>
-    <p class="lead">Числа о проверках на сайте берутся из <code>evidence.json</code>. Автоматическая проверка пересобирает его при каждом изменении кода и останавливает сборку, если число в тексте разошлось с кодом. Цены и планы выручки — наши гипотезы, их здесь нет.</p>
+    <h1>Каждое число можно проверить</h1>
+    <p class="lead">Результат испытаний повторяет команда, факт о рынке подтверждает источник. Всё, что мы говорим о программе и о рынке, собрано здесь.</p>
   </div>
 </section>
 
 <section id="numbers" class="section" aria-labelledby="numbers-title">
   <div class="container">
-    <h2 id="numbers-title">Числа этой сборки</h2>
+    <h2 id="numbers-title">Испытания программы</h2>
     <div class="table-wrap" tabindex="0" role="region" aria-labelledby="numbers-title">
       <table>
         <thead><tr><th scope="col">Показатель</th><th scope="col">Значение</th><th scope="col">Чем проверяется</th></tr></thead>
         <tbody>
-          <tr><td>Автотесты pytest</td><td>{{tests}}</td><td><code>pytest --collect-only</code></td></tr>
-          <tr><td>Модулей пакета под mypy</td><td>{{modules}}</td><td><code>mypy provero</code></td></tr>
+          <tr><td>Автотестов</td><td>{{tests}}</td><td><code>pytest --collect-only</code></td></tr>
+          <tr><td>Модулей под проверкой типов</td><td>{{modules}}</td><td><code>mypy provero</code></td></tr>
           <tr><td>Внешних библиотек при работе</td><td>{{deps}}</td><td><code>pyproject.toml</code>, <code>dependencies = []</code></td></tr>
-          <tr><td>Кейсов тест-стенда, всего</td><td>{{lab_cases}}</td><td rowspan="3"><code>python -m reliability_lab.runner --enforce-gates --out-dir var/bench</code>, seed {{seed}}</td></tr>
-          <tr><td>из них строительных</td><td>{{lab_construction}}</td></tr>
-          <tr><td>из них в реальных форматах с враждебными данными</td><td>{{lab_real_format}}</td></tr>
-          <tr><td>Ложные допуски на строительных кейсах</td><td>{{lab_far}}&nbsp;%</td><td>тот же прогон</td></tr>
-          <tr><td>Время, быстрее которого проверяются 95&nbsp;% пакетов</td><td>{{lab_p95}}&nbsp;мс</td><td>тот же прогон</td></tr>
-          <tr><td>Атаки через данные подрядчика остановлены</td><td>{{red_team}}</td><td>тот же прогон</td></tr>
-          <tr><td>из них атаки, которые не ловит фильтр по шаблонам слов</td><td>{{zero_regex}}</td><td>тот же прогон</td></tr>
-          <tr><td>Подделка журнала проверок обнаружена</td><td>{{merkle}}</td><td>тот же прогон</td></tr>
+          <tr><td>Случаев на испытательном стенде</td><td>{{lab_cases}}</td><td rowspan="3"><code>python -m reliability_lab.runner --enforce-gates --out-dir var/bench</code>, начальное число генератора {{seed}}</td></tr>
+          <tr><td>из них пакетов сверки КС-2</td><td>{{lab_construction}}</td></tr>
+          <tr><td>из них файлов настоящих форматов с испорченными данными</td><td>{{lab_real_format}}</td></tr>
+          <tr><td>Пропущенных ошибок в пакетах сверки</td><td>{{lab_far}}&nbsp;%</td><td>тот же прогон</td></tr>
+          <tr><td>95&nbsp;% пакетов проверяются быстрее чем за</td><td>{{lab_p95}}&nbsp;мс</td><td>тот же прогон</td></tr>
+          <tr><td>Отбито атак через файлы подрядчика</td><td>{{red_team}}</td><td>тот же прогон</td></tr>
+          <tr><td>из них атак без единого подозрительного слова</td><td>{{zero_regex}}</td><td>тот же прогон</td></tr>
+          <tr><td>Найдено подделок журнала проверок</td><td>{{merkle}}</td><td>тот же прогон</td></tr>
         </tbody>
       </table>
     </div>
@@ -36,14 +36,14 @@ description: Числа о проверках «Проверо.Строй» и �
 pip install --no-deps --no-build-isolation -e .
 make check
 python scripts/build_evidence.py --verify</code></pre>
-    <p class="calc-note">Тест-стенд синтетический: он показывает, что ядро делает на модельных данных, а не долю переплат на реальных архивах.</p>
+    <p class="calc-note">Пакеты на стенде синтетические, в каждом заранее известна ошибка. Долю переплат в настоящих архивах покажут аудиты 2027 года.</p>
   </div>
 </section>
 
 <section id="claims" class="section section-alt" aria-labelledby="claims-title">
   <div class="container">
     <h2 id="claims-title" class="sr-only">Реестр утверждений</h2>
-    <p class="calc-note">Таблицы ниже собраны из <a href="{{repo}}/blob/main/CLAIMS_REGISTRY.md">CLAIMS_REGISTRY.md</a> при сборке сайта.</p>
+    <p class="calc-note">Тот же список в репозитории: <a href="{{repo}}/blob/main/CLAIMS_REGISTRY.md">реестр утверждений</a>.</p>
 {{claims_tables}}
   </div>
 </section>

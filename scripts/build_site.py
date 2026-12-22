@@ -4,7 +4,7 @@
 
 A template is a <!--page ... --> header plus the inside of <main> (site/README.md). Every page
 gets the same head (one CSP, canonical, Open Graph, icons, font preload, the theme script), the
-menu with the current page marked and a footer naming the commit. ``{{key}}`` placeholders are
+menu with the current page marked and a footer. ``{{key}}`` placeholders are
 filled from evidence.json and from the demo package run through the kernel of this commit; an
 unknown or unreplaced key stops the build, so a number on the site cannot drift from the code.
 The CFO report and the signed 1C protocol are that run's output, the evidence page is generated
@@ -194,26 +194,35 @@ def svg_demo_bar(protocol: dict[str, Any]) -> str:
     )
 
 
-def svg_ai_risks(ai: dict[str, Any]) -> str:
+def svg_ai_risks(ai: dict[str, Any], width: float = 470.0, shown: str = "wide-only") -> str:
     """The two mistakes of the model on the test half: the share, its 95 % interval and the limit of the plan."""
     rows = [
-        ("Предложила не ту позицию", ai["wrong_of_present"], ai["limits"]["wrong_of_present"]),
-        ("Приняла работу не из сметы за сметную", ai["absent_proposed"], ai["limits"]["absent_proposed"]),
+        (
+            "Предложила не ту позицию",
+            "Не та позиция",
+            ai["wrong_of_present"],
+            ai["limits"]["wrong_of_present"],
+        ),
+        (
+            "Приняла работу не из сметы за сметную",
+            "Чужая работа",
+            ai["absent_proposed"],
+            ai["limits"]["absent_proposed"],
+        ),
     ]
     # The axis ends at the next 5 % above the highest interval or limit, with room for the limit's label.
     step = 0.05
-    top = step * math.ceil(max(max(x["high_95"], limit) for _, x, limit in rows) * 1.15 / step)
-    width = 470.0
+    top = step * math.ceil(max(max(x["high_95"], limit) for _, _, x, limit in rows) * 1.15 / step)
 
     def x_of(share: float) -> float:
         return width * share / top
 
     parts = []
-    for i, (label, x, limit) in enumerate(rows):
+    for i, (label, short, x, limit) in enumerate(rows):
         y = i * 78
         lo, hi, lim = x_of(x["low_95"]), x_of(x["high_95"]), x_of(limit)
         parts += [
-            f'<text x="0" y="{y + 15}" font-size="16" fill="#394656">{label}: '
+            f'<text x="0" y="{y + 15}" font-size="16" fill="#394656">{label if width > 400 else short}: '
             f'<tspan font-weight="700" fill="#17212f">{k_of_n(x)}</tspan></text>',
             f'<line x1="0" y1="{y + 34}" x2="{width:.0f}" y2="{y + 34}" stroke="#d3dae2"/>',
             f'<rect x="0" y="{y + 26}" width="{max(x_of(x["share"]), 2):.1f}" height="16" rx="3" fill="#047857"/>',
@@ -226,10 +235,10 @@ def svg_ai_risks(ai: dict[str, Any]) -> str:
     label = "; ".join(
         f"{name.lower()}: {k_of_n(x)}, {ru_share(x['share'])}, 95-процентный интервал "
         f"{ru_share(x['low_95'])}–{ru_share(x['high_95'])}, допуск {ru_share(limit)}"
-        for name, x, limit in rows
+        for name, _, x, limit in rows
     )
     return (
-        f'<svg class="chart" viewBox="0 0 {width:.0f} 146" role="img" aria-label="{html.escape(label)}">'
+        f'<svg class="chart {shown}" viewBox="0 0 {width:.0f} 146" role="img" aria-label="{html.escape(label)}">'
         + "".join(parts)
         + "</svg>"
     )
@@ -270,8 +279,9 @@ def svg_plan(width: int = 1152, gap: int = 32, height: int = 250) -> str:
         ]
         said.append(f"{period} — {span[0]}–{span[1]} млн ₽")
     return (
-        f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" '
+        f'<svg class="chart wide-only" viewBox="0 0 {width} {height}" role="img" '
         f'aria-label="План выручки: {html.escape("; ".join(said))}">' + "".join(parts) + "</svg>"
+        f'<p class="phone-only">План выручки: {html.escape(", ".join(said))}.</p>'
     )
 
 
@@ -280,7 +290,7 @@ def svg_returned(width: int = 1152) -> str:
     found, returned = 7_100, 794
     back = width * returned / found
     return (
-        f'<svg class="chart" viewBox="0 0 {width} 92" role="img" '
+        f'<svg class="chart wide-only" viewBox="0 0 {width} 92" role="img" '
         f'aria-label="Нарушений на 7,1 млрд ₽, за время проверки вернули 794 млн ₽, {ru_share(returned / found, 0)}">'
         f'<rect x="0" y="0" width="{back - 2:.1f}" height="24" rx="3" fill="#047857"/>'
         f'<rect x="{back:.1f}" y="0" width="{width - back:.1f}" height="24" rx="3" fill="#e9b5ae"/>'
@@ -290,6 +300,7 @@ def svg_returned(width: int = 1152) -> str:
         f"7,1{NBSP}млрд{NBSP}₽</text>"
         f'<text x="{width}" y="80" font-size="18" fill="#394656" text-anchor="end">'
         "нарушений в дорожных контрактах</text></svg>"
+        '<p class="phone-only">Пока шла проверка, вернули 794 млн ₽ из этих 7,1 млрд ₽.</p>'
     )
 
 
@@ -299,13 +310,14 @@ def svg_payback(width: int = 1152) -> str:
     slice_ = width * price / paid
     label = f"Из 2 млрд ₽ оплат за год подписка — 4,2 млн ₽, {ru_share(price / paid, 2)}"
     return (
-        f'<svg class="chart" viewBox="0 0 {width} 104" role="img" aria-label="{html.escape(label)}">'
+        f'<svg class="chart wide-only" viewBox="0 0 {width} 104" role="img" aria-label="{html.escape(label)}">'
         f'<text x="0" y="22" font-size="21" fill="#17212f">Пример: застройщик платит подрядчикам '
         f"2{NBSP}млрд{NBSP}₽ в год</text>"
         f'<rect x="0" y="38" width="{width - slice_ - 2:.1f}" height="22" rx="3" fill="#cdd6df"/>'
         f'<rect x="{width - slice_:.1f}" y="32" width="{slice_:.1f}" height="34" fill="#047857"/>'
         f'<text x="{width}" y="94" font-size="21" font-weight="700" fill="#17212f" text-anchor="end">'
         f"зелёная полоска — подписка за 4,2{NBSP}млн{NBSP}₽</text></svg>"
+        '<p class="phone-only">Пример: застройщик платит подрядчикам 2 млрд ₽ в год, подписка стоит 4,2 млн ₽.</p>'
     )
 
 
@@ -518,13 +530,16 @@ def lot_values() -> dict[str, str]:
         ("Измерили те, что выбрал жребий", by_lot[0]),
     ]
     return {
-        "lot_bars": svg_lot_gains(gains, 620, 21),
-        "lot_bars_small": svg_lot_gains(gains, 500, 17),
+        "lot_bars": svg_lot_gains(gains, 620, 21) + svg_lot_gains(gains, 330, 17, "phone-only"),
+        "lot_bars_small": svg_lot_gains(gains, 500, 17) + svg_lot_gains(gains, 330, 17, "phone-only"),
         "lot_measured": last["1 млн ₽"].replace(" или ", "–"),
+        "lot_gain_dearest": gains[0][1].replace(" ", NBSP),
+        "lot_gain_random": gains[1][1].replace(" ", NBSP),
+        "lot_gain_lot": gains[2][1].replace(" ", NBSP),
     }
 
 
-def svg_lot_gains(gains: list[tuple[str, str]], width: int, size: int) -> str:
+def svg_lot_gains(gains: list[tuple[str, str]], width: int, size: int, shown: str = "wide-only") -> str:
     """What a contractor who overstates gains on average, by the way the positions to measure are chosen.
     The usual ways are grey, the lot is green; a gain of nothing has no bar, only its figure."""
     roubles = [int(re.sub(r"\D", "", said)) for _, said in gains]
@@ -549,7 +564,7 @@ def svg_lot_gains(gains: list[tuple[str, str]], width: int, size: int) -> str:
             )
     label = "; ".join(f"{name.lower()} — {said}" for name, said in gains)
     return (
-        f'<svg class="chart" viewBox="0 0 {width} {step * (len(gains) - 1) + size * 1.55 + 24:.0f}" role="img" '
+        f'<svg class="chart {shown}" viewBox="0 0 {width} {step * (len(gains) - 1) + size * 1.55 + 24:.0f}" role="img" '
         f'aria-label="Средний выигрыш подрядчика от завышения: {html.escape(label)}">'
         + "".join(parts)
         + "</svg>"
@@ -630,7 +645,7 @@ def ai_values(ai: dict[str, Any]) -> dict[str, str]:
         "ai_seconds": f"{ai['seconds_per_act_median']:.1f}".replace(".", ","),
         "ai_lines": ru_of(round(ai["lines_per_act"]), "строки", "строк"),
         "ai_positions": ru_of(ai["positions_per_estimate"], "позиции", "позиций"),
-        "ai_risk_chart": svg_ai_risks(ai),
+        "ai_risk_chart": svg_ai_risks(ai) + svg_ai_risks(ai, 330, "phone-only"),
         "ai_wrong": k_of_lines(ai["wrong_of_present"]),
         "ai_extra": k_of_lines(ai["absent_proposed"]),
         "ai_wrong_limit": ru_share(ai["limits"]["wrong_of_present"]),
@@ -767,8 +782,29 @@ def parse_page(text: str, where: str) -> tuple[dict[str, str], str]:
     return meta, text[match.end() :]
 
 
+def label_cells(page: str) -> str:
+    """The tables of a deck for a phone: a cell carries the name of its column, and the styles set a row
+    as a card instead of pushing the table past the slide."""
+
+    def table(match: re.Match[str]) -> str:
+        names = [
+            re.sub(r"<[^>]+>", "", name).strip()
+            for name in re.findall(r"<th\b[^>]*>(.*?)</th>", match.group(0), re.S)
+        ]
+
+        def row(found: re.Match[str]) -> str:
+            cells = iter(names)
+            if (count := found.group(0).count("<td")) not in (0, len(names)):
+                raise SystemExit(f"a row of {count} cells under {len(names)} columns: {found.group(0)[:80]}")
+            return re.sub(r"<td\b", lambda _: f'<td data-label="{html.escape(next(cells))}"', found.group(0))
+
+        return re.sub(r"<tr\b.*?</tr>", row, match.group(0), flags=re.S)
+
+    return re.sub(r"<table\b.*?</table>", table, page, flags=re.S)
+
+
 def build_info() -> dict[str, str]:
-    """The commit and CI run the site is built from, for the footer."""
+    """The commit and CI run the site is built from, for build.json."""
     sha = os.environ.get("GITHUB_SHA", "")
     if not sha:
         try:
@@ -839,11 +875,7 @@ def header(current: str, root: str) -> str:
 </header>"""
 
 
-def footer(root: str, info: dict[str, str]) -> str:
-    sha = info["sha"]
-    built = f'Сборка из коммита <a href="{REPO}/commit/{sha}">{sha[:7]}</a>' if sha else "Локальная сборка"
-    if info["run"]:
-        built += f', <a href="{info["run"]}">прогон CI</a>'
+def footer(root: str) -> str:
     docs = [
         ("Репозиторий", REPO),
         ("Границы версии", f"{REPO}/blob/main/LIMITS.md"),
@@ -857,8 +889,8 @@ def footer(root: str, info: dict[str, str]) -> str:
     <div>
       <p class="footer-title">Проверо.Строй</p>
       <p>Проверка акта КС-2 до оплаты в 1С. Версия {{{{version}}}}.</p>
-      <p>Демо и образец отчёта построены на модельных данных и не являются юридическим или аудиторским заключением.</p>
-      <p>«1С», «ГРАНД-Смета» и названия других программ — обозначения их правообладателей. «Проверо.Строй» с ними не связано.</p>
+      <p>Демо и образец отчёта посчитаны на модельных данных. Об оплате решает заказчик.</p>
+      <p>«1С», «ГРАНД-Смета» и названия других программ принадлежат их правообладателям.</p>
       <p>Связаться: <a href="{CONTACT_MAILTO}">{CONTACT_EMAIL}</a></p>
     </div>
     <nav aria-label="Карта сайта">
@@ -872,13 +904,11 @@ def footer(root: str, info: dict[str, str]) -> str:
       </ul>
     </div>
   </div>
-  <div class="container footer-meta">{built}. {{{{tests}}}} {{{{tests_word}}}}, тест-стенд на {{{{lab_cases}}}} кейсов. © 2026 Дмитрий Коньков.</div>
+  <div class="container footer-meta">© 2026 Дмитрий Коньков</div>
 </footer>"""
 
 
-def render_page(
-    name: str, meta: dict[str, str], body: str, evidence: dict[str, Any], info: dict[str, str], csp: str = CSP
-) -> str:
+def render_page(name: str, meta: dict[str, str], body: str, evidence: dict[str, Any], csp: str = CSP) -> str:
     root = BASE_PATH if name == "404.html" else ""
     canonical = SITE_URL + ("" if name == "index.html" else name)
     # A deck page has a stylesheet of its own: the site styles (tables, cards, body) would restyle the slides.
@@ -928,13 +958,13 @@ def render_page(
     )
     tail = "\n".join(f'<script src="{root}assets/js/{js}"></script>' for js in scripts)
     if meta.get("layout") == "deck":
-        page_body = f"{body.rstrip()}\n{tail}"
+        page_body = f"{label_cells(body).rstrip()}\n{tail}"
     elif meta.get("layout"):
         raise SystemExit(f"{name}: unknown layout {meta['layout']!r}")
     else:
         page_body = (
             f'<a class="skip-link" href="#main">К содержанию</a>\n{header(name, root)}\n'
-            f'<main id="main">\n{body.rstrip()}\n</main>\n{footer(root, info)}\n{tail}'
+            f'<main id="main">\n{body.rstrip()}\n</main>\n{footer(root)}\n{tail}'
         )
     return (
         '<!DOCTYPE html>\n<html lang="ru">\n<head>\n'
@@ -1050,7 +1080,7 @@ def build(out: Path) -> dict[str, str]:
     for template in sorted(SOURCE.glob("*.html")):
         meta, body = parse_page(template.read_text(encoding="utf-8"), template.name)
         root = BASE_PATH if template.name == "404.html" else ""
-        page = render_page(template.name, meta, body, evidence, info, policies.get(template.name, CSP))
+        page = render_page(template.name, meta, body, evidence, policies.get(template.name, CSP))
         rendered[template.name] = fill(
             page, {**table, "root": root, "page_list": page_list(root)}, template.name
         )

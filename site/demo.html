@@ -8,7 +8,7 @@ scripts: demo.js
   <div class="container">
     <p class="section-kicker">Демо</p>
     <h1>Проверьте акт КС-2 в браузере</h1>
-    <p class="lead">Здесь работает сама программа, а не копия для показа: тот же код, что на сервере заказчика. Первая проверка скачает её вместе с Python, около {{demo_megabytes}}&nbsp;МБ, и сразу закроет странице сеть. Свои файлы страница читает только после этого, и они остаются на вашем компьютере.</p>
+    <p class="lead">Здесь работает сама программа, тот же код, что встаёт на сервер заказчика. Первая проверка скачает её вместе с Python, около {{demo_megabytes}}&nbsp;МБ, и сразу закроет странице сеть. Только после этого страница прочитает ваши файлы, и они останутся на вашем компьютере.</p>
   </div>
 </section>
 
@@ -75,19 +75,19 @@ scripts: demo.js
           <label for="journal">Журнал КС-6а: .xlsx, .csv или .json
             <input id="journal" type="file" name="journal" accept=".xlsx,.csv,.tsv,.json"></label>
         </div>
-        <label class="tick"><input type="checkbox" name="no_prior_acts"> Прошлых актов по объекту не было, журнала нет</label>
+        <label class="tick"><input type="checkbox" name="no_prior_acts"> Это первый акт по объекту, журнала ещё не завели</label>
         <details>
           <summary>Что ещё известно из 1С</summary>
           <div class="files">
             <label for="known_acts">Номера принятых актов, через запятую
               <input id="known_acts" type="text" name="known_acts" autocomplete="off"></label>
-            <label for="vat_rate">Ставка НДС в процентах, если её нет в смете
+            <label for="vat_rate">Ставка НДС в процентах, если смета её не называет
               <input id="vat_rate" type="text" name="vat_rate" inputmode="decimal" autocomplete="off"></label>
             <label for="accepted_on">День приёмки работ
               <input id="accepted_on" type="date" name="accepted_on"></label>
           </div>
         </details>
-        <p class="hint">Что программа берёт из каждого файла, сказано в <a href="{{repo}}/blob/main/docs/FORMATS.md">описании форматов</a>. Обезличивать файлы для этой страницы не нужно.</p>
+        <p class="hint">Что программа берёт из каждого файла, сказано в <a href="{{repo}}/blob/main/docs/FORMATS.md">описании форматов</a>. Файлы можно брать как есть, без обезличивания.</p>
       </fieldset>
 
       <div class="run">
@@ -128,7 +128,7 @@ scripts: demo.js
       </div>
       <div class="card">
         <h3>Дальше весь архив</h3>
-        <p>На странице удобно проверить один акт. Архив объекта за год проверяет та же программа у вас или у нас: <a href="pilot.html">аудит за 48 часов</a>. Что она считает, а что оставляет человеку, сказано в <a href="{{repo}}/blob/main/LIMITS.md">границах версии</a>.</p>
+        <p>На странице удобно проверить один акт. Архив объекта за год та же программа проверит у вас или у нас: <a href="pilot.html">аудит за 48 часов</a>. Что считает она, а что решает человек, сказано в <a href="{{repo}}/blob/main/LIMITS.md">границах версии</a>.</p>
       </div>
     </div>
     <p class="calc-note">Python в браузере собрал проект <a href="https://github.com/pyodide/pyodide/tree/{{demo_pyodide}}">Pyodide {{demo_pyodide}}</a>, <a href="assets/{{demo_python_dir}}/LICENSES.txt">его лицензии</a>. Файлы раздаёт этот же сайт.</p>
