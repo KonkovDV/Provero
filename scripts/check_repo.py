@@ -43,6 +43,7 @@ REQUIRED = [
     "provero/act.py",
     "provero/journal.py",
     "provero/linking.py",
+    "provero/order.py",
     "provero/figures.py",
     "provero/keys.py",
     "provero/grades.py",

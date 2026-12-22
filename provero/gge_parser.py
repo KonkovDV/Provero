@@ -8,6 +8,7 @@ in modules of its own:
 - `strict_xml`: XML within safety limits;
 - `estimate`, `act`: the documents and their formats;
 - `linking`, `journal`: which estimate position a line bills, and what the KS-6a journal gives it;
+- `order`: which act comes first;
 - `rules`: the rules R-01 ... R-21, a pure function each;
 - `audit`: one pass over the acts with the running totals.
 """
@@ -25,8 +26,6 @@ from provero.act import (
     STORNO_ACT_TYPES,
     KS2Line,
     ParsedKS2Act,
-    corrections_after_their_acts,
-    in_order_of_events,
     parse_act_date,
     parse_ks2_act,
     parse_ks2_act_full,
@@ -52,6 +51,7 @@ from provero.grades import billed_grade, grade_above, grade_key
 from provero.journal import JournalRow, Ks6aJournal, read_journal
 from provero.keys import act_key, code_key, has_no_rate_code, is_rate_code, position_key
 from provero.linking import EstimateIndex, listed
+from provero.order import in_order_of_events
 from provero.rules import RULES, VAT_22_FROM, vat_rate_on
 from provero.strict_xml import (
     MAX_XML_BYTES,
@@ -117,7 +117,6 @@ __all__ = [
     "billed_grade",
     "check_xml_shape",
     "code_key",
-    "corrections_after_their_acts",
     "decode_xml_bytes",
     "grade_above",
     "grade_key",

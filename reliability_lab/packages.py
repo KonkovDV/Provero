@@ -108,7 +108,7 @@ class _Maker:
         self.noise = rng.choice((0.0, 0.0, 0.2, 1.0))
         self.vat_rate = rng.choice((None, Decimal("20"), Decimal("22"), Decimal("5")))
         self.vat_in_estimate = rng.random() < 0.7  # else 1C knows the contractor's rate
-        self.dated = rng.random() < 0.6
+        self.dated = rng.choice((1.0, 1.0, 1.0, 0.0, 0.5))  # how many of the acts bear a date
         self.accepted_on = date(2026, 1, rng.randint(1, 28)) if rng.random() < 0.2 else None
         self.positions = self._positions()
         self.billed: dict[str, list[BilledLine]] = {}
@@ -314,7 +314,7 @@ class _Maker:
 
     def _act(self, number: str, lines: str, corrects: str = "") -> str:
         rng = self.rng
-        day = date(2025, 11, 1) + timedelta(rng.randint(0, 120)) if self.dated else None
+        day = date(2025, 11, 1) + timedelta(rng.randint(0, 120)) if rng.random() < self.dated else None
         fields: dict[str, object] = {"actId": number, "date": "" if day is None else day.isoformat()}
         if corrects:
             fields.update({"actType": "STORNO", "refActId": corrects})

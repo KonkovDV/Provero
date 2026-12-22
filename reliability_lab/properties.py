@@ -2,9 +2,9 @@
 
 `contract_violations`, `line_money_violations` and `tolerance_violations` look at one answer.
 `relation_violations` asks the core again in a way that must not matter: the files in another order,
-a host program with decimal settings of its own, the acts month by month instead of all at once, and
-`copy_violations` asks it about the anonymized copy of the package. Such a question needs no expected
-answer, so it holds the core to account where nobody has worked one out.
+a host program with decimal settings of its own, the acts month by month instead of all at once, dates
+for the acts that have none. `copy_violations` asks it about the anonymized copy of the package. Such a
+question needs no expected answer, so it holds the core to account where nobody has worked one out.
 
 `run_reference_suite` puts random packages (reliability_lab/packages.py) through all of this and
 through the reference model (reliability_lab/oracle.py). Run it on its own for a longer check:
@@ -21,11 +21,12 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
-from provero.act import ActEntry, ParsedKS2Act, in_order_of_events, parse_ks2_act_full
+from provero.act import ParsedKS2Act, parse_ks2_act_full
 from provero.anonymizer import ConstructionAnonymizer
 from provero.audit import ConstructionAuditResult, audit_construction_package
 from provero.estimate import parse_estimate_full
@@ -33,6 +34,7 @@ from provero.grades import grade_key
 from provero.journal import JournalRow, rows_of_mapping
 from provero.keys import act_key
 from provero.linking import EstimateIndex
+from provero.order import ActEntry, in_order_of_events
 from provero.strict_xml import text_sha256
 from provero.unit_normalizer import common_base
 from reliability_lab.oracle import disagreements
@@ -48,6 +50,7 @@ _ZERO = Decimal("0")
 # How a customer may multiply the prices and move the dates of a copy.
 _PRICE_SCALES = tuple(map(Decimal, ("0.2", "0.5", "0.8", "1", "1.07", "1.5", "3")))
 _DAYS = (0, 30, 90)
+_FIRST_DAY = date(2025, 11, 1)  # of the acts that get a date to see what it changes
 # A host program that rounds up to six digits and lets nothing be rounded in silence.
 _HOST = decimal.Context(prec=6, rounding=decimal.ROUND_UP, traps=[decimal.Inexact, decimal.FloatOperation])
 
@@ -231,19 +234,18 @@ def relation_violations(
         if answer_of(audit_construction_package(gge, list(acts), **settings)) != answer_of(res):
             found.append("the answer depends on the decimal settings of the host program")
 
-    # The order of files: the verdict never depends on it, and between dated acts nothing does.
+    # The order of files decides nothing: what the acts say of themselves does.
     order = list(acts)
     while order == list(acts) and len(set(acts)) > 1:
         rng.shuffle(order)
     other = audit_construction_package(gge, order, **settings)
-    # Of two acts with one number the first is checked, so another order checks another of the two.
-    all_checked = not any(f.finding_type == "DUPLICATE_ACT_ID" for f in res.findings)
     if other.verdict != res.verdict:
         found.append(f"the files in another order give {other.verdict} instead of {res.verdict}")
-    elif all_checked and Counter(other.not_checked) != Counter(res.not_checked):
-        found.append("the files in another order leave other things unchecked")
-    elif all(act.act_date is not None for act in read) and _named(other) != _named(res):
-        found.append("the files of dated acts in another order give other findings")
+    elif _wherever_the_files_stand(other) != _wherever_the_files_stand(res):
+        found.append("the files in another order give another answer")
+    # Of two acts with one number the first is checked, and a date may make another one the first.
+    if not any(f.finding_type == "DUPLICATE_ACT_ID" for f in res.findings):
+        found += _date_violations(gge, entries, res, rng, settings)
 
     corrected = {act_key(act.ref_act_id) for act in read if act.is_storno}
     spare = [
@@ -261,13 +263,63 @@ def relation_violations(
     return found
 
 
-def _named(res: ConstructionAuditResult) -> Counter[tuple[object, ...]]:
-    """The findings as a set; a file that is no act is named by its place, and the place has moved."""
-    return Counter(
-        ("" if f.finding_type == "MALFORMED_XML" else f.act_id, f.line_no, f.finding_type, f.overpayment_rub,
-         f.detail)
-        for f in res.findings
-    )  # fmt: skip
+def _wherever_the_files_stand(res: ConstructionAuditResult) -> dict[str, Any]:
+    """The whole answer, except that a file that is no act is named by its place among the files."""
+    out = answer_of(res)
+    unread = [f for f in out["findings"] if f["finding_type"] == "MALFORMED_XML"]
+    out["findings"] = [f for f in out["findings"] if f not in unread]
+    return out | {"unread": sorted(f["detail"] for f in unread)}
+
+
+def _date_violations(
+    gge: str,
+    entries: list[ActEntry],
+    res: ConstructionAuditResult,
+    rng: random.Random,
+    settings: Mapping[str, Any],
+) -> list[str]:
+    """Where a date would change the findings and the answer does not ask for it, or asks in vain.
+
+    The VAT rate follows the date by law, so the VAT row and the total with VAT are left aside.
+    """
+    in_turn = [(text, act) for _, text, act in in_order_of_events(entries) if isinstance(act, ParsedKS2Act)]
+    asked = {gap.act_id for gap in res.not_checked if gap.kind == "NO_ACT_DATE"}
+
+    def findings_on(days: Sequence[date | None]) -> ConstructionAuditResult:
+        texts = [_on_day(text, day) for (text, _), day in zip(in_turn, days, strict=True)]
+        return audit_construction_package(gge, texts, **settings)
+
+    def of_the_lines(answer: ConstructionAuditResult) -> Counter[tuple[str, int, str, Decimal]]:
+        return Counter(
+            (f.act_id, f.line_no, f.finding_type, f.overpayment_rub)
+            for f in answer.findings if f.gge_code not in ("ACT-VAT", "ACT-GROSS", "N/A")
+        )  # fmt: skip
+
+    if not asked and any(act.act_date is None for _, act in in_turn):
+        days = [act.act_date or _FIRST_DAY + timedelta(rng.randint(0, 120)) for _, act in in_turn]
+        if of_the_lines(findings_on(days)) != of_the_lines(res):
+            return ["a date changes the findings, and the answer does not ask for it"]
+    ordinary = [act for _, act in in_turn if act.act_id in asked and not act.is_storno]
+    if not ordinary:
+        return []
+    # The first of the acts takes what the estimate has left, and the last one what the others leave.
+    one, excess = rng.choice(ordinary), []
+    for end in (0, len(in_turn) + 1):
+        turns = [end if act is one else turn for turn, (_, act) in enumerate(in_turn, start=1)]
+        answer = findings_on([_FIRST_DAY + timedelta(turn) for turn in turns])
+        excess.append({
+            (f.line_no, f.detail.partition(" by +")[2])
+            for f in answer.findings if f.act_id == one.act_id and f.finding_type == "DOUBLE_BILLING"
+        })  # fmt: skip
+    return ["the answer asks for a date that changes nothing"] if excess[0] == excess[1] else []
+
+
+def _on_day(text: str, day: date | None) -> str:
+    """The same XML act drawn up on this day, or without a day."""
+    before, tag, rest = text.partition("<KS2Act")
+    root, end, lines = rest.partition(">")
+    root = re.sub(' date="[^"]*"', "", root)
+    return before + tag + (f' date="{day}"' if day is not None else "") + root + end + lines
 
 
 def _month_by_month(

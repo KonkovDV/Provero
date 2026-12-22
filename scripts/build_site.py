@@ -768,7 +768,11 @@ def build(out: Path) -> dict[str, str]:
 
     if out.exists():
         shutil.rmtree(out)
-    shutil.copytree(SOURCE, out, ignore=shutil.ignore_patterns("README.md", "*.html", ".nojekyll", "*.tmpl"))
+    shutil.copytree(
+        SOURCE,
+        out,
+        ignore=shutil.ignore_patterns("README.md", "*.html", ".nojekyll", "*.tmpl", "*.py", "__pycache__"),
+    )
     rendered: dict[str, str] = {}
     decks: list[str] = []
     for template in sorted(SOURCE.glob("*.html")):

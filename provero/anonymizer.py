@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
-from provero.act import ParsedKS2Act, in_order_of_events, number_order, parse_ks2_act_full
+from provero.act import ParsedKS2Act, parse_ks2_act_full
 from provero.act_table import ActTable, act_xml, find_act_table
 from provero.audit import ConstructionAuditResult, audit_construction_package
 from provero.estimate import ParsedEstimate, parse_estimate_full, read_positions
@@ -48,6 +48,7 @@ from provero.journal import Journal, journal_of_json
 from provero.journal_table import JournalTable, find_journal_table, journal_rows
 from provero.keys import act_key
 from provero.masking import ACT, Masker, is_inn, number
+from provero.order import in_order_of_events, number_order
 from provero.spreadsheet import (
     Rows,
     Sheet,

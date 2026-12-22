@@ -83,6 +83,7 @@ _SUBMODULES = frozenset(
         "model_matches",
         "notary",
         "onec_bridge",
+        "order",
         "page",
         "price_scale",
         "report_generator",

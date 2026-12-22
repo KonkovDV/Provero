@@ -13,8 +13,8 @@ A slip neither of them notices changes no answer, or shows a case that nobody ha
 to be looked at: `EQUIVALENT` names those that cannot change an answer, with the reason, and the run
 fails on one that is not on the list.
 
-The modules the reference model works out again are mutated: the rules, the run, the search for a
-position and the reading of the journal.
+The modules the reference model works out again are mutated: the rules, the run, the order of acts, the
+search for a position and the reading of the journal.
 
     python -m reliability_lab.mutation            # a few minutes in four processes
     make mutation                                 # and rewrites reliability_lab/reports/MUTATION_REPORT.md
@@ -46,7 +46,7 @@ from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ROOT / "reliability_lab" / "reports"
-MODULES = ("rules", "audit", "linking", "journal")
+MODULES = ("rules", "audit", "order", "linking", "journal")
 # What words the finding, times the run or prints the result: no answer to a payment turns on it.
 WORDS = {"to_dict", "volume", "per_unit", "volumes_text", "listed", "audit_construction_package"}
 PACKAGES = 3000
@@ -348,6 +348,15 @@ def _packages(count: int) -> list[tuple[str, list[str], dict[str, Any]]]:
 _CACHE = "это память о посчитанном: без неё ответ считается заново и получается тот же"
 EQUIVALENT: dict[tuple[str, str, str], str] = {
     ("audit", "_PackageAudit._bill", "if work.bill is None: → if True:"): _CACHE,
+    **{
+        ("audit", "_PackageAudit._ask_for_dates", slip): (
+            "когда дата есть у всех актов, спрашивать не о чем: без раннего выхода меняется только время"
+        )
+        for slip in (
+            "if all((work.act.act_date is not None for work in works)): → if False:",
+            "return → pass",
+        )
+    },
     ("linking", "EstimateIndex._told_apart", "if place not in self._apart: → if True:"): _CACHE,
     **{
         ("linking", "EstimateIndex._numbered", f"if len(same) < 2: → {other}"): (

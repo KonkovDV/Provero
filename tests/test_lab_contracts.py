@@ -18,7 +18,8 @@ from typing import Any
 
 import pytest
 
-from provero.audit import AuditFinding, ConstructionAuditResult, audit_construction_package
+from provero.act import parse_ks2_act_full
+from provero.audit import AuditFinding, ConstructionAuditResult, NotChecked, audit_construction_package
 from provero.rules import RULES
 from reliability_lab import properties
 from reliability_lab.oracle import disagreements
@@ -295,6 +296,39 @@ def test_relations_catch_a_core_that_depends_on_the_order_of_files(monkeypatch: 
     acts = [_act("A-1", 101), _act("A-2", 10)]
     found = _relations(first_act_is_never_wrong, monkeypatch, acts)
     assert "the files in another order give BLOCKED_OVERPAYMENT instead of VERIFIED" in found
+
+
+def test_relations_catch_a_core_that_asks_for_no_date_or_asks_in_vain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def asks(*acts_asked: str) -> Any:
+        def core(gge: str, acts: list[str], **settings: Any) -> ConstructionAuditResult:
+            gaps = [NotChecked("NO_ACT_DATE", act_id, (1,)) for act_id in acts_asked]
+            return dataclasses.replace(audit_construction_package(gge, acts, **settings), not_checked=gaps)
+
+        return core
+
+    silent = "a date changes the findings, and the answer does not ask for it"
+    in_vain = "the answer asks for a date that changes nothing"
+    # 60 and 60 of 100: a date would turn the refusal to the first act.
+    acts = [_act("A-1", 60), _act("A-2", 60)]
+    assert silent in _relations(asks(), monkeypatch, acts)
+    assert _relations(asks("A-1", "A-2"), monkeypatch, acts) == []
+    # 60 and 40: there is enough for both, whatever their dates.
+    acts = [_act("A-1", 60), _act("A-2", 40)]
+    assert _relations(asks(), monkeypatch, acts) == []
+    assert _relations(asks("A-2"), monkeypatch, acts) == [in_vain]
+
+
+def test_relations_catch_a_core_that_names_the_act_by_its_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    def last_file_is_named(gge: str, acts: list[str], **settings: Any) -> ConstructionAuditResult:
+        res = audit_construction_package(gge, acts, **settings)
+        last = parse_ks2_act_full(acts[-1]).act_id
+        return dataclasses.replace(res, findings=[dataclasses.replace(f, act_id=last) for f in res.findings])
+
+    acts = [_act("A-1", 60, 'date="2026-02-01"'), _act("A-2", 60, 'date="2026-03-01"')]
+    found = _relations(last_file_is_named, monkeypatch, acts)
+    assert "the files in another order give another answer" in found
 
 
 def test_relations_catch_a_core_that_depends_on_the_host_program(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,28 +1,33 @@
 {
   "schema": "provero.mutation.v1",
-  "core_sha256": "45778ac1fd5e39fa6c390f2863c78db43220ea58716a4460851f078fd4964117",
+  "core_sha256": "880e28127e12fd60e4c8eea5dea60d25d5222a606e973ce12ad091125a00e042",
   "packages": 3000,
   "seed": 20261221,
-  "mutants": 745,
+  "mutants": 799,
   "caught_by": {
-    "packages": 663,
-    "tests": 78,
-    "nobody": 4
+    "packages": 709,
+    "tests": 84,
+    "nobody": 6
   },
   "by_module": {
     "rules": {
-      "packages": 139,
+      "packages": 135,
       "tests": 4,
       "nobody": 0
     },
     "audit": {
-      "packages": 377,
-      "tests": 21,
+      "packages": 415,
+      "tests": 23,
+      "nobody": 2
+    },
+    "order": {
+      "packages": 11,
+      "tests": 5,
       "nobody": 0
     },
     "linking": {
-      "packages": 64,
-      "tests": 28,
+      "packages": 65,
+      "tests": 27,
       "nobody": 4
     },
     "journal": {
@@ -32,12 +37,14 @@
     }
   },
   "by_tests_alone": [
-    "audit._Billed.give_back: if (left := self._left.get(price.each)) is not None: → if False:",
-    "audit._Billed.give_back: self._left[price.each] = max(left + volume, ZERO) → pass",
-    "audit._Billed.give_back: self._left[price.each] = max(left + volume, ZERO) → self._left[price.each] = max(left - volume, ZERO)",
     "audit._PackageAudit._admit: detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)' → detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if False else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)'",
     "audit._PackageAudit._admit: detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)' → detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if True else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)'",
     "audit._PackageAudit._admit: detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)' → detail = f'Act {parsed.act_id!r} is already among the accepted acts (replay blocked)' if key not in self._accepted_acts else f'Duplicate actId {parsed.act_id!r} detected in package (replay blocked)'",
+    "audit._PackageAudit._ask_for_dates: _share(there, alike) → pass",
+    "audit._PackageAudit._ask_for_dates: if any((draw.price.differs_from(billed.highest, rest) for draw in alike)): → if False:",
+    "audit._PackageAudit._ask_for_dates: rest = _volume_of(alike) - there → rest = _volume_of(alike) + there",
+    "audit._PackageAudit._check_correction: if wrong_price is None and wrong_sum is None: → if False:",
+    "audit._PackageAudit._check_correction: if wrong_price is None and wrong_sum is None: → if wrong_price is not None and wrong_sum is None:",
     "audit._PackageAudit._confirmed: if line_no != line.line_no or key not in self.estimate.items: → if False:",
     "audit._PackageAudit._confirmed: if line_no != line.line_no or key not in self.estimate.items: → if line_no != line.line_no and key not in self.estimate.items:",
     "audit._checked: if not ZERO <= vat_rate_pct <= Decimal('100'): → if False:",
@@ -91,7 +98,6 @@
     "linking.EstimateIndex._told_apart: if len(here) == 1: → if len(here) != 1:",
     "linking.EstimateIndex._told_apart: if len(here) == 1: → if len(here) == 2:",
     "linking.EstimateIndex._told_apart: sections = list(dict.fromkeys((item.section or '(no section)' for item in here))) → sections = list(dict.fromkeys((item.section and '(no section)' for item in here)))",
-    "linking.EstimateIndex._told_apart: self._apart[place] = ('', '') → pass",
     "linking.EstimateIndex.why_not_found: apart_by, names = self._told_apart((key, line.section if (key, line.section) in self.in_section else None)) → apart_by, names = self._told_apart((key, line.section if False else None))",
     "linking.EstimateIndex.why_not_found: elif apart_by == 'nothing': → elif False:",
     "linking.EstimateIndex.why_not_found: elif apart_by == 'nothing': → elif True:",
@@ -106,12 +112,31 @@
     "linking.EstimateIndex.why_not_found: if apart_by == 'section' and line.section: → if True:",
     "linking.EstimateIndex.why_not_found: if apart_by == 'section' and line.section: → if apart_by != 'section' and line.section:",
     "linking.EstimateIndex.why_not_found: if apart_by == 'section' and line.section: → if apart_by == 'section' or line.section:",
+    "order._corrections_after_their_acts.place: corrected = ordinary.get(act_key(act.ref_act_id), i) if act.is_storno else i → corrected = ordinary.get(act_key(act.ref_act_id), i) if True else i",
+    "order._corrections_after_their_acts: if not act.is_storno: → if True:",
+    "order.number_order: return [(len(p.lstrip('0')), p.lstrip('0')) if i % 2 else p for i, p in enumerate(parts)] → return [(len(p.lstrip('0')), p.lstrip('0')) if False else p for i, p in enumerate(parts)]",
+    "order.number_order: return [(len(p.lstrip('0')), p.lstrip('0')) if i % 2 else p for i, p in enumerate(parts)] → return [(len(p.lstrip('0')), p.lstrip('0')) if True else p for i, p in enumerate(parts)]",
+    "order.number_order: return [(len(p.lstrip('0')), p.lstrip('0')) if i % 2 else p for i, p in enumerate(parts)] → return [(len(p.lstrip('0')), p.lstrip('0')) if i % 3 else p for i, p in enumerate(parts)]",
     "rules.act_vat: return Breach('VAT_MISMATCH', f'Declared VAT {declared} RUB != expected {expected} RUB at {rate}%' + (f' for works of {on.isoformat()}' if on is not None else ''), _above(declared, expected)) → return Breach('VAT_MISMATCH', f'Declared VAT {declared} RUB != expected {expected} RUB at {rate}%' + (f' for works of {on.isoformat()}' if False else ''), _above(declared, expected))",
     "rules.correction_price: if paid is None: → if True:",
     "rules.correction_price: if paid.left is not None: → if False:",
     "rules.correction_price: source += f', which has {approved.volume(paid.left)} left at the storno price' → pass"
   ],
   "equivalent": [
+    {
+      "module": "provero/audit.py",
+      "line": 585,
+      "function": "_PackageAudit._ask_for_dates",
+      "slip": "if all((work.act.act_date is not None for work in works)): → if False:",
+      "reason": "когда дата есть у всех актов, спрашивать не о чем: без раннего выхода меняется только время"
+    },
+    {
+      "module": "provero/audit.py",
+      "line": 585,
+      "function": "_PackageAudit._ask_for_dates",
+      "slip": "return → pass",
+      "reason": "когда дата есть у всех актов, спрашивать не о чем: без раннего выхода меняется только время"
+    },
     {
       "module": "provero/linking.py",
       "line": 46,

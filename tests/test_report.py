@@ -82,6 +82,7 @@ def test_the_summary_adds_up_and_says_what_the_documents_bear_out() -> None:
 GAPS = {
     "NO_JOURNAL": dict(acts=[_act()], journal=None),
     "NO_ACCEPTED_ACTS": dict(acts=[_act()], journal={RATE: Decimal(1)}),
+    "NO_ACT_DATE": dict(acts=[_act("1", "60"), _act("2", "60")]),
     "GRADE_NOT_STATED": dict(gge=_estimate(grade="B25"), acts=[_act()]),
     "NO_ACT_TOTAL": dict(acts=[_act()]),
     "NO_VAT_ROW": dict(gge=_estimate(rate="20"), acts=[_act()]),
@@ -92,10 +93,11 @@ GAPS = {
 
 @pytest.mark.parametrize("kind", GAPS)
 def test_silence_is_never_read_as_checked(kind: str) -> None:
-    # The act is fine to pay as far as the documents go, and the report says how far they go.
+    # The act is fine to pay as far as the documents go, and the report says how far they go. A date is
+    # asked for when the volume does not suffice for all the acts, so there is a finding already.
     package = {"gge": _estimate(), **GAPS[kind]}
     report = _report(package["gge"], *package["acts"], journal=package.get("journal", ()))
-    assert report["audit"]["findings"] == []
+    assert [f["act_id"] for f in report["audit"]["findings"]] == ["2"] * (kind == "NO_ACT_DATE")
     assert kind in {gap["kind"] for gap in report["audit"]["not_checked"]}
     assert GAPS_RU[kind] in _section(render_shadow_audit_markdown(report), "Что осталось непроверенным")
     assert GAPS_RU[kind].replace("&", "&amp;") in render_shadow_audit_html(report)

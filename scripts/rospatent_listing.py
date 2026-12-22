@@ -40,6 +40,7 @@ ORDER = [
     "provero/kernel.py",
     "provero/audit.py",
     "provero/rules.py",
+    "provero/order.py",
     "provero/linking.py",
     "provero/journal.py",
     "provero/figures.py",

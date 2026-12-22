@@ -5,27 +5,29 @@ milliseconds. This module answers the same question the slow way: exact fraction
 documents, a scan of the estimate for every line. The lab compares the two on every package it makes,
 finding by finding and kopeck by kopeck, so a slip in either shows as a disagreement.
 
-The documents are read by the core's own parsers, and codes, units and grades are compared by its
-normal forms. Everything after that is worked out here again: which position a line means, what the
-journal gives it, which corrections count, how much volume is above the estimate and every amount.
+The documents are read by the core's own parsers, and codes, units, grades and act numbers are compared
+by its normal forms. Everything after that is worked out here again: which position a line means, what
+the journal gives it, which act comes first, which corrections count, how much volume is above the
+estimate, every amount, and what was left unchecked.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 
-from provero.act import ActEntry, KS2Line, ParsedKS2Act, in_order_of_events, parse_ks2_act_full
+from provero.act import KS2Line, ParsedKS2Act, parse_ks2_act_full
 from provero.audit import ConstructionAuditResult
 from provero.estimate import EstimateItem, ParsedEstimate, parse_estimate_full
 from provero.figures import read_figure
 from provero.grades import billed_grade, grade_above, grade_key
 from provero.journal import Journal, JournalRow
 from provero.keys import act_key, code_key, has_no_rate_code, is_rate_code, position_key
+from provero.order import number_order
 from provero.strict_xml import text_sha256
 from provero.unit_normalizer import parse_unit
 
@@ -86,6 +88,7 @@ class Reading:
     volume: Fraction
     price: Fraction
     rounding: Fraction  # what a kopeck of the line's own price is per base unit
+    line: int = 0  # its number in the act
 
 
 def size_of(unit: str, other: str) -> Fraction | None:
@@ -220,12 +223,12 @@ class ReferenceModel:
                 dearest = max(paid, key=lambda r: (r.price, r.rounding), default=_approved(reading.item))
                 worth = kopecks(reading.volume * reading.price)
                 due = worth
-                # What the act bills at the price of this very line goes back at it, and no more.
+                # What the act bills at the price of this very line goes back at it, and no more: the
+                # rest is what the other price can make a difference to.
                 alike = [r.volume for r in (*paid, *back) if r.price == reading.price]
                 own = min(positive(sum(alike, Fraction(0))), -reading.volume)
-                wrong_price = own < -reading.volume and (
-                    _dearer(reading, dearest, reading.volume) or _dearer(dearest, reading, reading.volume)
-                )
+                rest = -reading.volume - own
+                wrong_price = _dearer(reading, dearest, rest) or _dearer(dearest, reading, rest)
                 if wrong_price:
                     due = kopecks((reading.volume + own) * dearest.price - own * reading.price)
                 total = Fraction(line.claimed_total)
@@ -260,6 +263,12 @@ class ReferenceModel:
         volumes = dict(before_package)
         for _, reading in returned:
             volumes[reading.item.key] = volumes.get(reading.item.key, Fraction(0)) + reading.volume
+        left = {
+            i.key: max(_approved(i).volume, before_package.get(i.key, Fraction(0)))
+            - volumes.get(i.key, Fraction(0))
+            for i in self.items
+        }
+        out.gaps |= self._undated(ordinary, corrections, accepted, left)
         for placed in ordinary:
             act = placed.act
             for line, item in zip(act.lines, placed.items, strict=True):
@@ -316,19 +325,16 @@ class ReferenceModel:
         self, texts: Sequence[str], accepted: set[str], matches: Matches, out: Answer
     ) -> tuple[list[Placed], list[Placed]]:
         """The corrections and the ordinary acts that no number stops (R-11, R-12)."""
-        entries: list[ActEntry] = []
+        read: list[tuple[str, ParsedKS2Act]] = []
         for place, text in enumerate(texts, start=1):
             try:
-                entries.append((place, text, parse_ks2_act_full(text)))
-            except ValueError as exc:
-                entries.append((place, text, exc))
+                read.append((text, parse_ks2_act_full(text)))
+            except ValueError:
+                out.add(f"ACT-{place}", 0, "MALFORMED_XML")
         seen: set[str] = set()
         ordinary: list[Placed] = []
         corrections: list[Placed] = []
-        for place, text, act in in_order_of_events(entries):
-            if not isinstance(act, ParsedKS2Act):
-                out.add(f"ACT-{place}", 0, "MALFORMED_XML")
-                continue
+        for text, act in _in_turn(read):
             number, corrected = act_key(act.act_id), act_key(act.ref_act_id)
             if number in accepted | seen:
                 out.add(act.act_id, 0, "DUPLICATE_ACT_ID")
@@ -402,8 +408,46 @@ class ReferenceModel:
             size = size_of(line.unit, item.unit) if item is not None else None
             if item is not None and item.key == key and size is not None:
                 volume, price = Fraction(line.billed_qty) * size, Fraction(line.unit_price) / size
-                found.append(Reading(item, volume, price, KOPECK / size))
+                found.append(Reading(item, volume, price, KOPECK / size, line.line_no))
         return found
+
+    def _undated(
+        self, ordinary: list[Placed], corrections: list[Placed], accepted: set[str], left: dict[str, Fraction]
+    ) -> set[Gap]:
+        """The acts without a date, with their lines, that draw together with other acts on a volume
+        too small for all of them: a date could give it to another. `left` is what the ordinary acts
+        may bill of each position."""
+        named: dict[str, set[int]] = {}
+
+        def share(there: Fraction, asked: Iterable[tuple[ParsedKS2Act, Reading]]) -> None:
+            draws = [(act, r) for act, r in asked if r.volume != 0]
+            whole = sum((abs(r.volume) for _, r in draws), Fraction(0))
+            if 0 < there < whole and len({act.act_id for act, _ in draws}) >= 2:
+                for act, r in draws:
+                    if act.act_date is None:
+                        named.setdefault(act.act_id, set()).add(r.line)
+
+        for key in (item.key for item in self.items):
+
+            def lines(acts: Iterable[Placed], key: str = key) -> list[tuple[ParsedKS2Act, Reading]]:
+                return [(placed.act, r) for placed in acts for r in self._lines_of(placed, key)]
+
+            share(left[key], lines(ordinary))
+            share(self.prior.get(key, Fraction(0)), lines(p for p in corrections if p.number in accepted))
+            for act in ordinary:
+                billed = self._lines_of(act, key)
+                back = lines(p for p in corrections if p.number == act.number)
+                share(sum((r.volume for r in billed), Fraction(0)), back)
+                dearest = max(billed, key=lambda r: (r.price, r.rounding), default=None)
+                for price in {r.price for r in billed}:
+                    there = sum((r.volume for r in billed if r.price == price), Fraction(0))
+                    alike = [(a, r) for a, r in back if r.price == price]
+                    rest = -sum((r.volume for _, r in alike), there)
+                    if dearest and any(
+                        _dearer(r, dearest, rest) or _dearer(dearest, r, rest) for _, r in alike
+                    ):
+                        share(there, alike)
+        return {("NO_ACT_DATE", act, tuple(sorted(lines))) for act, lines in named.items()}
 
     @staticmethod
     def _other_grade(line: KS2Line, item: EstimateItem) -> str | None:
@@ -455,6 +499,31 @@ class ReferenceModel:
             extras = [Fraction(act.printed_gross) - gross for gross in right]
             if all(abs(extra) > SUM_TOLERANCE for extra in extras):
                 out.add(act.act_id, 0, "ACT_TOTAL_MISMATCH", positive(min(extras)))
+
+
+def _in_turn(acts: list[tuple[str, ParsedKS2Act]]) -> Iterator[tuple[str, ParsedKS2Act]]:
+    """The acts by day, those without one after the rest; then by number, by the works they bill and by
+    their text. A correction met before the act it corrects waits for it."""
+
+    def turn(pair: tuple[str, ParsedKS2Act]) -> tuple[object, ...]:
+        text, act = pair
+        works = [(code_key(line.code), line.billed_qty) for line in act.lines]
+        return act.act_date or date.max, act.act_date is None, number_order(act.act_id), works, text
+
+    queue, waiting = sorted(acts, key=turn), []
+    met: set[str] = set()
+    while queue:
+        text, act = queue.pop(0)
+        number, corrected = act_key(act.act_id), act_key(act.ref_act_id)
+        to_come = {act_key(other.act_id) for _, other in queue if not other.is_storno} - met
+        if act.is_storno and corrected in to_come:
+            waiting.append((text, act))
+            continue
+        yield text, act
+        if not act.is_storno and number not in met:
+            met.add(number)
+            queue = [w for w in waiting if act_key(w[1].ref_act_id) == number] + queue
+            waiting = [w for w in waiting if act_key(w[1].ref_act_id) != number]
 
 
 def _decimal(value: Fraction) -> Decimal:

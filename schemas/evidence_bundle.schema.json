@@ -43,6 +43,7 @@
                 "enum": [
                   "NO_JOURNAL",
                   "NO_ACCEPTED_ACTS",
+                  "NO_ACT_DATE",
                   "GRADE_NOT_STATED",
                   "NO_ACT_TOTAL",
                   "NO_VAT_ROW",

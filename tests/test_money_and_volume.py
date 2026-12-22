@@ -16,7 +16,6 @@ from typing import Any
 
 import pytest
 
-from provero.act import in_order_of_events
 from provero.gge_parser import (
     ConstructionAuditResult,
     JournalRow,
@@ -29,6 +28,7 @@ from provero.kernel import ProveroKernel, journal_sha256
 from provero.messages_ru import detail_ru
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
+from provero.order import in_order_of_events
 from provero.wdl import WDLContract
 from reliability_lab.oracle import disagreements
 from reliability_lab.properties import line_money_violations, relation_violations
@@ -233,15 +233,139 @@ def test_the_later_act_goes_above_the_estimate_whatever_the_order_of_files() -> 
         assert _money(_audit(_estimate(), *acts)) == [("КС2-10", "DOUBLE_BILLING", Decimal("2000.00"))]
 
 
-def test_without_a_date_the_order_given_stands() -> None:
-    dated, undated = _act("1", _line("1", "1.00"), day="2025-10-31"), _act("2", _line("1", "1.00"))
-    broken = "<KS2Act"
-    entries = [
-        (1, undated, parse_ks2_act_full(undated)),
-        (2, broken, ValueError()),
-        (3, dated, parse_ks2_act_full(dated)),
+def _undated(result: ConstructionAuditResult) -> list[tuple[str, tuple[int, ...]]]:
+    """The acts and lines the answer says would need a date."""
+    return [(gap.act_id, gap.lines) for gap in result.not_checked if gap.kind == "NO_ACT_DATE"]
+
+
+def test_acts_without_dates_go_by_number_after_the_dated_ones() -> None:
+    texts = {
+        "ten": _act("КС2-10", _line("1", "1.00")),
+        "nine": _act("КС2-9", _line("1", "1.00")),
+        "broken": "<KS2Act",
+        "back": _act("К", _line("-1", "1.00"), day="2025-01-01", corrects="КС2-10"),
+        "late": _act("КС2-11", _line("1", "1.00"), day="2025-12-31"),
+        "early": _act("КС2-12", _line("1", "1.00"), day="2025-10-31"),
+    }
+
+    def read(text: str) -> Any:
+        return ValueError() if text == "<KS2Act" else parse_ks2_act_full(text)
+
+    for names in itertools.permutations(texts):
+        entries = [(place, texts[name], read(texts[name])) for place, name in enumerate(names, start=1)]
+        # A correction waits for its act, and a file that is no act stands last.
+        assert [names[place - 1] for place, _, _ in in_order_of_events(entries)] == [
+            *("early", "late", "nine", "ten", "back", "broken")
+        ]
+
+
+def test_an_act_waits_only_for_the_act_it_corrects() -> None:
+    def order(*texts: str) -> list[str]:
+        entries = [(place, text, parse_ks2_act_full(text)) for place, text in enumerate(texts, start=1)]
+        return [act.act_id for _, _, act in in_order_of_events(entries) if not isinstance(act, Exception)]
+
+    line = _line("1", "1.00")
+    back = _act("К1", _line("-1", "1.00"), day="2025-01-31", corrects="К2")
+    # Some exports fill the reference in for an ordinary act too: it is no correction for that.
+    refers = back.replace(' actType="STORNO"', "").replace('"-1', '"1').replace("К1", "1")
+    assert order(_act("К2", line, day="2025-02-28"), refers) == ["1", "К2"]
+    # A correction of a correction is refused whenever it comes (R-12), so it keeps its day.
+    other = _act("К2", _line("-1", "1.00"), day="2025-02-28", corrects="3")
+    assert order(other, back) == ["К1", "К2"]
+    assert order(_act("3", line, day="2025-03-31"), other, back) == ["К1", "3", "К2"]
+    # Letters go as in a dictionary, figures as numbers.
+    assert order(*[_act(number, line) for number in ("Б-2", "Б-010", "АБ-10", "Б-1")]) == [
+        *("АБ-10", "Б-1", "Б-2", "Б-010")
     ]
-    assert in_order_of_events(entries) == entries
+
+
+def test_without_dates_the_order_of_files_decides_nothing_either() -> None:
+    # 70 and 50 of 100: twenty are too many, and whichever file comes first, the question is to act 10.
+    two, ten = _act("2", _line("70", "100.00")), _act("10", _line("1", "1.00"), _line("49", "100.00"))
+    for acts in itertools.permutations((two, ten)):
+        result = _audit(_estimate(), *acts)
+        assert _money(result) == [("10", "DOUBLE_BILLING", Decimal("2000.00"))]
+        # The dates may turn it to act 2, and the answer says so.
+        assert _undated(result) == [("2", (1,)), ("10", (1, 2))]
+    # An act that says when it was drawn up stands before one that does not.
+    dated = _act("10", _line("50", "100.00"), day="2025-10-31")
+    for acts in itertools.permutations((two, dated)):
+        result = _audit(_estimate(), *acts)
+        assert _money(result) == [("2", "DOUBLE_BILLING", Decimal("2000.00"))]
+        assert _undated(result) == [("2", (1,))]
+
+
+@pytest.mark.parametrize(
+    "acts, journal",
+    [
+        ([_act("1", _line("60", "100.00")), _act("2", _line("40", "100.00"))], 0),  # enough for both
+        ([_act("1", _line("60", "100.00")), _act("2", _line("40", "100.00"))], 100),  # nothing is left
+        ([_act("1", _line("60", "100.00"), _line("60", "100.00"))], 0),  # one act alone goes above
+        ([_act("1", _line("120", "100.00")), _act("2", _line("0", "100.00"))], 0),  # the other bills nothing
+        ([_act(str(n), _line("60", "100.00"), day=f"2025-0{n}-01") for n in (1, 2)], 0),  # dated
+    ],
+)
+def test_a_date_is_asked_for_only_where_it_changes_the_answer(acts: list[str], journal: int) -> None:
+    for order in itertools.permutations(acts):
+        assert _undated(_audit(_estimate(), *order, journal={RATE: Decimal(journal)})) == []
+
+
+def test_corrections_without_dates_share_what_there_is_to_return() -> None:
+    gge = _estimate(qty="200", price="100.00")
+    act = _act("А", _line("5", "90.00"), _line("10", "100.00"), day="2025-10-31")
+
+    def back(qty: str, price: str, corrects: str, *days: str) -> list[str]:
+        days = days or ("", "")
+        return [
+            _act(f"К{n}", _line(f"-{qty}", price), day=day, corrects=corrects)
+            for n, day in enumerate(days, start=1)
+        ]
+
+    accepted, journal = {"СТАРЫЙ"}, {RATE: Decimal(10)}
+    for qty, price, corrects, rule in (
+        ("8", "100.00", "А", "STORNO_EXCEEDS_REF_ACT"),  # 16 of the 15 the act bills
+        ("3", "90.00", "А", "STORNO_PRICE_MISMATCH"),  # 6 of the 5 it bills at this price
+        ("6", "100.00", "СТАРЫЙ", "EXCESSIVE_STORNO"),  # 12 of the 10 in the journal
+    ):
+        for files in itertools.permutations([act, *back(qty, price, corrects)]):
+            result = _audit(gge, *files, journal=journal, accepted=accepted)
+            assert [(who, kind) for who, kind, _ in _money(result)] == [("К2", rule)]
+            assert _undated(result) == [("К1", (1,)), ("К2", (1,))]
+        # With dates the later correction answers, and nothing is left to ask.
+        dated = back(qty, price, corrects, "2025-12-31", "2025-11-30")
+        result = _audit(gge, act, *dated, journal=journal, accepted=accepted)
+        assert [(who, kind) for who, kind, _ in _money(result)] == [("К1", rule)]
+        assert _undated(result) == []
+
+
+def test_a_correction_is_held_to_the_highest_price_only_for_what_its_own_does_not_cover() -> None:
+    # Five are billed at 90. One correction returns them, the other a ten-thousandth of a cubic metre
+    # more: at the highest price it is a tenth of a kopeck, whichever of the two comes first.
+    gge = _estimate(qty="200", price="100.00")
+    act = _act("А", _line("5", "90.00"), _line("10", "100.00"))
+    for whole, rest in (("К1", "К2"), ("К2", "К1")):
+        backs = [_act(whole, _line("-5", "90.00"), corrects="А")]
+        backs.append(_act(rest, _line("-0.0001", "90.00", "-0.01"), corrects="А"))
+        result = _audit(gge, act, *backs)
+        assert result.verdict == "VERIFIED" and _undated(result) == []
+
+
+def test_kopecks_held_back_in_every_line_of_a_correction_add_up() -> None:
+    # Each of sixty lines returns two kopecks less, as much as rounding may explain; the act returns
+    # a ruble and twenty kopecks less than it was paid.
+    act, back = _act("А", _line("60", "100.00")), [_line("-1", "100.00", "-99.98")] * 60
+    result = _audit(_estimate(), act, _act("К", *back, corrects="А"))
+    assert _money(result) == [("К", "ACT_ARITHMETIC_DRIFT", Decimal("1.20"))]
+
+
+def test_of_two_acts_with_one_number_the_same_is_checked_in_any_order() -> None:
+    fair, dear = _act("5", _line("10", "100.00")), _act("5", _line("10", "130.00"))
+    answers = [_money(_audit(_estimate(), *acts)) for acts in itertools.permutations((fair, dear))]
+    assert answers[0] == answers[1] and ("5", "DUPLICATE_ACT_ID", Decimal("0.00")) in answers[0]
+    # The one with a date comes first here as well.
+    dated = _act("5", _line("10", "130.00"), day="2025-10-31")
+    for acts in itertools.permutations((fair, dated)):
+        assert ("5", "PRICE_OVERCHARGE", Decimal("300.00")) in _money(_audit(_estimate(), *acts))
 
 
 # ---- The journal in its own units ----------------------------------------------------------------------
