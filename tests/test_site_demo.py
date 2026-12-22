@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -137,7 +138,8 @@ def test_a_visitor_sees_the_reason_in_russian_when_a_file_does_not_fit(tmp_path:
 
 
 def test_a_text_of_a_visitors_file_stays_text(tmp_path: Path) -> None:
-    script = "<img src=x onerror=alert(1)>"
+    # Windows allows no angle brackets in a file name; a browser takes any name the visitor's system has.
+    script = "<img src=x onerror=alert(1)>" if os.name != "nt" else "акт & ещё один"
     act = tmp_path / f"{script}.xml"
     act.write_text(
         '<KS2Act actId="&lt;img src=x onerror=alert(1)&gt;"><Line code="ГЭСН06-01-019-01" unit="т" '
@@ -147,7 +149,7 @@ def test_a_text_of_a_visitors_file_stays_text(tmp_path: Path) -> None:
     answer = build_site.demo_answer({"package": "overpaid", "acts": [str(act)]})
     for page in (answer["html"], answer["report"]):
         assert "<img" not in page and "<script" not in page and "&lt;img src=x" in page
-    assert f"'{script}.xml'" in answer["command"]  # the page writes it as text, not as HTML
+    assert f"{script}.xml'" in answer["command"]  # the page writes it as text, not as HTML
 
 
 def test_what_the_page_folds_away_is_in_the_report() -> None:
