@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import os
 
 import pytest
 
@@ -25,6 +26,7 @@ def test_a_slip_changes_one_line_and_leaves_a_module_that_reads() -> None:
         assert right != wrong and mutant.where and mutant.line > 0
 
 
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="the tool forks a process for every slip")
 def test_a_check_that_fails_without_a_slip_judges_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mutation, "_tests_fail", lambda: True)
     with pytest.raises(RuntimeError, match="The tests find a slip in provero/order.py as it is"):

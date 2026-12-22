@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: astra-check scale speed differential mutation install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
+.PHONY: astra-check astra-image scale speed differential mutation install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
 	site site-check examples deck submission docker-smoke hooks clean
 
 # Tools only from hash-pinned locks, the package itself on top without dependencies (requirements/README.md).
@@ -28,8 +28,9 @@ types:
 security:
 	$(PYTHON) -m bandit -r provero provero_ai -ll -q
 
+# A text read or written without its encoding is an error here: on Windows it would be cp1252.
 test:
-	$(PYTHON) -m pytest
+	$(PYTHON) -X warn_default_encoding -W error::EncodingWarning -m pytest
 
 # The 1 050-case lab with CI gates; the committed report is left alone (see lab-report).
 bench:
@@ -136,8 +137,14 @@ docker-smoke:
 
 # Astra Linux 1.8 with Python 3.11 from its own repository: the core on the system Python with nothing
 # installed, then the whole test suite. Behind a TLS-inspecting proxy add the proxy and its certificate
-# through ASTRA_DOCKER_ARGS (see scripts/astra_check.sh).
+# through ASTRA_DOCKER_ARGS (see scripts/astra_check.sh). `make astra-image ASTRA_TAR=<file>` pulls the image and
+# keeps it as a file: CI has it in the cache, for the registry does not always answer the runners.
 ASTRA_IMAGE := registry.astralinux.ru/astra/ubi18@sha256:786169c9a41bfd3de0f5096f7c9e392abc0514284f780f15f6d2192658fa917a
+astra-image:
+	docker pull $(ASTRA_IMAGE)
+	docker tag $(ASTRA_IMAGE) provero-astra:pinned
+	docker save --output $(ASTRA_TAR) provero-astra:pinned
+
 astra-check:
 	docker run --rm $(ASTRA_DOCKER_ARGS) -v "$(CURDIR)":/src:ro $(ASTRA_IMAGE) sh /src/scripts/astra_check.sh
 

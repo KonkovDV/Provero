@@ -682,7 +682,7 @@ def _ask(child: str, tree: Path, corpus_file: Path, asked: Any) -> Any:
     done = subprocess.run(  # nosec B603
         [sys.executable, "-S", "-c", child, str(tree), str(corpus_file), json.dumps(asked)],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=False,
     )
     if done.returncode:
@@ -701,7 +701,7 @@ def _changed(before: list[Outcome], after: list[Outcome]) -> list[int]:
 
 def _revision(rev: str) -> str:
     out = subprocess.run(  # nosec B603 B607
-        ["git", "-C", str(ROOT), "rev-parse", "--short", rev], capture_output=True, text=True, check=True
+        ["git", "-C", str(ROOT), "rev-parse", "--short", rev], capture_output=True, encoding="utf-8", check=True
     )
     return out.stdout.strip()
 
@@ -711,7 +711,7 @@ def _working_copy() -> str:
     dirty = subprocess.run(  # nosec B603 B607
         ["git", "-C", str(ROOT), "status", "--porcelain", "--", "provero"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     ).stdout.strip()
     return _revision("HEAD") + ("+изменения" if dirty else "")

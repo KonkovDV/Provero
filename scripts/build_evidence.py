@@ -87,7 +87,7 @@ def collected_tests() -> int:
         [sys.executable, "-m", "pytest", "--collect-only", "-q", "-o", "addopts=", "-p", "no:cacheprovider"],
         cwd=ROOT,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=False,
     )
     # The summary is a line of its own, near the end. Matching at the start of each line keeps the

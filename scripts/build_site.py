@@ -633,7 +633,7 @@ def build_info() -> dict[str, str]:
     if not sha:
         try:
             sha = subprocess.run(
-                ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
+                ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, encoding="utf-8", check=True
             ).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             sha = ""

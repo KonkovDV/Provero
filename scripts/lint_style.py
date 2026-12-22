@@ -255,7 +255,7 @@ def tracked_files(root: Path) -> list[str]:
         ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
         cwd=root,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     )
     return sorted({line for line in result.stdout.splitlines() if line})

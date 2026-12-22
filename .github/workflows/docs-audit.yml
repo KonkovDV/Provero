@@ -47,8 +47,9 @@ jobs:
           mypy provero provero_ai reliability_lab site/demo.py
           bandit -r provero provero_ai -ll
 
+      # A text read or written without its encoding is an error here: on Windows it would be cp1252.
       - name: Run unit, integration & adversarial regression test suite (pytest)
-        run: pytest -v
+        run: python -X warn_default_encoding -W error::EncodingWarning -m pytest -v
 
       # OneScript runs the 1C language without the 1C platform: the module that accepts the protocol is
       # run on genuine, edited, resealed and misdirected protocols of the program. Pinned by SHA-256.
@@ -186,7 +187,7 @@ jobs:
   astra-linux:
     name: Astra Linux 1.8, system Python 3.11
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 50
     permissions:
       contents: read
     steps:
@@ -195,10 +196,32 @@ jobs:
         with:
           persist-credentials: false
 
-      # The image of Astra Linux 1.8 from its vendor's registry, pinned by digest in the Makefile:
-      # Python 3.11 from the Astra repository, the core with nothing installed, then the test suite.
+      # The registry of the vendor may not answer a runner for a quarter of an hour. The image, pulled by
+      # its digest once, stays in the cache: a red job then means a failed check, not a lost connection.
+      - name: Read the digest of the image from the Makefile
+        id: image
+        run: echo "digest=$(sed -n 's/^ASTRA_IMAGE := .*@sha256://p' Makefile)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Astra Linux image
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/astra
+          key: astra-ubi18-${{ steps.image.outputs.digest }}
+
+      - name: Take the image from the cache or pull it
+        run: |
+          tar="$RUNNER_TEMP/astra/image.tar"
+          mkdir -p "$RUNNER_TEMP/astra"
+          for pause in 30 60 0; do
+            [ -f "$tar" ] && break
+            timeout 600 make astra-image ASTRA_TAR="$tar" || { rm -f "$tar"; sleep "$pause"; }
+          done
+          docker load --input "$tar"
+
+      # Pinned by digest in the Makefile. Python 3.11 from the Astra repository, the core with nothing
+      # installed, then the test suite.
       - name: Core and tests on Astra Linux 1.8
-        run: make astra-check
+        run: make astra-check ASTRA_IMAGE=provero-astra:pinned
 
   windows:
     name: MVK tests on Windows (Python 3.12)
