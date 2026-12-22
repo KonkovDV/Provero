@@ -378,7 +378,7 @@ def _month_by_month(
         if month.verdict != "VERIFIED":
             break  # it is not accepted, and the package counts its volume
         rows += [
-            JournalRow(line.code, line.billed_qty, line.section, line.estimate_position, unit=line.unit)
+            JournalRow(line.code, line.billed_qty, line.section, line.estimate_position, line.name, line.unit)
             for line in act.lines
         ]
         accepted.add(act.act_id)
@@ -401,9 +401,10 @@ def copy_violations(
     if "known_prior_act_ids" in settings and settings["known_prior_act_ids"] is not None:
         settings["known_prior_act_ids"] = set(known)
     copy = audit_construction_package(estimate, copies, **settings)
-    # The rate and the day of acceptance that only 1C knows are not in the copy: the VAT row of an act
-    # of a few roubles may then get another answer.
-    aside = {"VAT_MISMATCH"} if settings.get("vat_rate_pct") or settings.get("accepted_on") else set()
+    # The rate and the day of acceptance that only 1C knows are not in the copy: the VAT row and the total
+    # with VAT of an act of a few roubles may then get another answer.
+    known_to_1c = settings.get("vat_rate_pct") or settings.get("accepted_on")
+    aside = {"ACT-VAT", "ACT-GROSS"} if known_to_1c else set()
     number = {text_sha256(text): str(place) for place, text in enumerate(acts)}
     number |= {text_sha256(text): str(place) for place, text in enumerate(copies)}
     ids = {act_key(str(a["act_id"])): number[str(a["sha256"])] for r in (res, copy) for a in r.checked_acts}
@@ -411,7 +412,7 @@ def copy_violations(
     def shape(answer: ConstructionAuditResult) -> Counter[tuple[str, str, int, str]]:
         return Counter(
             (f.finding_type, ids.get(act_key(f.act_id), ""), f.line_no, f.gge_code)
-            for f in answer.findings if f.finding_type not in aside
+            for f in answer.findings if f.gge_code not in aside
         )  # fmt: skip
 
     lost, new = shape(res) - shape(copy), shape(copy) - shape(res)

@@ -418,15 +418,15 @@ class _PackageAudit:
             work.model_matches.append(_match_record(line, item))
         if item is None:
             finding_type, detail = self.index.why_not_found(line)
-            self._add(work, Breach(finding_type, detail, max(asked, ZERO_RUB)), line.code, line.line_no)
+            self._add(work, Breach(finding_type, detail, max(asked, ZERO_RUB)), line.work, line.line_no)
             return
         worth = to_kopeck(line.billed_qty * line.unit_price)
         wrong_sum = line_arithmetic(line, worth)
         sizes = common_base(line.unit, item.unit)
         if sizes is None:
-            self._add(work, wrong_sum, line.code, line.line_no)
+            self._add(work, wrong_sum, line.work, line.line_no)
             left = asked if wrong_sum is None else asked - wrong_sum.rub
-            self._add(work, units_do_not_convert(line, item, left), line.code, line.line_no)
+            self._add(work, units_do_not_convert(line, item, left), line.work, line.line_no)
             return
         reading = _Reading(
             line,
@@ -449,7 +449,7 @@ class _PackageAudit:
     def _check_billed(self, work: _ActInWork, reading: _Reading) -> None:
         """A line of an ordinary act: price, volume and grade, each on what the rules before it left."""
         line, position, price, volume, worth, wrong_sum, grade = reading
-        approved, code, line_no = position.approved, line.code, line.line_no
+        approved, code, line_no = position.approved, line.work, line.line_no
         owed = line.claimed_total if wrong_sum is None else line.claimed_total - wrong_sum.rub
         dear = price_above(approved, price, volume, owed)
         if dear is not None:
@@ -472,7 +472,7 @@ class _PackageAudit:
     def _check_correction(self, work: _ActInWork, reading: _Reading) -> None:
         """A line of a correction: it returns volume only when its price, grade and volume hold."""
         line, position, price, volume, worth, wrong_sum, grade = reading
-        act, corrected, code, line_no = work.act, work.corrected, line.code, line.line_no
+        act, corrected, code, line_no = work.act, work.corrected, line.work, line.line_no
         approved, key = position.approved, position.approved.item.key
         billed = _Billed() if corrected is None else self._bill(corrected).setdefault(key, _Billed())
         paid = billed.paid(price)
@@ -556,8 +556,8 @@ class _PackageAudit:
             if item.key in journal.other_unit:
                 breach = journal_unit_does_not_convert(item, volumes_text(journal.other_unit[item.key]))
                 self._add(work, breach, item.code, act_id="KS6A")
-        # Journal rows without a code that no position takes may be this very work.
-        nameless = bool(journal.nameless) and not is_rate_code(line.code)
+        # Journal rows that no position takes may be this very work, unless rate codes tell them apart.
+        nameless = bool(journal.nameless) and not (is_rate_code(line.code) and item.code)
         if nameless and not self._doubted_nameless:
             self._doubted_nameless = True
             self._add(work, journal_volume_nameless(volumes_text(journal.nameless)), "--", act_id="KS6A")

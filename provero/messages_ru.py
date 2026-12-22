@@ -140,6 +140,36 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Кода работ {code} нет в утверждённой смете",
         ),
         (
+            rf"^Work code (?P<code>{_Q}) is absent from approved estimate, which has no rate codes$",
+            "Кода работ {code} нет в смете: у её позиций нет шифров, а наименование строки ни с одной из них "
+            "не совпало. Если акт составлен по локальной смете, проверяйте его по ней",
+        ),
+        (
+            rf"^Work (?P<name>{_Q}) of estimate position '' is absent from approved estimate$",
+            "Работы {name} в смете нет, а номера позиции по смете в строке акта нет",
+        ),
+        (
+            rf"^Work '' of estimate position (?P<number>{_Q}) is absent from approved estimate$",
+            "Позиции с номером {number} в смете нет или таких позиций несколько, а наименования работы в "
+            "строке акта нет",
+        ),
+        (
+            rf"^Work (?P<name>{_Q}) of estimate position (?P<number>{_Q}) is absent from approved estimate$",
+            "Работы {name} в смете нет ни под номером {number}, ни под другим",
+        ),
+        (
+            rf"^Estimate position (?P<key>{_Q}) is (?P<approved>{_Q}), and KS-2 line cites it for "
+            rf"(?P<billed>{_Q})$",
+            "Позиция сметы {key} — это {approved}, а в строке акта с её номером стоит {billed}. Если работа "
+            "одна, наименование в акте должно быть таким же, как в смете",
+        ),
+        (
+            rf"^KS-2 line (?P<billed>{_Q}) fits several estimate positions \((?P<names>.+)\); "
+            r"it must cite the number of one$",
+            "Строке акта {billed} подходит несколько позиций сметы ({names}): в ней нужны раздел и номер "
+            "позиции из сметы",
+        ),
+        (
             rf"^KS-2 line has no rate code \((?P<code>{_Q})\) to match the approved estimate$",
             "В строке акта нет шифра расценки (стоит {code}): сопоставить её со сметой нельзя",
         ),
@@ -255,9 +285,11 @@ _RULES: tuple[_Wording, ...] = tuple(
             "по разделам и номерам позиций сметы",
         ),
         (
-            r"^KS-6a volume (?P<volumes>.+) of rows without a rate code matches no estimate position$",
-            "В журнале КС-6а объём {volumes} записан строками без шифра, и номер позиции по смете у них не "
-            "указан или не найден: прошлый объём не учесть, повторное предъявление не проверить",
+            r"^KS-6a volume (?P<volumes>.+) of rows without a rate code of the estimate matches no "
+            r"estimate position$",
+            "В журнале КС-6а объём {volumes} записан строками без шифра из сметы, и по номеру позиции и "
+            "наименованию они в смете не найдены: прошлый объём не учесть, повторное предъявление не "
+            "проверить",
         ),
         (
             rf"^KS-6a volume (?P<volumes>.+) of estimate position (?P<key>{_Q}) does not convert to "
@@ -659,7 +691,14 @@ _RULES: tuple[_Wording, ...] = tuple(
             rf"^Duplicate estimate item code (?P<code>{_Q}) in section (?P<section>{_Q})$",
             "код позиции {code} повторяется в разделе {section}",
         ),
-        (r"^Estimate <(?P<tag>[^>]+)> missing required code / <Code>$", "у позиции сметы <{tag}> нет кода"),
+        (
+            rf"^Estimate item number (?P<number>{_Q}) missing required <Code>$",
+            "у позиции сметы с номером {number} нет шифра (элемента <Code>)",
+        ),
+        (
+            r"^Estimate <(?P<tag>[^>]+)> has neither a rate code nor a name$",
+            "у позиции сметы <{tag}> нет ни шифра, ни наименования",
+        ),
         (
             r"^Missing price or Cost for estimate item (?P<code>.+)$",
             "у позиции сметы {code} нет цены и стоимости",

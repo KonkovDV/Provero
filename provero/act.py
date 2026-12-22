@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from provero.figures import ZERO, exact, read_figure
+from provero.keys import has_no_rate_code
 from provero.strict_xml import attribute, attribute_fields, field_map, parse_xml, tag_key
 
 ACT_QTY_FIELDS = ("qty", "quantity")
@@ -101,6 +102,12 @@ class KS2Line:
     grade_stated: bool = True
     # «Номер позиции по смете» of the act: the fallback when the line has no rate code.
     estimate_position: str = ""
+
+    @property
+    def work(self) -> str:
+        """What a finding calls the line's work: its rate code, or the position it cites instead."""
+        by_number = has_no_rate_code(self.code) and self.estimate_position
+        return f"№ {self.estimate_position}" if by_number else self.code
 
 
 @dataclass(frozen=True)

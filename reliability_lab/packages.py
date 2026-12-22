@@ -2,8 +2,9 @@
 
 A package is an estimate of a few positions, by the Minstroy schema or in the plain XML, a journal, and
 acts that bill the positions in units of their own, at prices rounded to the kopeck, up to the approved
-volume. Rates repeat in a section at two prices, codes come in several spellings or not at all,
-corrections name acts of the package and accepted ones. In half of the packages nothing is wrong, and the check must let every one of them
+volume. Rates repeat in a section at two prices, codes come in several spellings or not at all, as in a
+contract estimate, where a number and a name stand for them, corrections name acts of the package and
+accepted ones. In half of the packages nothing is wrong, and the check must let every one of them
 through. In the others slips come now and then or on every other line: a price, a sum, a unit, a grade,
 a code, a number of an act, a volume past the estimate, a total or VAT that does not add up. Many of
 them stand right at a tolerance or a kopeck past it. What a slip deserves is not decided here: the
@@ -31,6 +32,8 @@ SPELLINGS = {rate: (rate, rate.lower(), rate.replace("Н", "Н ").replace("Р", 
 # What stands in the code column of a work without a rate: the act and the estimate need not agree.
 SPELLINGS |= {"дог. цена": ("дог. цена", "Дог. цена", "КП"), "--": ("--", "—", "")}
 STRANGER = "ГЭСН77-01-001-01"  # a rate of another estimate
+# The works of positions without a rate: some have one name, and some names begin another one.
+NAMES = ("Кровля", "Кровля, этап 2", "Окна ПВХ 1,5х2", "Окна", "Ограждение")
 # Units of one measure and how many of the base unit each holds.
 MEASURES: tuple[tuple[tuple[str, Decimal], ...], ...] = tuple(
     tuple((unit, Decimal(size)) for unit, size in units)
@@ -62,6 +65,7 @@ class Position:
     section: str
     number: str
     grade: str
+    name: str = "Работа"
     left: Decimal = ZERO
     paid: Decimal = ZERO
 
@@ -130,14 +134,16 @@ class _Maker:
         rng = self.rng
         sections = rng.choice((("",), ("1", "2"), ("1", "2", "")))
         by_section = "" not in sections and rng.random() < 0.5  # each section counts from 1 again
+        codes = ("--",) if rng.random() < 0.15 else (*RATES, *RATES, "дог. цена", "--")
         found: list[Position] = []
         for place in range(1, rng.randint(2, 6)):
             section = rng.choice(sections)
             number = 1 + sum(p.section == section for p in found) if by_section else place
             measure = rng.randrange(len(MEASURES))
             unit, size = rng.choice(MEASURES[measure])
+            code = rng.choice(codes)
             position = Position(
-                rng.choice((*RATES, *RATES, "дог. цена", "--")),
+                code,
                 unit,
                 size,
                 measure,
@@ -146,6 +152,7 @@ class _Maker:
                 section,
                 "" if self.slip(0.1) else str(number),
                 rng.choice(("", "", *GRADES)),
+                rng.choice(NAMES) if code == "--" else "Работа",
             )
             found.append(position)
             if rng.random() < 0.25:  # the rate again: at the same price, a few kopecks off, or at another
@@ -173,7 +180,7 @@ class _Maker:
                     ("Num", p.number),
                     ("Prefix", p.code.removesuffix(figures)),
                     ("Code", figures),
-                    ("Name", f"Работа {p.grade}"),
+                    ("Name", f"{p.name} {p.grade}"),
                     ("Quantity", p.qty / 2),
                     ("QuantityTotal", p.qty),
                     ("Unit", p.unit),
@@ -196,7 +203,8 @@ class _Maker:
         index = self.rng.choice((None, None, None, Decimal("9.5")))  # to the base prices of the document
         sections: dict[str, str] = {}
         for p in self.positions:
-            fields = {"code": p.code, "name": "Работа", "unit": p.unit, "qty": p.qty}
+            code = self._spelled(p.code) if p.code == "--" else p.code
+            fields = {"code": code, "name": p.name, "unit": p.unit, "qty": p.qty}
             stated, beside = self._stated_price(p, index)
             item = _tag("Item", {**fields, **stated, "number": p.number, "grade": p.grade}, beside)
             sections[p.section] = sections.get(p.section, "") + item
@@ -251,11 +259,15 @@ class _Maker:
                     qty,
                     rng.choice(("", "8")) if self.slip(0.3) else p.section,
                     "" if self.slip(0.4) else p.number,
+                    self._called(p) if as_rows else "",
                     unit="компл" if as_rows and self.slip(0.1) else unit,
                 )
             )
         if rng.random() < 0.2:  # a work of another estimate, and one written down with no volume
-            rows.append(JournalRow(STRANGER, Decimal(3), rng.choice(("", "1")), rng.choice(("", "5"))))
+            # Only its rate tells it from the works of this estimate, and that takes rates in both.
+            told_apart = any(p.code != "--" for p in self.positions) or self.noise
+            volume = Decimal(3) if told_apart else ZERO
+            rows.append(JournalRow(STRANGER, volume, rng.choice(("", "1")), rng.choice(("", "5"))))
             rows.append(JournalRow(rng.choice(self.positions).code, ZERO, unit="компл" if as_rows else ""))
         if self.slip(0.1):
             rows.append(
@@ -294,6 +306,20 @@ class _Maker:
 
     def _spelled(self, code: str) -> str:
         return self.rng.choice(SPELLINGS.get(code, (code,)))
+
+    def _called(self, p: Position, grade: str = "") -> str:
+        """The name of a work in an act or in a journal: the estimate's, word for word or with more after
+        it, none at all beside a number, and by a slip that of another work."""
+        rng = self.rng
+        name = f"{p.name} {p.grade}" if self.by_schema and p.grade else p.name
+        if self.slip(0.1):
+            name = rng.choice(NAMES)
+        if grade and not self.by_schema:
+            name = f"{name} {grade}"
+        elif rng.random() < 0.4:
+            more = (name.lower(), name.replace(",", " -")) if not p.number else ("", f"{name}, захватка 3")
+            name = rng.choice(more)
+        return name
 
     # --- the lines ---
 
@@ -380,7 +406,9 @@ class _Maker:
             stated = (
                 rng.choice(GRADES[p.grade]) if self.slip(0.3) else rng.choice((p.grade, GRADES[p.grade][0]))
             )
-            fields.update({"grade": stated} if rng.random() < 0.8 else {"name": f"Работа {stated}"})
+            fields.update({"grade": stated} if rng.random() < 0.8 else {"name": self._called(p, stated)})
+        if p.code == "--" and "name" not in fields:
+            fields["name"] = self._called(p)
         return _tag("Line", fields)
 
     # --- the acts ---

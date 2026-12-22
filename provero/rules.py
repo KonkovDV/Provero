@@ -369,10 +369,10 @@ def journal_volume_unplaced(code: str, volumes: str, same_code: Iterable[Estimat
 
 
 def journal_volume_nameless(volumes: str) -> Breach:
-    """R-21 for journal rows without a rate code that no position takes."""
+    """R-21 for journal rows that no position takes and no rate code tells from the billed work."""
     return Breach(
         "KS6A_UNPLACED_VOLUME",
-        f"KS-6a volume {volumes} of rows without a rate code matches no estimate position",
+        f"KS-6a volume {volumes} of rows without a rate code of the estimate matches no estimate position",
     )
 
 

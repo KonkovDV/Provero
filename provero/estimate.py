@@ -10,6 +10,8 @@ price and the volume nor agrees with them is named in the answer: it may be a co
 
 Sections keep the volumes of one rate apart. A rate repeated in one section is one item with the
 volumes added, or, at different prices, several items told apart by the position number an act cites.
+A position may have no rate code at all: a contract estimate (Order 841/pr) names its works by a number
+and in words. Such positions are never put together.
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from provero.figures import (
     to_kopeck,
 )
 from provero.grades import GRADE_IN_NAME, grade_key
-from provero.keys import code_key, is_rate_code, position_key
+from provero.keys import code_key, has_no_rate_code, is_rate_code, name_key, position_key
 from provero.strict_xml import (
     attribute,
     child_element,
@@ -116,7 +118,7 @@ _ONE = Decimal(1)
 class EstimateItem:
     """An approved position, or several of one price put together."""
 
-    code: str
+    code: str  # "" for a position without a rate code
     name: str
     unit: str
     material_grade: str
@@ -128,8 +130,9 @@ class EstimateItem:
     # The numbers of the other positions this item stands for: one rate given several times in a
     # section at one price (`one_item_per_price`).
     more_positions: tuple[str, ...] = ()
-    # What tells the item apart from another one of the same rate and section: its position number,
-    # or its place among them, «(2)», when the estimate gives them no numbers of their own.
+    # What tells the item apart from another one of the same rate and section, or from the others
+    # without a code: its position number, or its place among them, «(2)», when the estimate gives them
+    # no numbers of their own.
     variant: str = ""
     # The names of the figures it states and the price is taken without: perhaps a coefficient or a
     # surcharge. A total that is not the price by the volume is among them.
@@ -137,7 +140,8 @@ class EstimateItem:
 
     @functools.cached_property
     def key(self) -> str:
-        """What names the position everywhere: «section::code», with its number when a rate repeats."""
+        """What names the position everywhere: «section::code», with its number when a rate repeats and
+        when there is no code: «1::#5»."""
         place = f"{self.section}::{self.code}" if self.section else self.code
         return f"{place}#{self.variant}" if self.variant else place
 
@@ -145,6 +149,11 @@ class EstimateItem:
     def numbers(self) -> frozenset[str]:
         """The position numbers an act line or a journal row may cite this item by."""
         return frozenset(filter(None, map(position_key, (self.position, *self.more_positions))))
+
+    @functools.cached_property
+    def words(self) -> str:
+        """The name as it is compared with the name of a line."""
+        return name_key(self.name)
 
 
 @dataclass(frozen=True)
@@ -199,19 +208,22 @@ def _official_item(item: ET.Element, section: str) -> StatedPosition | None:
     # Prefix «ГЭСН» and Code «06-01-001-01» print as one rate code; a Code may already carry it.
     code = raw_code if code_key(raw_code).startswith(code_key(prefix)) else f"{prefix}{raw_code}"
     if not code:
-        raise ValueError("Estimate <Item> missing required code / <Code>")
+        raise ValueError(f"Estimate item number {path_text(body, 'Num') or ''!r} missing required <Code>")
+    if has_no_rate_code(code):  # «--»
+        code = ""
     if cost is not None:
         raw_qty = path_text(cost, "QuantityTotal") or path_text(cost, "Quantity")
     else:
         raw_qty = path_text(body, "ConsumptionTotal") or path_text(body, "Consumption")
-    qty = read_figure(raw_qty, f"{code}.qty")
-    name = path_text(body, "Name") or ""
+    name, num = path_text(body, "Name") or "", path_text(body, "Num") or ""
+    what = code or f"#{num}"
+    qty = read_figure(raw_qty, f"{what}.qty")
     total = path_text(item, "Totals", "Current")
     if total is not None and qty > 0:
-        where = f"{code}.Totals.Current"
+        where = f"{what}.Totals.Current"
         unit_price = quotient(read_figure(total, where), qty, where)
     else:
-        unit_price = _whole_unit_price(item, body, code, qty)
+        unit_price = _whole_unit_price(item, body, what, qty)
     named = GRADE_IN_NAME.search(name)
     position = EstimateItem(
         code=code,
@@ -221,12 +233,12 @@ def _official_item(item: ET.Element, section: str) -> StatedPosition | None:
         approved_qty=qty,
         unit_price=to_kopeck(unit_price),
         section=section,
-        position=path_text(body, "Num") or "",
+        position=num,
     )
     return StatedPosition(item, position, unit_price, derived=True)
 
 
-def _whole_unit_price(item: ET.Element, body: ET.Element, code: str, qty: Decimal) -> Decimal:
+def _whole_unit_price(item: ET.Element, body: ET.Element, what: str, qty: Decimal) -> Decimal:
     """The current price per unit of a position without a total in current prices, if nothing comes on top
     of it. Direct costs without overheads and profit are not what an act bills."""
     stated = path_text(body, "PerUnit", "Current", "Total") or path_text(body, "PricePerUnitCur")
@@ -235,8 +247,8 @@ def _whole_unit_price(item: ET.Element, body: ET.Element, code: str, qty: Decima
     elif any(tag_key(part.tag) in _ON_TOP_OF_A_UNIT for part in (*item, *body) if part is not body):
         stated = None
     if stated is None:
-        raise ValueError(f"No whole price in current prices for estimate item {code}")
-    return read_figure(stated, f"{code}.PerUnit.Current")
+        raise ValueError(f"No whole price in current prices for estimate item {what}")
+    return read_figure(stated, f"{what}.PerUnit.Current")
 
 
 def _plain_item(node: ET.Element, section: str, index: _Index) -> StatedPosition:
@@ -250,21 +262,26 @@ def _plain_item(node: ET.Element, section: str, index: _Index) -> StatedPosition
         field = ITEM_FIELDS.get(name.lower())
         if field is not None and value.strip():
             fields.setdefault(field, value.strip())
-    code = fields.get("code", "")
-    if not code:
-        raise ValueError(f"Estimate <{local_tag(node.tag)}> missing required code / <Code>")
-    qty = read_figure(fields.get("qty"), f"{code}.qty")
-    own_index = read_index(fields.get("index"), f"{code}.index", index.value)
+    code, number = fields.get("code", ""), fields.get("number", "")
+    if has_no_rate_code(code):  # «--» and an empty field are one: the name and the number stand for it
+        if cost is not None and len(cost):  # by the Minstroy schema every position has a code
+            raise ValueError(f"Estimate item number {number!r} missing required <Code>")
+        if not name_key(fields.get("name", "")):
+            raise ValueError(f"Estimate <{local_tag(node.tag)}> has neither a rate code nor a name")
+        code = ""
+    what = code or f"#{number}"
+    qty = read_figure(fields.get("qty"), f"{what}.qty")
+    own_index = read_index(fields.get("index"), f"{what}.index", index.value)
     if "price" in fields:
-        price = read_figure(fields["price"], f"{code}.unitPrice")
+        price = read_figure(fields["price"], f"{what}.unitPrice")
     elif "base_price" in fields:
-        price = read_figure(fields["base_price"], f"{code}.basePrice") * own_index
+        price = read_figure(fields["base_price"], f"{what}.basePrice") * own_index
     elif "cost" not in fields:
-        raise ValueError(f"Missing price or Cost for estimate item {code}")
+        raise ValueError(f"Missing price or Cost for estimate item {what}")
     elif qty == 0:
-        raise ValueError(f"Cannot derive unitPrice when quantity <= 0 for {code}")
+        raise ValueError(f"Cannot derive unitPrice when quantity <= 0 for {what}")
     else:
-        price = quotient(read_figure(fields["cost"], f"{code}.Cost"), qty, f"{code}.Cost")
+        price = quotient(read_figure(fields["cost"], f"{what}.Cost"), qty, f"{what}.Cost")
 
     base = figure_in(fields.get("base_price", ""))
     indexed = base is not None and (base * own_index - price).copy_abs() <= HALF_KOPECK * (own_index + 1)
@@ -292,7 +309,7 @@ def _plain_item(node: ET.Element, section: str, index: _Index) -> StatedPosition
         approved_qty=qty,
         unit_price=price if "price" in fields else to_kopeck(price),
         section=section,
-        position=fields.get("number", ""),
+        position=number,
         unread=_names(unread),
     )
     return StatedPosition(node, item, price, derived="price" not in fields)
@@ -367,10 +384,11 @@ def _same_work(item: EstimateItem, place: int) -> tuple[object, ...]:
 
 
 def by_rate(positions: Iterable[EstimateItem]) -> list[list[int]]:
-    """The places of the positions that have one code and one section, for every such pair."""
-    groups: dict[tuple[str, str], list[int]] = {}
+    """The places of the positions that have one code and one section, for every such pair. A position
+    without a code is a work of its own."""
+    groups: dict[tuple[str, str | int], list[int]] = {}
     for place, item in enumerate(positions):
-        groups.setdefault((item.section, code_key(item.code)), []).append(place)
+        groups.setdefault((item.section, code_key(item.code) or place), []).append(place)
     return list(groups.values())
 
 
@@ -384,7 +402,7 @@ def one_item_per_price(positions: Iterable[EstimateItem]) -> dict[str, EstimateI
     apart, with keys «section::code#position number»: the act line cites the number of the one it bills.
     """
     items: dict[str, EstimateItem] = {}
-    listed = list(positions)
+    listed = _named_apart(positions)
     for places in by_rate(listed):
         members = [listed[place] for place in places]
         for item in members if len(members) == 1 else _priced_apart(members):
@@ -394,6 +412,22 @@ def one_item_per_price(positions: Iterable[EstimateItem]) -> dict[str, EstimateI
                 )
             items[item.key] = item
     return items
+
+
+def _named_apart(positions: Iterable[EstimateItem]) -> list[EstimateItem]:
+    """The positions, each of those without a code with what its key tells it apart by: the number, and
+    where a section has the number twice, the place among them as well."""
+    listed = list(positions)
+    alike: dict[tuple[str, str], list[int]] = {}
+    for place, item in enumerate(listed):
+        if not item.code:
+            alike.setdefault((item.section, position_key(item.position)), []).append(place)
+    for (_, number), places in alike.items():
+        for n, place in enumerate(places, start=1):
+            # A number holds no space, so «5 (2)» is no number of another position.
+            variant = number if number and len(places) == 1 else f"{number} ({n})".lstrip()
+            listed[place] = dataclasses.replace(listed[place], variant=variant)
+    return listed
 
 
 def _priced_apart(members: list[EstimateItem]) -> list[EstimateItem]:

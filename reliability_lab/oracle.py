@@ -26,7 +26,14 @@ from provero.estimate import EstimateItem, ParsedEstimate, parse_estimate_full
 from provero.figures import read_figure
 from provero.grades import billed_grade, grade_above, grade_key
 from provero.journal import Journal, JournalRow
-from provero.keys import act_key, code_key, has_no_rate_code, is_rate_code, position_key
+from provero.keys import (
+    act_key,
+    code_key,
+    is_rate_code,
+    name_key,
+    names_agree,
+    position_key,
+)
 from provero.order import number_order
 from provero.strict_xml import text_sha256
 from provero.unit_normalizer import parse_unit
@@ -111,12 +118,13 @@ class ReferenceModel:
         self.prior: dict[str, Fraction] = {}
         self.lost_codes: set[str] = set()
         self.lost_positions: set[str] = set()
+        self.has_codes = any(i.code for i in self.items)
         self.nameless = False
         self.strangers: set[tuple[str, str, str]] = (
             set()
         )  # code, section, number of works not in the estimate
         for row in self._rows(journal or {}):
-            item = self.position(row.code, row.section, row.position)
+            item = self.position(row.code, row.section, row.position, row.name)
             volume = Fraction(row.qty)
             if item is not None:
                 size = size_of(row.unit or item.unit, item.unit)
@@ -130,21 +138,18 @@ class ReferenceModel:
             else:
                 named = row.code or ("" if row.position else row.name or "--")
                 self.strangers.add((code_key(named), row.section, row.position))
-                self.nameless = self.nameless or (volume > 0 and not is_rate_code(row.code))
+                told_apart = is_rate_code(row.code) and self.has_codes
+                self.nameless = self.nameless or (volume > 0 and not told_apart)
 
-    # --- which position a code, a section and a number name ---
+    # --- which position a code, a section, a number and a name mean ---
 
-    def position(self, code: str, section: str, number: str) -> EstimateItem | None:
+    def position(self, code: str, section: str, number: str, name: str) -> EstimateItem | None:
         number = position_key(number)
-        known_section = section != "" and any(i.section == section for i in self.items)
-        by_number = [
-            i
-            for i in self.items
-            if number and number in i.numbers and (not known_section or i.section in (section, ""))
-        ]
-        if has_no_rate_code(code):
-            return by_number[0] if len(by_number) == 1 else None
-        same_code = [i for i in self.items if code_key(i.code) == code_key(code)]
+        by_number = [i for i in self._in_scope(section) if number and number in i.numbers]
+        same_code = [i for i in self.items if i.code and code_key(i.code) == code_key(code)]
+        if not same_code:
+            meant = self._meant(code, section, number, name)
+            return meant[0] if len(meant) == 1 else None
         here = [i for i in same_code if i.section == section] or same_code
         if len(here) == 1 and (is_rate_code(code) or not number):
             return here[0]
@@ -153,9 +158,29 @@ class ReferenceModel:
             return cited[0]
         if is_rate_code(code) or not number:
             return None
-        if not here:
-            return by_number[0] if len(by_number) == 1 else None
         return here[0] if len(here) == 1 and not by_number else None
+
+    def _in_scope(self, section: str) -> list[EstimateItem]:
+        """The positions of a section and those outside any; all of them when there is no such section."""
+        known = section != "" and any(i.section == section for i in self.items)
+        return [i for i in self.items if not known or i.section in (section, "")]
+
+    def _meant(self, code: str, section: str, number: str, name: str) -> list[EstimateItem]:
+        """What a line without a code of the estimate may mean: the only position of its number, if the
+        names do not differ, and the positions without a code that have its very name (those of its
+        number, when several have the name). A rate of another estimate fits no position with a code,
+        and one without it only by the name."""
+        words, rate = name_key(name), is_rate_code(code)
+        scope = [i for i in self._in_scope(section) if not (rate and i.code)]
+        if rate and not words:
+            return []
+        numbered = [i for i in scope if number and number in i.numbers]
+        named = [i for i in scope if not i.code and words and name_key(i.name) == words]
+        if len(named) > 1:
+            named = [i for i in named if i in numbered] or named
+        if len(numbered) == 1 and (numbered[0].code or names_agree(name_key(numbered[0].name), words)):
+            named += [i for i in numbered if i not in named]
+        return named
 
     def _rows(self, journal: Journal) -> Iterable[JournalRow]:
         """Rows as they are; a mapping by what each entry says beyond the entries inside it."""
@@ -342,7 +367,7 @@ class ReferenceModel:
             seen.add(number)
             confirmed = {at: key for at, (_, key) in matches.get(text_sha256(text), {}).items()}
             items = [
-                self.position(line.code, line.section, line.estimate_position)
+                self.position(line.code, line.section, line.estimate_position, line.name)
                 or next((i for i in self.items if i.key == confirmed.get(at)), None)
                 for at, line in enumerate(act.lines, start=1)
             ]
@@ -361,10 +386,9 @@ class ReferenceModel:
         total = Fraction(line.claimed_total)
         out.claimed += total
         if item is None:
-            known = not has_no_rate_code(line.code) and any(
-                code_key(i.code) == code_key(line.code) for i in self.items
-            )
-            kind = "AMBIGUOUS_SECTION_CODE" if known else "UNKNOWN_CODE"
+            known = any(i.code and code_key(i.code) == code_key(line.code) for i in self.items)
+            meant = self._meant(line.code, line.section, position_key(line.estimate_position), line.name)
+            kind = "AMBIGUOUS_SECTION_CODE" if known or len(meant) > 1 else "UNKNOWN_CODE"
             out.add(act.act_id, line.line_no, kind, positive(total))
             out.owed += min(total, Fraction(0))
             return None
@@ -396,7 +420,7 @@ class ReferenceModel:
             doubts.append(code_key(item.code))
         if item.key in self.lost_positions:
             doubts.append(f"unit of {item.key}")
-        if self.nameless and not is_rate_code(line.code):
+        if self.nameless and not (is_rate_code(line.code) and item.code):
             doubts.append("--")
         return doubts
 
@@ -514,7 +538,9 @@ def _in_turn(acts: list[tuple[str, ParsedKS2Act]]) -> Iterator[tuple[str, Parsed
 
     def turn(pair: tuple[str, ParsedKS2Act]) -> tuple[object, ...]:
         text, act = pair
-        works = [(code_key(line.code), line.billed_qty) for line in act.lines]
+        works = [
+            (code_key(line.code), position_key(line.estimate_position), line.billed_qty) for line in act.lines
+        ]
         return act.act_date or date.max, act.act_date is None, number_order(act.act_id), works, text
 
     queue, waiting = sorted(acts, key=turn), []

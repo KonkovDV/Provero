@@ -386,7 +386,7 @@ def test_model_matches_change_only_what_the_code_did_not_find(monkeypatch: pytes
 
 
 def test_random_packages_agree_with_the_reference_model() -> None:
-    suite = run_reference_suite(random.Random(20261221), 400)
+    suite = run_reference_suite(random.Random(20261221), 600)
     assert suite["examples"] == [] and suite["packages_with_disagreements"] == 0
     assert suite["right_packages"] > 100 and suite["right_packages_stopped"] == 0
     # Every rule is met but two that stop a package before anything is counted (an unreadable journal,

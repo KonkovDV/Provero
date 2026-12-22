@@ -10,7 +10,7 @@ import re
 from datetime import date
 
 from provero.act import ParsedKS2Act
-from provero.keys import act_key, code_key
+from provero.keys import act_key, code_key, position_key
 
 # An act of a package: its place among the files from 1, its text, and what parsing gave: the act or
 # the error that stopped it.
@@ -31,7 +31,9 @@ def _event_key(entry: _ReadEntry) -> tuple[object, ...]:
     then its number. Two acts with one number and one day are told apart by the works and volumes they
     bill, which an anonymized copy keeps, and at last by their text."""
     _, text, act = entry
-    works = [(code_key(line.code), line.billed_qty) for line in act.lines]
+    works = [
+        (code_key(line.code), position_key(line.estimate_position), line.billed_qty) for line in act.lines
+    ]
     return act.act_date is None, act.act_date or date.max, number_order(act.act_id), works, text
 
 
