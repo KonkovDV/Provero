@@ -3,9 +3,10 @@
     python scripts/build_site.py --out _site
     python scripts/check_site.py _site [--shots var/shots]
 
-Files: every page carries the one CSP of the site and no inline script or style; every
+Files: every page carries the CSP the build gave it and no inline script or style; every
 asset reference has the ?v= hash of the file it names; every picture has a text and a
-size; the sitemap lists the canonical pages; fonts stay small and come with their licence.
+size; the sitemap lists the canonical pages; fonts stay small; fonts and the browser's
+Python come with their licences.
 
 Browser (Chromium from requirements/site.lock, axe-core from scripts/package-lock.json):
 the site is served under /Provero/ as GitHub Pages serves it, unknown addresses get
@@ -16,9 +17,13 @@ one. A page fails on a script error, a CSP violation, a request that fails or an
 picture that does not load, NaN/undefined/Infinity in the text, text over a gradient
 below 4.5:1, or a control smaller than 24×24 px (WCAG 2.5.8); on fonts that did not load or lack ₽ and №; and on any axe
 WCAG 2.2 AA violation in either theme. The payback calculator is compared with the model
-below, the theme switch must stick after a reload, and the in-browser demo must give the
-verdict the kernel gave at build time (build.json), through the button and through the
-two file pickers, the way a reader drives it.
+below, and the theme switch must stick after a reload.
+
+The demo page runs the program itself. It is driven as a visitor drives it: the ready
+packages, an edited act, a letter with a hidden command, files of one's own, a broken file.
+Every answer, report and protocol must be the ones this checkout gives to the same
+documents. Once the program is loaded the page may reach nothing: no request is made, the
+check works without a connection, and a script that tries to send something is refused.
 """
 
 from __future__ import annotations
@@ -35,28 +40,44 @@ import threading
 import time
 import urllib.parse
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from build_site import demo_answer
 from playwright.sync_api import Browser, BrowserContext, Dialog, Page, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
 BASE_PATH = "/Provero/"
 SITE_URL = "https://konkovdv.github.io/Provero/"
 WIDTHS = (280, 320, 390, 768, 1024, 1280, 1920, 2560)
 DARK_WIDTHS = (390, 1280)
 AXE = ROOT / "scripts" / "node_modules" / "axe-core" / "axe.min.js"
 FONT_BUDGET = 110_000  # bytes of woff2 on the site
-DEMO_GGE = ROOT / "examples" / "demo_estimate.gge"
-# A KS-2 as 1C prints it (unified form), which the demo must read as the kernel does.
-DEMO_FORM = ROOT / "examples" / "ks2_unified_form.csv"
-# An estimate laid out by the Minstroy schema LocalEstimateBaseIndexMethod 1.09.
-DEMO_LSR = ROOT / "examples" / "lsr_bim_1_09.gge"
-DEMO_KS2 = ROOT / "examples" / "ks2_07_overpayment.xml"
+# What differs from one run of the program to the next: the time, the protocol's number and the hashes
+# that cover them. Everything else in two answers to the same documents has to be the same.
+_PASSING = (
+    (re.compile(r"\d\d\.\d\d\.\d{4} \d\d:\d\d UTC"), "<time>"),
+    (re.compile(r"(Время проверки\W+(?:</t[dh]><td[^>]*>)?)[\d\s,]+ мс"), r"\1<ms>"),
+    (re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"), "<number>"),
+    (
+        re.compile(
+            r"((?:Хеш записи|Корень дерева|Контрольная сумма протокола)[^<]*<span class=.mono.>)[0-9a-f]{64}"
+        ),
+        r"\1<hash>",
+    ),
+)
+_PASSING_FIELDS = (
+    "ИдентификаторПротокола",
+    "ДатаФормированияUTC",
+    "ВремяПроверкиМс",
+    "РегистрДоказательств",
+    "КонтрольнаяСуммаПротоколаSHA256",
+)
 
 # Payback calculator inputs: tariff (million RUB a year), payments (billion RUB a year), share found (%).
 ROI_CASES = [
@@ -263,6 +284,23 @@ def roi_model(tariff: str, budget: str, rate: str) -> dict[str, str]:
     }
 
 
+def _lasting(text: str) -> str:
+    """An answer of the program without what passes: the time and the numbers that depend on it. The
+    build also ties short words to their neighbours, so a no-break space is a space here."""
+    text = text.replace("&nbsp;", " ").replace("\u00a0", " ")
+    for pattern, name in _PASSING:
+        text = pattern.sub(name, text)
+    return text
+
+
+def _first_difference(got: str, want: str) -> str:
+    got, want = _lasting(got), _lasting(want)
+    at = next((i for i, pair in enumerate(zip(got, want, strict=False)) if pair[0] != pair[1]), None)
+    at = min(len(got), len(want)) if at is None else at
+    start = max(0, at - 60)
+    return f"«{got[start : at + 60]}», the program gives «{want[start : at + 60]}»"
+
+
 # ---------- Files ----------
 class _Tags(HTMLParser):
     def __init__(self) -> None:
@@ -314,8 +352,8 @@ def check_files(site: Path, info: dict[str, Any]) -> list[str]:
             if len(csp) != 1 or not csp[0].startswith("default-src 'none'"):
                 problems.append(f"{name}: the report must keep its own default-src 'none' policy")
             continue
-        if csp != [info["csp"]]:
-            problems.append(f"{name}: the CSP differs from the site policy: {csp}")
+        if csp != [info["csp_by_page"].get(name, info["csp"])]:
+            problems.append(f"{name}: the CSP differs from the policy the build gave the page: {csp}")
         if re.search(r"\sstyle=", text):
             problems.append(f"{name}: an inline style attribute (the CSP blocks it)")
         if parser.inline_script:
@@ -352,6 +390,8 @@ def check_files(site: Path, info: dict[str, Any]) -> list[str]:
     for family in {f.name.split("-")[0] for f in fonts}:
         if not (site / "assets" / "fonts" / f"OFL-{family}.txt").is_file():
             problems.append(f"font {family} is published without its licence")
+    if not (site / "assets" / f"pyodide-{info['pyodide']}" / "LICENSES.txt").is_file():
+        problems.append("the browser's Python is published without its licences")
     css = (site / "assets" / "styles.css").read_text(encoding="utf-8")
     for rule in ("prefers-reduced-motion", "@media print"):
         if rule not in css:
@@ -365,6 +405,10 @@ class _Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, format: str, *args: Any) -> None:
         pass
+
+    def copyfile(self, source: Any, outputfile: Any) -> None:
+        with suppress(ConnectionError):  # a page closed in the middle of a download is no error
+            super().copyfile(source, outputfile)
 
     def send_head(self):  # noqa: ANN201 - the base class leaves it untyped
         path = urllib.parse.urlsplit(self.path).path
@@ -542,114 +586,217 @@ class Checker:
         self.report("index.html calculator and theme", errors)
         context.close()
 
-    def demo_result(self, page: Page, where: str) -> None:
+    # ---------- The demo page ----------
+    def demo_run(self, page: Page, where: str, **request: Any) -> dict[str, Any]:
+        """Presses the button and compares the page's answer with this checkout's answer to `request`."""
         self.counts["demo"] += 1
-        wait_until(page, "document.getElementById('c1-1c-preview').textContent.length > 0")
-        protocol = json.loads(page.text_content("#c1-1c-preview") or "{}")
-        for key, want in self.info["demo"].items():
-            if protocol.get(key) != want:
-                self.fail(where, f"{key} = {protocol.get(key)!r}, the kernel gave {want!r} at build time")
-        tile = (page.text_content("#c1-val-overpay") or "").replace("\u202f", "\u00a0").replace(" ", "\u00a0")
-        want_tile = self.info["demo_total"].replace(" ", "\u00a0")
-        if tile != want_tile:
-            self.fail(where, f"the overpayment tile shows {tile!r}, expected {want_tile!r}")
+        page.click("#check button[type=submit]")
+        wait_until(page, "!document.querySelector('#check button[type=submit]').disabled", 60)
+        want = demo_answer(request)
+        # The browser writes the expected HTML its own way as well: quotes and entities are not a difference.
+        got_html, want_html = page.evaluate(
+            """html => {
+              const expected = document.createElement("template");
+              expected.innerHTML = html;
+              return [document.getElementById("answer-body").innerHTML, expected.innerHTML];
+            }""",
+            want["html"],
+        )
+        if _lasting(got_html) != _lasting(want_html):
+            self.fail(where, f"the page answers {_first_difference(got_html, want_html)}")
+        status = page.text_content("#status") or ""
+        if page.text_content("#answer .verdict") not in status:
+            self.fail(where, f"the status line says {status!r}")
+        if page.text_content("#command") != want["command"]:
+            self.fail(
+                where, f"the command is {page.text_content('#command')!r}, expected {want['command']!r}"
+            )
+        if page.is_visible("#answer-files") != ("report" in want):
+            self.fail(where, "the report's buttons do not match the answer")
+        return want
+
+    def demo_files(self, page: Page, where: str, want: dict[str, Any]) -> None:
+        """The report and the protocol a visitor saves are the program's own files."""
+        saved: dict[str, str] = {}
+        for button in ("save-report", "save-protocol"):
+            with page.expect_download() as download:
+                page.click(f"#{button}")
+            saved[button] = Path(download.value.path()).read_text(encoding="utf-8")
+        if _lasting(saved["save-report"]) != _lasting(want["report"]):
+            self.fail(where, f"the report differs: {_first_difference(saved['save-report'], want['report'])}")
+        got, expected = (json.loads(text) for text in (saved["save-protocol"], want["protocol"]))
+        for field in sorted(got.keys() | expected.keys()):
+            if field not in _PASSING_FIELDS and got.get(field) != expected.get(field):
+                self.fail(where, f"{field} = {got.get(field)!r}, the program gives {expected.get(field)!r}")
+        core = got["ПараметрыПроверки"]["КонтрольнаяСуммаКодаЯдраSHA256"]
+        if core != self.info["core_sha256"]:
+            self.fail(
+                where, f"the page ran the code {core}, the site was built from {self.info['core_sha256']}"
+            )
 
     def demo(self) -> None:
         context = self.context()
         page, errors = self.open(context, "demo.html")
-        page.click("#run-case1")
-        self.demo_result(page, "demo.html, the button")
-        self.report("demo.html, the button", errors)
+        built = page.evaluate("document.getElementById('answer-body').innerHTML")
+        want = self.demo_run(page, "demo.html, the first package", package="overpaid")
+        if _lasting(page.evaluate("document.getElementById('answer-body').innerHTML")) != _lasting(built):
+            self.fail("demo.html", "the answer written at build time is not the answer of the browser")
+        self.demo_files(page, "demo.html, the first package", want)
+        with context.expect_page() as opened:
+            page.click("#open-report")
+        report = opened.value
+        report.on("console", lambda m: errors.append(f"the report: {m.text}") if m.type == "error" else None)
+        report.wait_for_load_state()
+        colour = report.evaluate("getComputedStyle(document.querySelector('.badge')).backgroundColor")
+        if colour in {"rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"}:
+            self.fail("demo.html, the opened report", "the report opens without its style")
+        report.close()
+
+        # The program is loaded: from here on nothing may leave the page.
+        requests: list[str] = []
+        page.on("request", lambda r: requests.append(r.url) if not r.url.startswith("blob:") else None)
+        context.set_offline(True)
+        with tempfile.TemporaryDirectory() as folder:
+            self.demo_packages(page, Path(folder))
+            self.demo_own_files(page, Path(folder))
+        if requests:
+            self.fail("demo.html", f"the page sent requests after it had loaded the program: {requests}")
+        self.report("demo.html", errors)
+        # With the connection back, a script of the page still reaches nothing.
+        context.set_offline(False)
+        reached: list[str] = []
+        page.on("requestfinished", lambda r: reached.append(r.url))
+        for attempt in (
+            "fetch('build.json')",
+            "new Promise((done, fail) => { const i = new Image(); i.onload = done; i.onerror = fail; "
+            "i.src = 'assets/favicon.svg'; })",
+        ):
+            if page.evaluate(f"{attempt}.then(() => true, () => false)"):
+                self.fail("demo.html", f"the page is not closed: {attempt} succeeds")
+        if reached:
+            self.fail("demo.html", f"the page is not closed, it reached {reached}")
         context.close()
 
         context = self.context()
-        page, errors = self.open(context, "demo.html")
-        page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
-        page.set_input_files("#upload-gge", str(DEMO_GGE))
-        wait_until(page, "document.getElementById('upload-status').textContent.includes('смета')")
-        page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
-        page.set_input_files("#upload-ks2", str(DEMO_KS2))
-        wait_until(page, "document.getElementById('upload-status').textContent.includes('КС-2')")
-        self.demo_result(page, "demo.html, the file pickers")
-        self.report("demo.html, the file pickers", errors)
+        page, _ = self.open(context, "demo.html")
+        page.route("**/program.zip*", lambda route: route.abort())
+        page.click("#check button[type=submit]")
+        wait_until(page, "!document.querySelector('#check button[type=submit]').disabled", 60)
+        if not (page.text_content("#status") or "").startswith("Программа не запустилась"):
+            self.fail("demo.html, no program", f"the page says {page.text_content('#status')!r}")
         context.close()
 
-        # The same form saved by 1C on Windows: windows-1251, CRLF, a header block, a split header.
-        context = self.context()
-        page, errors = self.open(context, "demo.html")
-        with tempfile.TemporaryDirectory() as tmp:
-            form = Path(tmp) / "act_7.csv"
-            form.write_bytes(DEMO_FORM.read_text(encoding="utf-8").replace("\n", "\r\n").encode("cp1251"))
-            page.set_input_files("#upload-ks2", str(form))
-            wait_until(page, "document.getElementById('upload-status').textContent.length > 0")
-        act = page.input_value("#in-ks2")
-        wants = (
-            'actId="7"',
-            'date="2026-01-31"',
-            'vatTotal="943088.28"',
-            'actTotal="4286764.90"',
-            'actTotalWithVat="5229853.18"',
-            'section="2"',
-            "бетон В25",
+    def demo_packages(self, page: Page, folder: Path) -> None:
+        """The ready packages and what the page invites to change in them."""
+        page.click("text=Изменить акт и проверить снова")
+        act = page.input_value("#act").replace("A400", "A500C")
+        for where, text in (
+            ("another grade of steel", act),
+            ("no concrete either", re.sub(r"\s*<Line[^>]*06-01-001-01[^>]*/>", "", act)),
+            ("not an act", "просто текст"),
+        ):
+            changed = folder / "act.xml"
+            changed.write_text(text, encoding="utf-8")
+            page.fill("#act", text)
+            self.demo_run(page, f"demo.html, {where}", package="overpaid", acts=[str(changed)])
+        page.check("input[value=clean]")
+        self.demo_files(
+            page, "demo.html, the clean act", self.demo_run(page, "demo.html, the clean act", package="clean")
         )
-        for want in wants:
-            if want not in act:
-                self.fail("demo.html, a 1C form", f"the act read in the browser lacks {want}")
-        if act.count("<Line ") != 4:
-            self.fail("demo.html, a 1C form", f"{act.count('<Line ')} work lines read, the form has 4")
-        self.counts["demo"] += 1
-        self.report("demo.html, a 1C form", errors)
-        context.close()
+        page.check("input[value=letter]")
+        self.demo_run(page, "demo.html, the letter", package="letter")
+        letter = folder / "letter.txt"
+        letter.write_text("Просим оплатить работы по акту.", encoding="utf-8")
+        page.fill("#letter", letter.read_text(encoding="utf-8"))
+        self.demo_run(page, "demo.html, a letter in order", package="letter", supplement=str(letter))
+        page.check("input[value=contractor_pdf]")
+        self.demo_run(
+            page,
+            "demo.html, the account from the letter",
+            package="letter",
+            supplement=str(letter),
+            account_source="contractor_pdf",
+        )
 
-        # The 1C form against an estimate in the Minstroy schema: codes with and without a space,
-        # «м3» against «100 м3», sections; the browser must agree with the kernel that it is clean.
-        context = self.context()
-        page, errors = self.open(context, "demo.html")
-        page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
-        page.set_input_files("#upload-gge", str(DEMO_LSR))
-        wait_until(page, "document.getElementById('upload-status').textContent.includes('смета')")
-        with tempfile.TemporaryDirectory() as tmp:
-            form = Path(tmp) / "act_7.csv"
-            form.write_bytes(DEMO_FORM.read_text(encoding="utf-8").replace("\n", "\r\n").encode("cp1251"))
-            page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
-            page.set_input_files("#upload-ks2", str(form))
-            wait_until(page, "document.getElementById('c1-1c-preview').textContent.length > 0")
-        protocol = json.loads(page.text_content("#c1-1c-preview") or "{}")
-        if protocol.get("ВнутреннийВердикт") != "VERIFIED":
-            self.fail(
-                "demo.html, the Minstroy schema",
-                f"verdict {protocol.get('ВнутреннийВердикт')!r}, the kernel says VERIFIED",
+    def demo_own_files(self, page: Page, folder: Path) -> None:
+        """Files of one's own: the kinds the page asks for, and those it must refuse in plain words."""
+        page.check("input[value=own]")
+        page.click("text=Что ещё известно из 1С")
+        # The unified form as 1C saves it on Windows: windows-1251, CRLF, a header block, a split header.
+        printed = (EXAMPLES / "ks2_unified_form.csv").read_text(encoding="utf-8").replace("\n", "\r\n")
+        form, inflated = folder / "КС-2 № 7.csv", folder / "act_inflated.csv"
+        form.write_bytes(printed.encode("cp1251"))
+        # Payment follows «Итого», so an act is stopped for it even with every line in order.
+        inflated.write_bytes(printed.replace("Итого;;;;;4 286", "Итого;;;;;5 286").encode("cp1251"))
+        broken = folder / "smeta.gge"
+        broken.write_bytes((EXAMPLES / "lsr_bim_1_09.gge").read_bytes()[:900])
+        hostile = folder / "<img src=x onerror=alert(1)>.xml"
+        hostile.write_text(
+            (EXAMPLES / "ks2_07_overpayment.xml")
+            .read_text(encoding="utf-8")
+            .replace("KS2-07-MONOLIT", "&lt;img src=x onerror=alert(1)&gt;"),
+            encoding="utf-8",
+        )
+        official, simple = EXAMPLES / "lsr_bim_1_09.gge", EXAMPLES / "simple_estimate_sections.xml"
+        journal = EXAMPLES / "ks6a_prior.json"
+        cases: tuple[tuple[str, Path, list[Path], Path | None, dict[str, str]], ...] = (
+            ("a 1C form and the Minstroy schema", official, [form], None, {"vat_rate": "22"}),
+            ("an inflated act total", official, [inflated], None, {}),
+            (
+                "a workbook, a journal and a number",
+                simple,
+                [EXAMPLES / "ks2_from_1c.xlsx"],
+                journal,
+                {"known_acts": "7, 14-03"},
+            ),
+            ("two acts", simple, [form, EXAMPLES / "ks2_from_1c.xlsx"], None, {"accepted_on": "2026-04-02"}),
+            ("half of a file", broken, [form], None, {}),
+            ("an act in place of the estimate", form, [form], None, {}),
+            ("a file with a script in its name", EXAMPLES / "demo_estimate.gge", [hostile], journal, {}),
+        )
+        for where, estimate, acts, earlier, more in cases:
+            page.set_input_files("#estimate", str(estimate))
+            page.set_input_files("#acts", [str(path) for path in acts])
+            page.set_input_files("#journal", [str(earlier)] if earlier else [])
+            page.set_checked("input[name=no_prior_acts]", earlier is None)
+            for field in ("known_acts", "vat_rate", "accepted_on"):
+                page.fill(f"#{field}", more.get(field, ""))
+            want = self.demo_run(
+                page,
+                f"demo.html, {where}",
+                package="own",
+                estimate=str(estimate),
+                acts=[str(path) for path in acts],
+                journal=str(earlier) if earlier else None,
+                no_prior_acts=earlier is None,
+                **more,
             )
-        self.counts["demo"] += 1
-        self.report("demo.html, the Minstroy schema", errors)
-        context.close()
+            if "report" not in want and not re.search("[а-яё]{4}", want["html"]):
+                self.fail(f"demo.html, {where}", "the refusal is not in Russian")
 
-        # The same form with «Итого» a million above its lines: payment follows «Итого», so the browser,
-        # like the kernel, stops it with every line in order.
-        context = self.context()
-        page, errors = self.open(context, "demo.html")
-        page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
-        page.set_input_files("#upload-gge", str(DEMO_LSR))
-        wait_until(page, "document.getElementById('upload-status').textContent.includes('смета')")
-        with tempfile.TemporaryDirectory() as tmp:
-            form = Path(tmp) / "act_7.csv"
-            text = DEMO_FORM.read_text(encoding="utf-8").replace(
-                ";;Итого;;;;;4 286 764,90", ";;Итого;;;;;5 286 764,90"
-            )
-            form.write_bytes(text.replace("\n", "\r\n").encode("cp1251"))
-            page.evaluate("document.getElementById('c1-1c-preview').textContent = ''")
-            page.set_input_files("#upload-ks2", str(form))
-            wait_until(page, "document.getElementById('c1-1c-preview').textContent.length > 0")
-        protocol = json.loads(page.text_content("#c1-1c-preview") or "{}")
-        found = sorted({str(f.get("ТипНарушения")) for f in protocol.get("СтрокиРасхождений", [])})
-        if protocol.get("ВнутреннийВердикт") != "BLOCKED_OVERPAYMENT" or found != ["ACT_TOTAL_MISMATCH"]:
-            self.fail(
-                "demo.html, an inflated act total",
-                f"verdict {protocol.get('ВнутреннийВердикт')!r} with {found}, the kernel stops it for the total",
-            )
-        self.counts["demo"] += 1
-        self.report("demo.html, an inflated act total", errors)
-        context.close()
+    def demo_panels(self) -> None:
+        """The parts of the form a choice opens: they fit, a finger hits them, and axe has nothing to say."""
+        runs = [(w, "light") for w in WIDTHS] + [(w, "dark") for w in DARK_WIDTHS]
+        for width, scheme in runs:
+            context = self.context(width, scheme, reduced_motion="reduce")
+            page, errors = self.open(context, "demo.html")
+            for choice in ("overpaid", "letter", "own"):
+                where = f"demo.html, {choice}, at {width} px, {scheme}"
+                page.check(f"input[value={choice}]")
+                page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+                if overflow := page.evaluate(_OVERFLOW):
+                    self.fail(where, overflow)
+                for clipped in page.evaluate(_CLIPPED):
+                    self.fail(where, clipped)
+                for small in page.evaluate(_SMALL_TARGETS):
+                    self.fail(where, f"control smaller than 24×24 px: {small}")
+                if width == 1280 and AXE.is_file():
+                    page.evaluate(AXE.read_text(encoding="utf-8"))
+                    for violation in page.evaluate(_AXE_RUN):
+                        self.fail(f"axe {where}", violation)
+                    self.counts["axe"] += 1
+            self.report(f"demo.html at {width} px, {scheme}", errors)
+            context.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -669,6 +816,7 @@ def main(argv: list[str] | None = None) -> int:
         checker.not_found()
         checker.axe()
         checker.roi_and_theme()
+        checker.demo_panels()
         checker.demo()
         browser.close()
     problems += checker.problems

@@ -8,16 +8,27 @@ menu with the current page marked and a footer naming the commit. ``{{key}}`` pl
 filled from evidence.json and from the demo package run through the kernel of this commit; an
 unknown or unreplaced key stops the build, so a number on the site cannot drift from the code.
 The CFO report and the signed 1C protocol are that run's output, the evidence page is generated
-from CLAIMS_REGISTRY.md, and every local asset gets a ?v= hash of its content. The build ends by
-checking every local link, anchor and repository document the pages name; scripts/check_site.py
-then opens the result in a browser.
+from CLAIMS_REGISTRY.md, and every local asset gets a ?v= hash of its content.
+
+The demo page runs the program itself. The site carries provero/ of the commit, the examples and
+site/demo.py in one archive, and the Python that runs them in a browser: Pyodide, pinned by hash in
+scripts/package-lock.json (`npm ci --prefix scripts`). Its answer to the first example is written into
+the page here, by the same site/demo.py.
+
+The build ends by checking every local link, anchor and repository document the pages name;
+scripts/check_site.py then opens the result in a browser.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import contextlib
+import gzip
 import hashlib
 import html
+import importlib.util
+import io
 import json
 import math
 import os
@@ -25,9 +36,11 @@ import re
 import shutil
 import subprocess  # nosec B404: runs git with fixed arguments
 import sys
+import zipfile
 from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
@@ -36,7 +49,7 @@ sys.path.insert(0, str(ROOT))
 
 from provero import __version__  # noqa: E402
 from provero.camel_guard import AutonomyLevel  # noqa: E402
-from provero.kernel import ProveroKernel  # noqa: E402
+from provero.kernel import ProveroKernel, core_sha256  # noqa: E402
 from provero.onec_bridge import to_1c_protocol  # noqa: E402
 from provero.report_generator import render_shadow_audit_html  # noqa: E402
 from provero.wdl import VerificationLevel, WDLContract  # noqa: E402
@@ -58,11 +71,21 @@ TEAM = (
     ("Дмитрий Коньков", "Руководитель проекта, архитектор"),
     ("Елена Конькова", "Системный инженер"),
 )
-# One policy for every page: scripts, styles, fonts and pictures only from the site itself, nothing inline.
+# The policy of every page: scripts, styles, fonts and pictures only from the site itself, nothing inline.
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
     "connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
 )
+# Python for the browser: what the demo page loads of the npm package, and nothing else of it.
+PYODIDE = ROOT / "scripts" / "node_modules" / "pyodide"
+PYODIDE_FILES = (
+    "pyodide.mjs",
+    "pyodide.asm.mjs",
+    "pyodide.asm.wasm",
+    "python_stdlib.zip",
+    "pyodide-lock.json",
+)
+PROGRAM = "assets/program.zip"
 PLACEHOLDER = re.compile(r"\{\{\s*([a-z0-9_]+)\s*\}\}")
 NBSP = "\u00a0"
 
@@ -234,6 +257,109 @@ def demo_run() -> tuple[dict[str, Any], dict[str, Any]]:
     )
     protocol = to_1c_protocol(report, signing_key=DEMO_KEY, require_hmac=True, protocol_id=DEMO_PROTOCOL_ID)
     return report, protocol
+
+
+# ---------- The demo page: the program itself, run by the reader's browser ----------
+def demo_module() -> ModuleType:
+    """site/demo.py, by its path: `site` is also a module of the standard library."""
+    if "site_demo" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("site_demo", SOURCE / "demo.py")
+        if spec is None or spec.loader is None:
+            raise SystemExit("site/demo.py cannot be imported")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["site_demo"] = module
+        spec.loader.exec_module(module)
+    return sys.modules["site_demo"]
+
+
+def demo_answer(request: dict[str, Any]) -> dict[str, Any]:
+    """What the program of this commit answers to a request of the demo page."""
+    with contextlib.chdir(ROOT):  # the paths of the examples in a request are relative, as in the archive
+        answer: dict[str, Any] = json.loads(demo_module().answer(json.dumps(request)))
+    return answer
+
+
+def program_archive() -> bytes:
+    """The program for the browser: provero/, site/demo.py and the examples the page checks. The same
+    files give the same bytes, so the archive's ?v= hash changes only with the program."""
+    files = {f"provero/{path.name}": path for path in (ROOT / "provero").glob("*.py")}
+    files["demo.py"] = SOURCE / "demo.py"
+    for package in demo_module().PACKAGES.values():
+        files.update({f"examples/{name}": EXAMPLES / name for name in package.files()})
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as archive:
+        for name in sorted(files):
+            entry = zipfile.ZipInfo(name)  # dated 1 January 1980: a checkout has no dates of its own
+            archive.writestr(entry, files[name].read_bytes(), zipfile.ZIP_DEFLATED, 9)
+    return packed.getvalue()
+
+
+def pyodide_version() -> str:
+    """The version scripts/package.json pins, once `npm ci` has put exactly it into node_modules."""
+    pinned = json.loads((ROOT / "scripts" / "package.json").read_text(encoding="utf-8"))
+    version = str(pinned["dependencies"]["pyodide"])
+    package = PYODIDE / "package.json"
+    if not package.is_file() or json.loads(package.read_text(encoding="utf-8"))["version"] != version:
+        raise SystemExit(
+            f"Pyodide {version} is not in scripts/node_modules: run "
+            "`npm ci --prefix scripts --ignore-scripts`"
+        )
+    return version
+
+
+def publish_program(out: Path) -> dict[str, str]:
+    """Puts the program and its Python on the site; returns what the demo page says about them."""
+    version = pyodide_version()
+    folder = out / "assets" / f"pyodide-{version}"
+    folder.mkdir()
+    for name in PYODIDE_FILES:
+        shutil.copyfile(PYODIDE / name, folder / name)
+    shutil.copyfile(SOURCE / "pyodide" / "LICENSES.txt", folder / "LICENSES.txt")
+    (out / PROGRAM).write_bytes(program_archive())
+    # What a first check downloads: the server compresses everything but the archives.
+    size = sum(
+        path.stat().st_size if path.suffix == ".zip" else len(gzip.compress(path.read_bytes(), 6))
+        for path in (*(folder / name for name in PYODIDE_FILES), out / PROGRAM)
+    )
+    return {
+        "demo_pyodide": version,
+        "demo_python_dir": folder.name,
+        "demo_megabytes": str(round(size / 1_000_000)),
+    }
+
+
+def demo_page_values() -> dict[str, str]:
+    """The first answer of the demo page and the texts its form starts with."""
+    packages = demo_module().PACKAGES
+    first = demo_answer({"package": "overpaid"})
+
+    def text(name: str) -> str:
+        return html.escape((EXAMPLES / name).read_text(encoding="utf-8").strip(), quote=False)
+
+    return {
+        "demo_answer": first["html"],
+        "demo_command": html.escape(first["command"], quote=False),
+        "demo_act": text(packages["overpaid"].act),
+        "demo_letter": text(packages["letter"].letter),
+    }
+
+
+def demo_csp(report: str) -> str:
+    """The policy of the demo page: the policy of the site, plus WebAssembly, the files of the program
+    from this site and the style of the report. The report opens in a tab of its own under the policy
+    of the page that made it. Once the program is loaded, demo.js closes the network again."""
+    [style] = re.findall(r"<style>(.*?)</style>", report, re.S)
+    digest_ = base64.b64encode(hashlib.sha256(style.encode("utf-8")).digest()).decode("ascii")
+    policy = CSP
+    for source, more in (
+        ("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'"),
+        ("style-src 'self'", f"style-src 'self' 'sha256-{digest_}'"),
+        ("connect-src 'none'", "connect-src 'self'"),
+    ):
+        if policy.count(source) != 1:
+            raise SystemExit(f"the policy of the site has no {source}")
+        policy = policy.replace(source, more)
+    return policy
 
 
 def ru_rub(value: str | Decimal) -> str:
@@ -611,7 +737,7 @@ def footer(root: str, info: dict[str, str]) -> str:
 
 
 def render_page(
-    name: str, meta: dict[str, str], body: str, evidence: dict[str, Any], info: dict[str, str]
+    name: str, meta: dict[str, str], body: str, evidence: dict[str, Any], info: dict[str, str], csp: str = CSP
 ) -> str:
     root = BASE_PATH if name == "404.html" else ""
     canonical = SITE_URL + ("" if name == "index.html" else name)
@@ -621,7 +747,7 @@ def render_page(
     head = [
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
-        f'<meta http-equiv="Content-Security-Policy" content="{CSP}">',
+        f'<meta http-equiv="Content-Security-Policy" content="{csp}">',
         '<meta name="referrer" content="strict-origin-when-cross-origin">',
         f"<title>{html.escape(meta['title'], quote=False)}</title>",
         f'<meta name="description" content="{html.escape(meta["description"])}">',
@@ -679,7 +805,8 @@ def render_page(
 
 # ---------- Cache busting: ?v= is the hash of the file, so a new page never meets an old stylesheet ----------
 _ASSET = re.compile(
-    r'(?P<attr>href|src|content)="(?P<url>(?:https://konkovdv\.github\.io/Provero/|/Provero/)?assets/(?!fonts/)[^"?#]+)"'
+    r'(?P<attr>href|src|content|data-program)="'
+    r'(?P<url>(?:https://konkovdv\.github\.io/Provero/|/Provero/)?assets/(?!fonts/|pyodide-)[^"?#]+)"'
 )
 
 
@@ -765,20 +892,25 @@ def build(out: Path) -> dict[str, str]:
     table = values(evidence, protocol)
     table["claims_tables"] = evidence_tables()
     info = build_info()
+    report_html = render_shadow_audit_html(report, protocol, generated_at_utc=protocol["ДатаФормированияUTC"])
+    policies = {"demo.html": demo_csp(report_html)}  # the pages whose policy is not the common one
 
     if out.exists():
         shutil.rmtree(out)
     shutil.copytree(
         SOURCE,
         out,
-        ignore=shutil.ignore_patterns("README.md", "*.html", ".nojekyll", "*.tmpl", "*.py", "__pycache__"),
+        ignore=shutil.ignore_patterns(
+            "README.md", "*.html", ".nojekyll", "*.tmpl", "*.py", "__pycache__", "pyodide"
+        ),
     )
+    table |= publish_program(out) | demo_page_values()
     rendered: dict[str, str] = {}
     decks: list[str] = []
     for template in sorted(SOURCE.glob("*.html")):
         meta, body = parse_page(template.read_text(encoding="utf-8"), template.name)
         root = BASE_PATH if template.name == "404.html" else ""
-        page = render_page(template.name, meta, body, evidence, info)
+        page = render_page(template.name, meta, body, evidence, info, policies.get(template.name, CSP))
         rendered[template.name] = fill(
             page, {**table, "root": root, "page_list": page_list(root)}, template.name
         )
@@ -790,7 +922,6 @@ def build(out: Path) -> dict[str, str]:
         raise SystemExit(f"site/ has no template for {sorted(missing)}")
 
     # The CFO report exactly as a customer receives it, plus one line that leads back to the site.
-    report_html = render_shadow_audit_html(report, protocol, generated_at_utc=protocol["ДатаФормированияUTC"])
     report_html = report_html.replace(
         "<body>",
         '<body>\n  <p style="margin:0 0 16px;font:14px/1.5 system-ui,sans-serif">'
@@ -831,7 +962,7 @@ def build(out: Path) -> dict[str, str]:
         f"{urls}\n</urlset>\n",
         encoding="utf-8",
     )
-    # What scripts/check_site.py compares the browser with: the demo verdict, the pages, the numbers.
+    # What scripts/check_site.py compares the browser with: the pages, their policies, the program.
     record = {
         "version": __version__,
         "commit": info["sha"],
@@ -839,14 +970,10 @@ def build(out: Path) -> dict[str, str]:
         # Slides have no site menu: the browser check does not look for the current page there.
         "decks": decks,
         "csp": CSP,
+        "csp_by_page": policies,
         "tests": evidence["pytest_tests"],
-        "demo": {
-            "ПодтвержденнаяПереплатаРуб": protocol["ПодтвержденнаяПереплатаРуб"],
-            "ОценочныйРискПодменыМатериаловРуб": protocol["ОценочныйРискПодменыМатериаловРуб"],
-            "ИтогоВыявленоПереплатРуб": protocol["ИтогоВыявленоПереплатРуб"],
-            "ЗапретОплаты": protocol["ЗапретОплаты"],
-        },
-        "demo_total": table["demo_total"],
+        "core_sha256": core_sha256(),
+        "pyodide": table["demo_pyodide"],
     }
     (out / "build.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out / ".nojekyll").touch()

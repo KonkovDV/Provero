@@ -193,7 +193,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
     except (OSError, ValueError, KeyError) as exc:
-        print(f"Ошибка: {exc}", file=sys.stderr)
+        from provero.cli import input_error
+
+        print(f"Ошибка: {input_error(exc)['error']}", file=sys.stderr)
         return 1
     return 2
 

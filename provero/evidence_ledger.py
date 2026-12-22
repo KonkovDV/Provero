@@ -22,13 +22,15 @@ import json
 import os
 import sys
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from provero.strict_json import loads_strict
+
+_Row = TypeVar("_Row")
 
 
 def _canonical_json_str(obj: Any) -> str:
@@ -161,6 +163,21 @@ class EvidenceEntry:
         }
 
 
+def _rows(path: Path, read: Callable[[Any], _Row]) -> Iterator[_Row]:
+    """The rows of a JSONL file of the ledger; one that cannot be read is named by its number.
+
+    A row ends with a line feed only. An act number may hold U+2028 or U+0085, which `splitlines` takes
+    for the end of a line: with it one act of a contractor would leave the customer's ledger unreadable."""
+    for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), start=1):
+        if not line.strip():
+            continue
+        try:
+            row = read(loads_strict(line))
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"Evidence ledger {path} fails its own check: Unreadable row {number}") from exc
+        yield row
+
+
 class MerkleEvidenceLedger:
     """Append-only cryptographic evidence log with RFC 6962 Merkle proofs and optional persistence."""
 
@@ -199,14 +216,10 @@ class MerkleEvidenceLedger:
     def _load_from_disk(self) -> None:
         if self._storage_path is None:
             return
-        for line in self._storage_path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            row = loads_strict(line)
-            if not isinstance(row, dict):
-                raise ValueError("Corrupted ledger JSONL row (expected object)")
-            self._entries.append(
-                EvidenceEntry(
+        self._entries.extend(
+            _rows(
+                self._storage_path,
+                lambda row: EvidenceEntry(
                     index=int(row["index"]),
                     timestamp_utc=str(row["timestamp_utc"]),
                     contract_id=str(row["contract_id"]),
@@ -216,21 +229,19 @@ class MerkleEvidenceLedger:
                     payload_json=_canonical_json_str(row["payload"]),
                     prev_hash=str(row["prev_hash"]),
                     entry_hash=str(row["entry_hash"]),
-                )
+                ),
             )
+        )
 
     def _load_anchors_from_disk(self) -> None:
         if self._anchor_path is None:
             return
-        for line in self._anchor_path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            row = loads_strict(line)
-            if not isinstance(row, dict):
-                raise ValueError("Corrupted anchor JSONL row (expected object)")
-            self._anchored_roots.append(
-                (int(row["tree_size"]), str(row["merkle_root"]), row.get("hmac_sha256"))
+        self._anchored_roots.extend(
+            _rows(
+                self._anchor_path,
+                lambda row: (int(row["tree_size"]), str(row["merkle_root"]), row.get("hmac_sha256")),
             )
+        )
 
     def append(
         self,

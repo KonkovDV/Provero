@@ -389,19 +389,15 @@ def _refuse_another_document(table: ActTable, file: str) -> None:
         if i < table.lines[0] or kind in ("line", "layout"):
             continue
         texts = {caption_key(cell) for cell in table.rows[i] if cell.strip()}
-        if set(_BLOCK) <= texts or any(map(_SECOND_TITLE.search, texts)):
-            what = "act"
-        elif (
-            len(texts) > 2
-            and len(column_kinds(texts) & {"code", "name", "unit", "qty", "price", "total"}) > 2
+        if (
+            set(_BLOCK) <= texts
+            or any(map(_SECOND_TITLE.search, texts))
+            or len(column_kinds(texts) & {"code", "name", "unit", "qty", "price", "total"}) > 2
         ):
-            what = "table"
-        else:
-            continue
-        raise ValueError(
-            f"KS-2 table {file}, row {row_number(table.rows, i)} begins another {what}: "
-            f"save each act as its own file"
-        )
+            raise ValueError(
+                f"KS-2 table {file}, row {row_number(table.rows, i)} begins another act or table: "
+                f"save each act as its own file"
+            )
 
 
 def _refuse_money_outside_the_act(table: ActTable, file: str) -> None:

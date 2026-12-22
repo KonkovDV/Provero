@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import random
 import re
+from collections.abc import Iterator, Mapping
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -20,7 +22,8 @@ from provero.onec_bridge import to_1c_protocol
 from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 from provero.wdl import VerificationLevel, WDLContract
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
 # English words of the kernel templates: none of them may reach a Russian reader.
 ENGLISH = re.compile(
     r"\b(?:billed|exceeds|approved|estimate|Cumulative|Storno|Declared|Invalid|substituted|"
@@ -83,11 +86,102 @@ def _demo_report() -> dict[str, Any]:
         ),
         (
             "Amount 6000000 RUB exceeds hard ruin boundary 5000000 RUB; mandatory human sign-off required.",
-            "Сумма 6 000 000 ₽ выше жёсткого лимита 5 000 000 ₽: обязательна подпись ответственного лица",
+            "сумма 6 000 000 ₽ выше лимита 5 000 000 ₽: платёж подписывает ответственное лицо",
         ),
     ],
 )
 def test_detail_ru_rewrites_known_templates(english: str, russian: str) -> None:
+    assert detail_ru(english) == russian
+
+
+# Functions whose errors a customer's file or option never causes: a programmer who calls the library
+# reads them. Everything else the program can refuse with must have its Russian words.
+FOR_A_PROGRAMMER = {
+    "__init__.py": {"__getattr__"},
+    "camel_guard.py": {"__init__", "trusted", "issue_trusted"},
+    "evidence_ledger.py": {"append", "inclusion_proof", "compact_inclusion_proof", "consistency_proof"},
+    "onec_bridge.py": {"to_1c_protocol"},
+    "strict_json.py": {"_utf16_sort_key", "_jcs_escape_string", "_jcs_number", "_emit"},
+    "strict_xml.py": {"field_map"},
+    "wdl.py": {"validate", "from_dict"},
+}
+# What stands in the braces of a message, where a plain number would not fit its words.
+IN_BRACES = {
+    "act_table.py": {"where": "KS-2 table акт.csv, row 7", "what": "unit price"},
+    "audit.py": {"exc": "not well-formed (invalid token): line 1, column 0"},
+    "strict_json.py": {"exc": "Expecting value: line 1 column 1 (char 0)"},
+}
+
+
+def _raised(node: ast.AST, samples: Mapping[str, str], function: str = "") -> Iterator[tuple[str, str]]:
+    """Every message raised under a node with samples in its braces, and the function it is raised in."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        function = node.name
+    if isinstance(node, ast.Call) and getattr(node.func, "id", "").endswith("Error") and node.args:
+        text = node.args[0]
+        parts = text.values if isinstance(text, ast.JoinedStr) else [text]
+        message = ""
+        for part in parts:
+            if isinstance(part, ast.FormattedValue):
+                sample = samples.get(ast.unparse(part.value), "7")
+                message += repr(sample) if part.conversion == ord("r") else sample
+            elif isinstance(part, ast.Constant) and isinstance(part.value, str):
+                message += part.value
+        if " " in message:
+            yield function, message
+    for child in ast.iter_child_nodes(node):
+        yield from _raised(child, samples, function)
+
+
+def test_every_refusal_of_the_program_has_russian_words() -> None:
+    # A message without a rule goes to the accountant in English: found by hand, one at a time, before.
+    unread, raised = [], 0
+    for path in sorted((ROOT / "provero").glob("*.py")):
+        tree, samples = ast.parse(path.read_text(encoding="utf-8")), IN_BRACES.get(path.name, {})
+        for function, message in _raised(tree, samples):
+            if function in FOR_A_PROGRAMMER.get(path.name, ()):
+                continue
+            raised += 1
+            russian = detail_ru(message)
+            # Names of fields, options and formats stay as they are written: refActId, --price-scale, <Line>.
+            plain = re.sub(r"«[^»]*»|--[a-z-]+|<\w+>|python -c .+|PROVERO_SIGNING_KEY", "", russian)
+            if russian == message or re.search(r"[a-z]{2,} [a-z]{2,}", plain):
+                unread.append(f"{path.name}, {function}: {message} -> {russian}")
+    assert not unread, "\n".join(unread)
+    assert raised > 100
+
+
+@pytest.mark.parametrize(
+    ("english", "russian"),
+    [
+        (
+            "KS-2 table акт.csv does not state the unit price: 'Цена с НДС' is with VAT, "
+            "'Цена, тыс. руб.' is not in roubles",
+            "акт.csv: в акте нет нужной графы. Программе нужны количество, цена и стоимость работ по договору: "
+            "в рублях, без НДС, не в базисных ценах и не нарастающим итогом («Цена с НДС» с НДС, "
+            "«Цена, тыс. руб.» не в рублях)",
+        ),
+        (
+            "KS-6a journal журнал.xlsx has several columns for the volume done: 'Кол-во', 'Объём работ'",
+            "журнал.xlsx: подходят сразу несколько граф («Кол-во», «Объём работ»). Оставьте одну",
+        ),
+        (
+            "Evidence ledger /дата/журнал.jsonl fails its own check: Payload tampered at index 3 (hash mismatch)",
+            "Журнал проверок /дата/журнал.jsonl не проходит собственную проверку (запись 3 изменена). Новую "
+            "запись программа в него не добавит: восстановите журнал из копии",
+        ),
+        ("Missing field 'inn'", "в файле нет поля «inn»"),
+        (
+            "Invalid date of --accepted-on: '31 января'",
+            "--accepted-on: дата «31 января» не читается, нужен вид 31.01.2026 или 2026-01-31",
+        ),
+        (
+            "Value out of range for KS-6a quantity of 'ГЭСН06': '1E20'",
+            "в журнале КС-6а объём для «ГЭСН06» больше десяти триллионов: «1E20»",
+        ),
+    ],
+)
+def test_a_refusal_of_a_file_says_what_to_do_with_it(english: str, russian: str) -> None:
     assert detail_ru(english) == russian
 
 

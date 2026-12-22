@@ -54,8 +54,8 @@ _ACT_DATE_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _ACT_DATE_RU = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
 
 
-def parse_act_date(raw: str, act_id: str) -> date:
-    """An act date written as 2026-01-31 or 31.01.2026."""
+def parse_act_date(raw: str, whose: str) -> date:
+    """A date written as 2026-01-31 or 31.01.2026. `whose` names it in the message: an act, an option."""
     text = raw.strip()
     try:
         if m := _ACT_DATE_ISO.match(text):
@@ -64,7 +64,7 @@ def parse_act_date(raw: str, act_id: str) -> date:
             return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
     except ValueError:
         pass
-    raise ValueError(f"Invalid date of KS-2 act {act_id}: {raw!r}")
+    raise ValueError(f"Invalid date of {whose}: {raw!r}")
 
 
 def _act_number(raw: str) -> str:
@@ -131,7 +131,7 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
         read_figure(raw_vat, f"{act_id}.vatTotal", allow_negative=is_storno) if raw_vat is not None else None
     )
     raw_date = attribute(root, *ACT_DATE_FIELDS)
-    act_date = parse_act_date(raw_date, act_id) if raw_date and raw_date.strip() else None
+    act_date = parse_act_date(raw_date, f"KS-2 act {act_id}") if raw_date and raw_date.strip() else None
     raw_sum, raw_gross = attribute(root, *ACT_SUM_FIELDS), attribute(root, *ACT_GROSS_FIELDS)
     printed_total = read_figure(raw_sum, f"{act_id}.actTotal", allow_negative=is_storno) if raw_sum else None
     printed_gross = (

@@ -1,8 +1,11 @@
 {
-  "name": "provero-site-check",
+  "name": "provero-site",
   "private": true,
-  "description": "axe-core for the accessibility pass of scripts/check_site.py (the browser itself is Python Playwright from requirements/site.lock)",
+  "description": "What the site takes from npm: Pyodide, the Python that runs the program on the demo page (scripts/build_site.py), and axe-core for the accessibility pass of scripts/check_site.py (the browser itself is Python Playwright from requirements/site.lock)",
   "license": "UNLICENSED",
+  "dependencies": {
+    "pyodide": "314.0.8"
+  },
   "devDependencies": {
     "axe-core": "4.14.1"
   }

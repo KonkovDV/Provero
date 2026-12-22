@@ -586,6 +586,24 @@ def test_a_ledger_read_from_disk_is_checked_and_two_writers_cannot_fork_it(tmp_p
         MerkleEvidenceLedger(storage_path=path)
 
 
+def test_no_text_of_a_contractor_makes_the_ledger_unreadable(tmp_path: Path) -> None:
+    # An act number may hold U+2028 or U+0085. `splitlines` ends a line there: the row would come back in
+    # two halves, and every later check of the customer would stop on a «damaged» ledger.
+    path = tmp_path / "journal.jsonl"
+    number = "7\u2028\u2029\x85\x0b\x1c/2026"
+    for _ in range(2):
+        ledger = MerkleEvidenceLedger(storage_path=path)
+        ledger.append("urn:provero:test:ledger", "actor", "verifier", "VERIFIED", {"act_id": number})
+    ledger = MerkleEvidenceLedger(storage_path=path)
+    assert [entry.payload["act_id"] for entry in ledger.entries] == [number, number]
+    # A row that is damaged is named by its number, whatever is wrong with it.
+    rows = path.read_text(encoding="utf-8").split("\n")
+    for damaged in ("[]", "{}", '{"index": "x"}', rows[1][:-20]):
+        path.write_text("\n".join([rows[0], damaged, ""]), encoding="utf-8")
+        with pytest.raises(ValueError, match="fails its own check: Unreadable row 2"):
+            MerkleEvidenceLedger(storage_path=path)
+
+
 def test_the_ledger_tree_gives_the_rfc6962_reference_roots() -> None:
     # The test vectors of the Certificate Transparency reference implementation: eight leaves and the
     # root of each prefix of them. Leaves are hashed with 0x00 in front and nodes with 0x01, so a

@@ -1,9 +1,10 @@
 """Write examples/ks2_from_1c.xlsx from examples/ks2_from_1c.csv, byte for byte reproducible.
 
-A KS-2 exported from 1C as a workbook carries title rows above the table header; the example
-keeps two of them, so the parser and the anonymizer both have to find the header below a title.
-The data rows are the CSV's own. Only the standard library is used, and the ZIP entries carry a
-fixed date, so running the script again gives the same bytes.
+A KS-2 exported from 1C as a workbook carries title rows above the table header and the act's total
+below the lines; the example has both, so the parser and the anonymizer have to find the header below
+a title and the end of the act above its last row. The lines are the CSV's own, and the total is
+counted from them. Only the standard library is used, and the ZIP entries carry a fixed date, so
+running the script again gives the same bytes.
 
     python scripts/make_example_xlsx.py
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
+from decimal import Decimal
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -102,9 +104,17 @@ def workbook(rows: list[list[str]]) -> bytes:
     return buffer.getvalue()
 
 
+def totals(rows: list[list[str]]) -> list[list[str]]:
+    """The two rows the unified form ends with; the act is one page long, so they are equal."""
+    total = sum((Decimal(row[-1].replace(" ", "").replace(",", ".")) for row in rows[1:]), Decimal(0))
+    amount = f"{total:,.2f}".replace(",", " ").replace(".", ",")
+    blank = [""] * (len(rows[0]) - 4)
+    return [["", "", label, *blank, amount] for label in ("Итого", "Всего по акту")]
+
+
 def main() -> int:
     rows = list(csv.reader(io.StringIO(SOURCE.read_text(encoding="utf-8-sig")), delimiter=";"))
-    data = workbook([*TITLE, [""], *rows])
+    data = workbook([*TITLE, [""], *rows, *totals(rows)])
     TARGET.write_bytes(data)
     print(f"Wrote {TARGET.relative_to(ROOT)} ({len(data)} bytes, {len(rows) - 1} lines).")
     return 0

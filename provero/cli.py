@@ -46,8 +46,9 @@ from provero.wdl import VerificationLevel, WDLContract
 INPUT_ERRORS = (OSError, ValueError, KeyError)
 
 
-def input_error(message: str, code: str = "CLI_INPUT_ERROR") -> dict[str, str]:
+def input_error(problem: Exception, code: str = "CLI_INPUT_ERROR") -> dict[str, str]:
     """The answer to an input error: a message a person can act on; the English original stays for logs."""
+    message = f"Missing field {problem}" if isinstance(problem, KeyError) else str(problem)
     return {"error": detail_ru(message), "error_en": message, "code": code}
 
 
@@ -441,8 +442,11 @@ def _mandat(args: argparse.Namespace) -> int:
     raw_pkg = loads_strict(args.package.read_text(encoding="utf-8"))
     if not isinstance(raw_pkg, dict):
         raise ValueError("--package JSON must be an object")
-    expiry = date.fromisoformat(raw_pkg["mchd_expiry_date"]) if raw_pkg.get("mchd_expiry_date") else None
-    check_dt = date.fromisoformat(raw_pkg["check_date"]) if raw_pkg.get("check_date") else date.today()
+
+    def day(name: str) -> date | None:
+        return parse_act_date(str(raw_pkg[name]), name) if raw_pkg.get(name) else None
+
+    expiry, check_dt = day("mchd_expiry_date"), day("check_date") or date.today()
     pkg = AuthorityPackage(
         inn=str(raw_pkg["inn"]),
         company_status=str(raw_pkg["company_status"]),
@@ -604,7 +608,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(args.run(args))
     except INPUT_ERRORS as exc:
-        _emit(input_error(str(exc)))
+        _emit(input_error(exc))
         return 1
 
 

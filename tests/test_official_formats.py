@@ -203,7 +203,7 @@ def test_the_year_column_wins_over_the_months(tmp_path: Path) -> None:
 
 def test_a_simple_table_cannot_pass_the_estimate_quantity_as_work_done(tmp_path: Path) -> None:
     rows = [["Шифр", "Количество работ по смете"], ["ГЭСН 06-01-001-01", "600"]]
-    with pytest.raises(ValueError, match="estimate quantity"):
+    with pytest.raises(ValueError, match="only the quantity of the estimate"):
         load_tabular_ks6a(_write(tmp_path, rows))
 
 

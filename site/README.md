@@ -4,8 +4,8 @@ The files here are not published as they are. `scripts/build_site.py` turns them
 and `scripts/check_site.py` opens `_site/` in a browser before the Pages workflow deploys it.
 
 ```bash
-make site          # python scripts/build_site.py --out _site
-make install-site  # Chromium (requirements/site.lock) and axe-core (scripts/package-lock.json)
+make site          # Pyodide from scripts/package-lock.json, then python scripts/build_site.py --out _site
+make install-site  # Chromium (requirements/site.lock) and axe-core (scripts/package-lock.json) for the check
 make site-check    # banned phrases on the built pages, then the browser check
 ```
 
@@ -25,14 +25,26 @@ robots: noindex       (404 only)
 -->
 ```
 
-The build adds the same head to every page (the one CSP of the site, canonical, Open Graph,
-icons, font preload, the theme script), the header menu with the current page marked, and the
-footer with the commit the site was built from.
+The build adds the same head to every page (the CSP, canonical, Open Graph, icons, font preload, the
+theme script), the header menu with the current page marked, and the footer with the commit the site
+was built from. One CSP serves every page but the demo, whose policy also lets WebAssembly run.
 
 A page outside the menu, such as `pitch-1c.html` (the deck for «1С / AI StartUP Challenge»), goes
 into `UNLISTED` in `scripts/build_site.py`: it is built, put in the sitemap and checked in the
 browser like the pages of the menu. A deck page shares `pitch.css` and `pitch.js`; its own layouts
 live in a stylesheet of its own (`pitch-1c.css`), and `scripts/export_pitch_pdf.py --deck` prints it.
+
+## The demo page runs the program
+
+`demo.html` has no rules of its own in JavaScript. `assets/js/demo.js` loads Pyodide (CPython for
+WebAssembly) and `assets/program.zip`, closes the network with a second CSP, and hands the visitor's
+choice to `demo.py`, which calls `provero audit` and lays the report out in the look of the site. The
+build packs the archive from `provero/`, `demo.py` and the examples of the ready packages, and writes the
+answer to the first package into the page, so it reads without JavaScript too.
+
+- A new package: an entry in `PACKAGES` of `demo.py`, a radio card in `demo.html`, a case in `tests/test_site_demo.py`.
+- A new version of Pyodide: `scripts/package.json`, `npm install --prefix scripts --ignore-scripts`, then the
+  version in `pyodide/LICENSES.txt` and in `NOTICE.md`; a test compares the three.
 
 ## Numbers are placeholders
 

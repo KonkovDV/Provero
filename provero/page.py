@@ -87,7 +87,7 @@ class Section:
 @dataclass(frozen=True)
 class Page:
     title: str
-    object_id: str
+    object_id: str  # empty when the estimate was not read
     label: str  # the verdict in words
     tone: str
     verdict: str  # and as the protocol for 1C has it
@@ -171,8 +171,9 @@ class Markdown(Renderer):
         return "\n".join([head, f"| {' | '.join(marks)} |", *body])
 
     def page(self, page: Page) -> str:
+        of = f", объект {self.line(Code(page.object_id))}" if page.object_id else ""
         parts = [
-            f"# {self.text(page.title)}, объект {self.line(Code(page.object_id))}",
+            f"# {self.text(page.title)}{of}",
             f"> Вывод проверки для 1С: {self.strong(page.label)} ({self.line(Code(page.verdict))})  \n"
             f"> {self.line(page.about)}",
         ]
@@ -235,7 +236,13 @@ class Html(Renderer):
             f"<table><thead><tr>{head}</tr></thead><tbody>\n{body}</tbody></table></div>"
         )
 
+    def about(self, page: Page) -> str:
+        """The line under the title: what was checked, and when."""
+        of = f"Объект <strong>{self.line(Code(page.object_id))}</strong> · " if page.object_id else ""
+        return of + self.line(page.about)
+
     def page(self, page: Page) -> str:
+        of = f", объект {self.text(printable(page.object_id))}" if page.object_id else ""
         sections = "\n".join(
             f"    <h2>{self.text(section.title)}</h2>\n"
             + "\n".join(f"    {self.block(block)}" for block in section.blocks)
@@ -248,7 +255,7 @@ class Html(Renderer):
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
-  <title>Проверо.Строй: проверка КС-2, объект {self.text(printable(page.object_id))}</title>
+  <title>Проверо.Строй: проверка КС-2{of}</title>
   <style>{_STYLE}  </style>
 </head>
 <body>
@@ -256,7 +263,7 @@ class Html(Renderer):
     <div class="top">
       <div>
         <h1>{self.text(page.title)}</h1>
-        <div class="meta">Объект <strong>{self.line(Code(page.object_id))}</strong> · {self.line(page.about)}</div>
+        <div class="meta">{self.about(page)}</div>
       </div>
       <div class="badge {page.tone}">{self.text(printable(page.label))}</div>
     </div>

@@ -8,7 +8,8 @@ install:
 	$(PYTHON) -m pip install --require-hashes -r requirements/dev.lock -r requirements/build.lock
 	$(PYTHON) -m pip install --no-deps --no-build-isolation -e .
 
-# Playwright with Chromium (requirements/site.lock) and axe-core (scripts/package-lock.json) for the site check.
+# Playwright with Chromium (requirements/site.lock) and axe-core (scripts/package-lock.json) for the site
+# check. The build itself needs only Pyodide, Python for the demo page: `make site` installs it.
 install-site:
 	$(PYTHON) -m pip install --require-hashes -r requirements/site.lock
 	$(PYTHON) -m playwright install chromium
@@ -18,11 +19,11 @@ install-site:
 check: lint types security test bench evidence claims
 
 lint:
-	$(PYTHON) -m ruff check provero provero_ai reliability_lab tests scripts
-	$(PYTHON) -m ruff format --check provero provero_ai reliability_lab tests scripts
+	$(PYTHON) -m ruff check provero provero_ai reliability_lab tests scripts site
+	$(PYTHON) -m ruff format --check provero provero_ai reliability_lab tests scripts site
 
 types:
-	$(PYTHON) -m mypy provero provero_ai reliability_lab
+	$(PYTHON) -m mypy provero provero_ai reliability_lab site/demo.py
 
 security:
 	$(PYTHON) -m bandit -r provero provero_ai -ll -q
@@ -88,8 +89,12 @@ claims:
 	$(PYTHON) scripts/check_application.py
 	$(PYTHON) scripts/check_nda.py
 
-# The site from the templates in site/: numbers from evidence.json, the demo from the kernel of this commit.
-site:
+# Pyodide and axe-core, each version pinned by its hash; npm runs no script of a package.
+scripts/node_modules/.package-lock.json: scripts/package-lock.json
+	npm ci --prefix scripts --ignore-scripts --no-audit --no-fund
+
+# The site from the templates in site/: numbers from evidence.json, the demo is the program of this commit.
+site: scripts/node_modules/.package-lock.json
 	$(PYTHON) scripts/build_site.py --out _site
 
 # The built site in a browser: 8 widths, both themes, axe WCAG 2.2 AA, calculator, demo (make install-site first).

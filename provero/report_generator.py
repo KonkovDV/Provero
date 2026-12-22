@@ -9,6 +9,7 @@ Amounts use the Russian decimal comma; the 1C protocol keeps its own machine for
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -98,11 +99,20 @@ GAPS_RU = {
     ),
 }
 
-NO_FINDINGS_RU = "Расхождений не найдено: акты совпадают со сметой и с объёмами, уже оплаченными по КС-6а."
-NO_FINDINGS_NO_KS6A_RU = (
-    "Расхождений со сметой не найдено. Журнал КС-6а не передан, поэтому объёмы прошлых актов не учтены: "
-    "повторное предъявление уже оплаченных работ не проверено."
-)
+# journal_sha256 of a journal without a volume, as --no-prior-acts gives it or as an empty list of rows.
+EMPTY_JOURNALS = frozenset(hashlib.sha256(empty).hexdigest() for empty in (b"{}", b"[]"))
+# The news that nothing is wrong, by what the check knew of the acts paid before.
+NO_FINDINGS_RU = {
+    "journal": "Расхождений не найдено: акты совпадают со сметой и с объёмами, уже оплаченными по КС-6а.",
+    "no acts": (
+        "Расхождений не найдено: акты совпадают со сметой. Прошлых актов по объекту, как указал заказчик, "
+        "не было."
+    ),
+    "unknown": (
+        "Расхождений со сметой не найдено. Журнал КС-6а не передан, поэтому объёмы прошлых актов не учтены: "
+        "повторное предъявление уже оплаченных работ не проверено."
+    ),
+}
 # What the report is, in law: advice to the person who decides (the customer's authorized officer).
 ADVICE_NOTE = (
     "Это вывод проверки, а не решение об оплате: решает уполномоченное лицо заказчика. "
@@ -123,6 +133,10 @@ UNSIGNED_NOTE = (
     "Задайте ключ (PROVERO_SIGNING_KEY), и программа примет только подписанный файл."
 )
 FORMATS_RU = {"gge": "XML по схеме Минстроя", "xml": "XML с ценами позиций"}
+# Findings about a file the check could not read. Such a file has no number of its own: the finding names
+# it by its kind, an act by its place in the package, ACT-2.
+UNREAD_FILE = frozenset({"MALFORMED_XML", "MALFORMED_KS6A", "EMPTY_PACKAGE"})
+UNREAD_DOCUMENTS = {"ESTIMATE": "Смета", "KS6A": "Журнал КС-6а", "PACKAGE": "Акты"}
 
 
 def _finding_label_ru(ftype: str) -> str:
@@ -185,31 +199,75 @@ def _verdict_ru(report: dict[str, Any]) -> tuple[str, str]:
     return f"Оплату остановить ({verdict})", "stop"
 
 
-def _summary(report: dict[str, Any]) -> Section:
+def _paid_before(report: dict[str, Any]) -> str:
+    """What the check knew of the acts paid before: a «journal», «no acts» — the customer states that
+    there were none, and the journal is empty — or «unknown»."""
+    if not report["audit"].get("prior_volumes_known", False):
+        return "unknown"
+    empty = (report.get("inputs") or {}).get("ks6a_sha256") in EMPTY_JOURNALS
+    return "no acts" if empty else "journal"
+
+
+def _unread(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """The findings about files the check could not read: their lines were not compared with anything."""
+    return [f for f in report["audit"].get("findings", []) if f["finding_type"] in UNREAD_FILE]
+
+
+def _estimate_read(report: dict[str, Any]) -> bool:
+    """False when the check stopped at the estimate, or at the journal, which it reads first."""
+    return not any(f["act_id"] in {"ESTIMATE", "KS6A"} for f in _unread(report))
+
+
+def _not_read(report: dict[str, Any]) -> Section | None:
+    """Which files were not read and why. Without them there is nothing to compare, so this comes first."""
+    rows: list[Text] = []
+    for f in _unread(report):
+        # «Invalid estimate XML: why»: the list names the file itself.
+        kind, _, reason = str(f["detail"]).partition(": ")
+        place, why = str(f["act_id"]), f": {detail_ru(reason or kind)} ({RULE_IDS[f['finding_type']]})"
+        if document := UNREAD_DOCUMENTS.get(place):
+            rows.append(document + why)
+        else:
+            rows.append(("Акт ", Code(place), f", файл № {place.removeprefix('ACT-')} в списке актов{why}"))
+    if not rows:
+        return None
+    sums = (
+        "Суммы ниже относятся к прочитанным актам."
+        if report["audit"].get("checked_acts")
+        else "Ни один акт не проверен, поэтому сумм в отчёте нет."
+    )
+    return Section("Что не прочитано", [Items(rows), Paragraph(f"{sums} Исправьте файл и проверьте снова.")])
+
+
+def _summary(report: dict[str, Any]) -> Section | None:
     audit = report["audit"]
+    if not audit.get("checked_acts") and _unread(report):
+        return None
     figures = [Figure("Предъявлено к оплате, без НДС", _rub(audit["total_claimed_rub"]), main=True)]
     if "supported_rub" in audit:
-        journal = audit.get("prior_volumes_known", False)
+        journal = _paid_before(report) == "journal"
         by = "подтверждают смета и журнал КС-6а" if journal else "подтверждает смета"
         # The reserve is part of it: until the grade is checked on the site, the line is owed in full.
         waits = Decimal(audit.get("estimated_material_risk_rub", "0")) > 0
         label = f"Из них {by}{', считая с резервом' if waits else ''}"
         figures.append(Figure(label, _rub(audit["supported_rub"]), main=True))
     stopped = audit["total_overpayment_rub"]
-    figures += [
-        Figure(
+    for label, amount, tone in (
+        (
             "Переплата по расчёту: объём, цена, арифметика",
-            _rub(audit.get("confirmed_overpayment_rub", stopped)),
+            audit.get("confirmed_overpayment_rub", stopped),
             "stop",
-            main=True,
         ),
-        Figure(
+        (
             "Резерв: марка материала не та, оценка до проверки на объекте",
-            _rub(audit.get("estimated_material_risk_rub", "0.00")),
+            audit.get("estimated_material_risk_rub", "0.00"),
             "doubt",
-            main=True,
         ),
-        Figure("Остановлено до устранения расхождений", _rub(stopped), "stop", main=True),
+        ("Остановлено до устранения расхождений", stopped, "stop"),
+    ):
+        # Nothing found is no alarm: a zero stands in the plain colour.
+        figures.append(Figure(label, _rub(amount), tone if Decimal(str(amount)) > 0 else "", main=True))
+    figures += [
         Figure("Проверено актов КС-2", f"{audit['acts_checked']}, без замечаний: {audit['acts_clean']}"),
     ]
     if audit.get("vat_rate_pct") is not None:
@@ -261,12 +319,15 @@ def _by_rule(findings: Iterable[dict[str, Any]]) -> list[tuple[Text, ...]]:
     ]
 
 
-def _findings(report: dict[str, Any]) -> Section:
+def _findings(report: dict[str, Any]) -> Section | None:
     audit = report["audit"]
-    findings = audit.get("findings", [])
+    findings = [f for f in audit.get("findings", []) if f["finding_type"] not in UNREAD_FILE]
     if not findings:
-        text = NO_FINDINGS_RU if audit.get("prior_volumes_known", False) else NO_FINDINGS_NO_KS6A_RU
-        return Section("Расхождения", [Note(text, "ok")])
+        if not _unread(report):
+            return Section("Расхождения", [Note(NO_FINDINGS_RU[_paid_before(report)], "ok")])
+        if not audit.get("checked_acts"):
+            return None
+        return Section("Расхождения", [Note("В прочитанных актах расхождений не найдено.", "ok")])
     rows: list[tuple[Text, ...]] = [
         (
             Code(f["act_id"]),
@@ -423,10 +484,11 @@ def _policy(report: dict[str, Any]) -> Section | None:
     policy = report.get("policy")
     if policy is None:
         return None
-    decision = "разрешено" if policy["allowed"] else "остановлено или нужна подпись контролёра"
+    refused = "нужна подпись контролёра" if policy.get("requires_hitl") else "оплата остановлена"
+    decision = "оплата разрешена" if policy["allowed"] else refused
     rows: list[Text] = [
-        (f"Решение политики: {decision} (", Code(policy["reason_code"]), ")"),
-        f"Пояснение: {detail_ru(policy['detail'])}",
+        (f"Решение: {decision} (", Code(policy["reason_code"]), ")"),
+        f"Почему: {detail_ru(policy['detail'])}",
     ]
     return Section("Защита и лимиты", [Items(rows)])
 
@@ -440,7 +502,9 @@ def _documents(report: dict[str, Any]) -> Section | None:
     journal = (report.get("inputs") or {}).get("ks6a_sha256")
     rows: list[tuple[Text, ...]] = [("Смета", "", "", "", Code(audit["estimate_sha256"]))]
     if journal:
-        rows.append(("Журнал КС-6а", "", "", "", Code(journal)))
+        none_paid = _paid_before(report) == "no acts"
+        title = "Журнал КС-6а: прошлых актов не было" if none_paid else "Журнал КС-6а"
+        rows.append((title, "", "", "", Code(journal)))
     rows += [
         (
             ("Акт ", Code(a["act_id"])),
@@ -505,23 +569,27 @@ def report_page(
     audit = report["audit"]
     label, tone = _verdict_ru(report)
     estimate = str(audit.get("estimate_format", "gge"))
+    read = _estimate_read(report)
+    made = f"{_moment(generated_at_utc)} · обращений к нейросети: {audit['llm_calls']}"
     sections = (
+        _not_read(report),
         _summary(report),
+        _policy(report),
         _findings(report),
         _not_checked(report),
         _model(report),
-        _policy(report),
         _documents(report),
         _proof(report, protocol),
     )
     return Page(
         title="Проверка актов КС-2 перед оплатой",
-        object_id=str(audit["object_id"]),
+        object_id=str(audit["object_id"]) if read else "",
         label=label,
         tone=tone,
         verdict=str(report["final_verdict"]),
-        about=f"Формат сметы: {FORMATS_RU.get(estimate, estimate)} · сформирован {_moment(generated_at_utc)} · "
-        f"обращений к нейросети: {audit['llm_calls']}",
+        about=f"Формат сметы: {FORMATS_RU.get(estimate, estimate)} · сформирован {made}"
+        if read
+        else f"Сформирован {made}",
         sections=[section for section in sections if section is not None],
         closing=[SCOPE_NOTE, MADE_NOTE],
     )

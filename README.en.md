@@ -52,7 +52,7 @@ The source of every number is in [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md); autom
 
 | Result | Value | What it means |
 | --- | --- | --- |
-| Automated tests | 749 automated tests | pass on every change on Python 3.11–3.13, on Windows and in a Docker container without network |
+| Automated tests | 779 automated tests | pass on every change on Python 3.11–3.14, on Windows and in a Docker container without network |
 | Test bench | 600 synthetic KS-2 packages | all 406 defective packages stopped, all 194 clean ones passed for payment; the first customer archive comes with the pilot |
 | Attacks through contractor data | 200 of 200 blocked | text in a contractor's file leaves the checking rules intact, including 50 attempts written without any suspicious words |
 | Log tampering | 50 of 50 found | an edit by a database administrator shows in the tree root |
@@ -65,7 +65,7 @@ The source of every number is in [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md); autom
 
 ## Try it
 
-The [browser demo](https://konkovdv.github.io/Provero/demo.html) checks a demo act or your own anonymised XML and CSV; files stay on your computer. Locally, with Python 3.11 or newer:
+The [demo page](https://konkovdv.github.io/Provero/demo.html) runs this very program inside your browser (Python compiled to WebAssembly), on a demo act or on your own files: an estimate in `.gge` or XML, acts and a journal in Excel, CSV or XML. The page cuts itself off from the network before it reads them, so they stay on your computer. Locally, with Python 3.11 or newer:
 
 ```bash
 git clone https://github.com/KonkovDV/Provero.git

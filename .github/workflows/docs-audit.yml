@@ -22,7 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         # 3.11 is the system Python of Astra Linux SE 1.8 and RED OS 8, the on-premise target.
-        python-version: ["3.11", "3.12", "3.13"]
+        # 3.14 is the Python the demo page runs the program on in a visitor's browser (Pyodide).
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,9 +42,9 @@ jobs:
 
       - name: Lint, format, type check & security scan (ruff, mypy, bandit)
         run: |
-          ruff check provero provero_ai reliability_lab tests scripts
-          ruff format --check provero provero_ai reliability_lab tests scripts
-          mypy provero provero_ai reliability_lab
+          ruff check provero provero_ai reliability_lab tests scripts site
+          ruff format --check provero provero_ai reliability_lab tests scripts site
+          mypy provero provero_ai reliability_lab site/demo.py
           bandit -r provero provero_ai -ll
 
       - name: Run unit, integration & adversarial regression test suite (pytest)

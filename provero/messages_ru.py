@@ -285,6 +285,10 @@ _RULES: tuple[_Wording, ...] = tuple(
         (r"^Invalid KS-6a ledger value: (?P<error>.+)$", "Некорректное значение в журнале КС-6а: {error}"),
         (r"^Invalid estimate XML: (?P<error>.+)$", "Некорректный XML сметы: {error}"),
         (r"^Invalid date of KS-2 act (?P<act>.+?): (?P<raw>.+)$", "неверная дата акта КС-2 {act}: {raw}"),
+        (
+            r"^Invalid date of (?P<name>\S+): (?P<raw>.+)$",
+            "{name}: дата {raw} не читается, нужен вид 31.01.2026 или 2026-01-31",
+        ),
         (r"^Unreadable date (?P<raw>.+) in (?P<name>.+)$", "в файле {name} не читается дата {raw}"),
         (r"^Invalid KS-2 XML: (?P<error>.+)$", "Некорректный XML акта КС-2: {error}"),
         # Input errors the command line reports before any check runs
@@ -316,15 +320,77 @@ _RULES: tuple[_Wording, ...] = tuple(
         ),
         (r"^Malformed JSON input: (?P<error>.+)$", "файл JSON повреждён: {error}"),
         (
+            rf"^Duplicate JSON object key rejected \(RFC 7493\): (?P<name>{_Q})$",
+            "в файле JSON поле {name} записано дважды: какое значение верное, неизвестно",
+        ),
+        (
+            r"^Non-finite (?:JSON constant|float) rejected \(RFC 7493\): (?P<raw>.+)$",
+            "в файле JSON недопустимое число: {raw}",
+        ),
+        (
+            rf"^Integer (?P<raw>{_NUM}) outside RFC 7493 safe range .+$",
+            "в файле JSON слишком большое целое число {raw}: запишите его в кавычках",
+        ),
+        (r"^(?:Raw lone|Lone) UTF-16 surrogate in .+$", "в файле JSON есть испорченный знак"),
+        (r"^Invalid UTF-8 in JSON payload: .+$", "файл JSON должен быть в кодировке UTF-8"),
+        (r"^Non-string JSON object key: .+$", "имя поля в JSON должно быть строкой"),
+        (r"^JSON nesting depth exceeds limit (?P<n>\d+)$", "вложенность JSON глубже допустимых {n} уровней"),
+        (rf"^JSON payload exceeds (?P<n>{_NUM}) byte limit$", "файл JSON больше допустимых {n} байт"),
+        (
             r"^(?P<jsonwhat>.+?): line (?P<line>\d+) column (?P<col>\d+) \(char \d+\)$",
             "{jsonwhat}, строка {line}, позиция {col}",
         ),
         (
-            r"^Malformed CSV file: (?P<why>.+)$",
-            "файл CSV повреждён и не читается: {why}",
+            r"^Malformed CSV file: field larger than field limit \((?P<n>\d+)\)$",
+            "в одной ячейке CSV больше {n} знаков: похоже, в файле не закрыта кавычка",
         ),
         (
-            rf"^Malformed XLSX (?P<what>column range|row number|merged range|cell reference)[^:]*: (?P<raw>{_Q})$",
+            r"^Malformed CSV file: .+$",
+            "файл CSV повреждён и не читается: откройте его в Excel и сохраните заново",
+        ),
+        (
+            rf"^CSV file names (?P<raw>{_Q}) as its separator$",
+            "в первой строке CSV разделителем назван знак {raw}: он не подходит, нужна точка с запятой",
+        ),
+        (
+            r"^Unable to decode CSV/TSV file as UTF-8 or Windows-1251$",
+            "таблица не читается ни в кодировке UTF-8, ни в Windows-1251: сохраните её в Excel как .xlsx",
+        ),
+        (rf"^CSV file exceeds row limit \((?P<n>{_NUM})\)$", "в таблице больше допустимых {n} строк"),
+        (
+            rf"^XLSX file exceeds size limit \((?P<n>{_NUM}) bytes\)$",
+            "книга Excel больше допустимых {n} байт",
+        ),
+        (
+            rf"^XLSX decompressed stream exceeded zip-bomb limit \((?P<n>{_NUM}) bytes\)$",
+            "книга Excel после распаковки больше допустимых {n} байт",
+        ),
+        (
+            rf"^XLSX archive exceeds entry count limit \((?P<n>{_NUM})\)$",
+            "в книге Excel больше {n} вложенных частей: сохраните нужный лист отдельной книгой",
+        ),
+        (
+            rf"^XLSX worksheet exceeds row limit \((?P<n>{_NUM})\)$",
+            "на листе Excel больше допустимых {n} строк",
+        ),
+        (
+            rf"^XLSX (?:cell reference {_Q}|column index \d+) exceeds (?:column )?safety limit "
+            rf"\((?P<n>{_NUM})\)$",
+            "на листе Excel данные стоят правее допустимых {n} столбцов",
+        ),
+        (r"^XLSX workbook has no visible worksheet$", "в книге Excel нет ни одного видимого листа"),
+        (r"^XLSX workbook contains no worksheet XML$", "в книге Excel нет ни одного листа с таблицей"),
+        (
+            r"^Disallowed DOCTYPE/ENTITY inside XLSX XML part$",
+            "внутри книги Excel есть объявления DOCTYPE или ENTITY: сам Excel их не пишет, а программа не "
+            "читает",
+        ),
+        (
+            r"^Malformed XML inside XLSX: .+$",
+            "книга Excel повреждена: откройте её в Excel и сохраните заново",
+        ),
+        (
+            rf"^Malformed XLSX [^:]+: (?P<raw>{_Q})$",
             "книга Excel повреждена: неверный адрес {raw}. Откройте её в Excel и сохраните заново",
         ),
         (
@@ -357,7 +423,7 @@ _RULES: tuple[_Wording, ...] = tuple(
             "в рублях, без НДС, не в базисных ценах и не нарастающим итогом ({column})",
         ),
         (
-            r"^(?:KS-2 table )?(?P<file>.+?) has several columns for the (?P<what>.+?): (?P<columns>.+)$",
+            r"^(?:KS-2 table |KS-6a journal )?(?P<file>.+?) has several columns for the .+?: (?P<columns>.+)$",
             "{file}: подходят сразу несколько граф ({columns}). Оставьте одну",
         ),
         (
@@ -372,8 +438,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "должны стоять цены договора, уже с коэффициентом",
         ),
         (
-            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) begins another (?:act|table): save each act as its own "
-            r"file$",
+            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) begins another act or table: save each act as its "
+            r"own file$",
             "{file}: со строки {row} начинается другой акт или другая таблица. Сохраните каждый акт отдельным "
             "файлом",
         ),
@@ -390,12 +456,30 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Сохраните лист как значения и загрузите снова",
         ),
         (
-            r"^KS-6a journal (?P<file>.+?) states only the volume of one period$",
-            "{file}: в журнале есть объём только за один период. Нужен объём с начала строительства",
+            r"^KS-6a journal (?P<file>.+?) states only the volume of one period: (?P<columns>.+)$",
+            "{file}: в журнале есть объём только за один период ({columns}). Нужен объём с начала "
+            "строительства",
         ),
         (
-            r"^KS-6a journal (?P<file>.+?) has no column of the volume done$",
-            "{file}: в журнале нет графы с выполненным объёмом",
+            r"^KS-6a journal (?P<file>.+?) states only the quantity of the estimate, not the quantity done$",
+            "{file}: в журнале есть объём только по смете. Нужен выполненный объём с начала строительства",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) has no column of the volume done: (?P<columns>.+)$",
+            "{file}: в журнале нет графы с выполненным объёмом, есть только {columns}",
+        ),
+        (
+            r"^Could not locate KS-6a columns \(Код, Накопленный объём\) in (?P<file>.+)$",
+            "{file}: не найдена таблица журнала КС-6а. Нужны графа с шифром, номером позиции по смете или "
+            "наименованием работ и графа с выполненным объёмом",
+        ),
+        (
+            r"^Negative or non-finite KS-6a quantity for (?P<code>.+): (?P<value>.+)$",
+            "в журнале КС-6а объём для {code} меньше нуля или не число: {value}",
+        ),
+        (
+            r"^Value out of range for KS-6a quantity of (?P<code>.+): (?P<raw>.+)$",
+            "в журнале КС-6а объём для {code} больше десяти триллионов: {raw}",
         ),
         (
             r"^KS-6a journal (?P<file>.+) has hidden rows with volumes \((?P<rows>.+)\): show or delete them$",
@@ -405,6 +489,10 @@ _RULES: tuple[_Wording, ...] = tuple(
         (
             r"^KS-6a journal (?P<file>.+), row (?P<row>\d+): a volume of no named work$",
             "{file}, строка {row}: объём есть, а работа не названа",
+        ),
+        (
+            r"^(?:--price-scale must be a positive Decimal|price_scale must be a finite Decimal > 0)$",
+            "--price-scale: укажите число больше нуля",
         ),
         (
             r"^price_scale must have at most (?P<n>\d+) decimal places$",
@@ -457,7 +545,31 @@ _RULES: tuple[_Wording, ...] = tuple(
             "в акте {name} в ячейках {refs} формулы Excel. Excel пересчитывает их при открытии, "
             "и человек увидит другие числа, чем проверила программа. Сохраните лист как значения и загрузите снова",
         ),
-        (r"^\[Errno 2\] No such file or directory: (?P<path>.+)$", "файл не найден: {path}"),
+        (
+            r"^\[Errno \d+\] (?:No such file or directory|Not a directory): (?P<path>.+)$",
+            "файл не найден: {path}",
+        ),
+        (r"^\[Errno \d+\] Is a directory: (?P<path>.+)$", "это папка, а нужен файл: {path}"),
+        (
+            r"^\[Errno \d+\] Permission denied: (?P<path>.+)$",
+            "нет доступа к файлу {path}: возможно, он открыт в другой программе",
+        ),
+        (r"^'utf-8' codec can't decode .+$", "файл должен быть в кодировке UTF-8"),
+        (rf"^Missing field (?P<name>{_Q})$", "в файле нет поля {name}"),
+        (
+            rf"^Field (?P<name>{_Q}) must be a strict JSON boolean, got .+$",
+            "поле {name}: нужно true или false",
+        ),
+        (r"^--package JSON must be an object$", "--package: в файле JSON нужен объект с полями"),
+        (
+            r"^--proof-json must contain a JSON array of hex hash strings$",
+            "--proof-json: в файле JSON нужен список хешей строками",
+        ),
+        (r"^Signing key file (?P<path>.+) is empty$", "файл ключа подписи {path} пуст"),
+        (
+            r"^PROVERO_SIGNING_KEY environment variable is set but empty$",
+            "переменная окружения PROVERO_SIGNING_KEY задана, но пуста",
+        ),
         # Reasons a document could not be read (the text after "Invalid ... XML: ")
         (
             r"^Disallowed XML DOCTYPE/ENTITY declaration detected$",
@@ -533,10 +645,6 @@ _RULES: tuple[_Wording, ...] = tuple(
             r"^More than (?P<n>\d+) digits in (?P<field>.+)$",
             "в числе поля {field} больше {n} цифр",
         ),
-        (
-            r"^Value out of range for KS-6a quantity of (?P<code>.+): (?P<raw>.+)$",
-            "в журнале КС-6а объём для {code} больше десяти триллионов: {raw}",
-        ),
         (r"^Missing decimal value for (?P<field>.+)$", "не заполнено числовое поле {field}"),
         (r"^Invalid decimal for (?P<field>.+?): (?P<raw>.+)$", "некорректное число в {field}: {raw}"),
         (
@@ -590,43 +698,60 @@ _RULES: tuple[_Wording, ...] = tuple(
         ),
         # Policy decisions (provero/camel_guard.py)
         (
+            r"^OWASP ASI01 blocked: privileged action 'approve_payment' refused untrusted argument 'iban' "
+            r"from source 'contractor_pdf'\.$",
+            "расчётный счёт получателя взят из документа подрядчика. Платить можно только на счёт из "
+            "справочника 1С: сверьте реквизиты с договором",
+        ),
+        (
+            r"^OWASP ASI01 blocked: privileged action 'approve_payment' refused untrusted argument 'iban' "
+            rf"from source (?P<src>{_Q})\.$",
+            "расчётный счёт получателя взят из источника {src}, которому платёж не доверяет. Платить можно "
+            "только на счёт из справочника 1С: сверьте реквизиты с договором",
+        ),
+        (
             rf"^OWASP ASI01 blocked: privileged action (?P<action>{_Q}) refused untrusted argument "
             rf"(?P<arg>{_Q}) from source (?P<src>{_Q})\.$",
-            "OWASP ASI01: привилегированное действие {action} отклонено, аргумент {arg} "
-            "пришёл из недоверенного источника {src}",
+            "действие {action} отклонено: значение {arg} пришло из недоверенного источника {src}",
         ),
         (
             rf"^OWASP ASI01 blocked: adversarial directive (?P<directive>{_Q}) detected in untrusted "
             r"document payload\.$",
-            "OWASP ASI01: в недоверенном документе найдена инструкция-подмена {directive}, действие заблокировано",
+            "в тексте подрядчика есть команда для программы: {directive}. Текст документа не может "
+            "распоряжаться оплатой: выясните, кто и зачем её вписал",
         ),
         (
             rf"^Privileged action (?P<action>{_Q}) is never permitted autonomously under level "
             r"(?P<level>\S+); human approval required\.$",
-            "Привилегированное действие {action} не выполняется автоматически на уровне {level}: "
-            "нужно решение человека",
+            "действие {action} на уровне {level} программа сама не выполняет: решает человек",
         ),
         (
             rf"^Amount (?P<amount>{_NUM}) RUB exceeds hard ruin boundary (?P<limit>{_NUM}) RUB; "
             r"mandatory human sign-off required\.$",
-            "Сумма {amount} ₽ выше жёсткого лимита {limit} ₽: обязательна подпись ответственного лица",
+            "сумма {amount} ₽ выше лимита {limit} ₽: платёж подписывает ответственное лицо",
         ),
         (
             rf"^Amount (?P<amount>{_NUM}) RUB exceeds autonomy level (?P<level>\S+) ceiling "
             rf"\((?P<ceiling>{_NUM}) RUB\); escalated to Evidence-Diff HITL\.$",
-            "Сумма {amount} ₽ выше потолка уровня {level} ({ceiling} ₽): передано на проверку человеку",
+            "сумма {amount} ₽ выше {ceiling} ₽, которые программа пропускает без подписи на уровне {level}: "
+            "решает человек",
+        ),
+        (
+            r"^Action 'approve_payment' authorized under (?P<level>\S+)\.$",
+            "данные платежа из доверенных источников, известных команд в тексте подрядчика нет, сумма в "
+            "пределах уровня {level}",
         ),
         (
             rf"^Action (?P<action>{_Q}) authorized under (?P<level>\S+)\.$",
-            "Действие {action} разрешено на уровне {level}",
+            "действие {action} разрешено на уровне {level}",
         ),
         (
             rf"^Action (?P<action>{_Q}) is not registered in policy allowlist\.$",
-            "Действия {action} нет в списке разрешённых",
+            "действия {action} нет в списке разрешённых",
         ),
         (
             rf"^Role (?P<role>{_Q}) is not in allowed_roles for privileged action (?P<action>{_Q})\.$",
-            "Роли {role} не разрешено привилегированное действие {action}",
+            "роли {role} не разрешено действие {action}",
         ),
         (
             r"^Quarantined LLM has empty capability set and cannot invoke tools\.$",
@@ -636,6 +761,22 @@ _RULES: tuple[_Wording, ...] = tuple(
             r"^Evidence ledger (?P<path>.+) fails its own check: (?P<reason>.+)$",
             "Журнал проверок {path} не проходит собственную проверку ({reason}). Новую запись программа в "
             "него не добавит: восстановите журнал из копии",
+        ),
+        (r"^Unreadable row (?P<row>\d+)$", "строка {row} не читается"),
+        (r"^Index mismatch at position (?P<row>\d+)$", "запись {row} стоит не на своём месте"),
+        (r"^Broken hash chain at index (?P<row>\d+)$", "запись {row} не продолжает предыдущую"),
+        (r"^Payload tampered at index (?P<row>\d+) \(hash mismatch\)$", "запись {row} изменена"),
+        (
+            r"^Entries truncated below anchored size (?P<size>\d+)$",
+            "записей меньше, чем было заверено: {size}",
+        ),
+        (
+            r"^Anchored Merkle root mismatch at size (?P<size>\d+)$",
+            "записи не те, что были заверены ({size})",
+        ),
+        (
+            r"^Anchored root HMAC verification failed at size (?P<size>\d+)$",
+            "подпись под заверенными записями ({size}) не сходится",
         ),
         (
             r"^Evidence ledger (?P<path>.+) changed on disk since it was opened$",
@@ -685,17 +826,42 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Файл сопоставлений модели не подходит к этому акту и смете",
         ),
         (
-            r"^Model matches file: (?P<what>.+)$",
-            "Файл сопоставлений модели: {what}",
+            r"^Model matches file: larger than the (?P<n>\d+) MiB the program reads$",
+            "Файл сопоставлений модели больше {n} МиБ",
+        ),
+        (
+            r"^Model matches file: too many rows or a row that is not an object$",
+            "Файл сопоставлений модели: строк больше, чем читает программа, или строка записана неверно",
+        ),
+        (
+            r"^Model matches file: (?P<field>\S+) must be .+$",
+            "Файл сопоставлений модели: поле {field} заполнено неверно",
         ),
     )
 )
 
 
+_QUOTED = re.compile(_Q)
+# Why a column of an act will not do (act_table._unfit).
+_UNFIT = {
+    "with VAT": "с НДС",
+    "not in roubles": "не в рублях",
+    "in base prices": "в базисных ценах",
+    "not of this act": "не за этот акт",
+}
+
+
 def _fields(groups: dict[str, str], figures: tuple[str, ...]) -> dict[str, str]:
     fields = {key: _figure(value) if key in figures else _unquote(value) for key, value in groups.items()}
-    if "error" in fields:
-        fields["error"] = detail_ru(groups["error"])
+    for of_another_message in ("error", "reason"):
+        if of_another_message in fields:
+            fields[of_another_message] = detail_ru(groups[of_another_message])
+    for captions in ("column", "columns"):
+        if captions in fields:
+            fields[captions] = _QUOTED.sub(lambda m: _unquote(m.group(0)), groups[captions])
+    if "column" in fields:
+        for english, russian in _UNFIT.items():
+            fields["column"] = fields["column"].replace(f"» is {english}", f"» {russian}")
     if "what" in fields:
         fields["what"] = _EXPAT.get(groups["what"], groups["what"])
     if "day" in fields:

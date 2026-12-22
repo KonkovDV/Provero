@@ -148,6 +148,9 @@ def parse_csv(raw: bytes) -> tuple[Sheet, str]:
     try:
         # newline="" leaves line ends to the csv module: a bare carriage return is one of them.
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"CSV file names {separator!r} as its separator") from exc
+    try:
         if stated:
             next(reader, None)
         number = reader.line_num + 1
@@ -161,7 +164,7 @@ def parse_csv(raw: bytes) -> tuple[Sheet, str]:
             rows.append(row)
             if len(rows) > MAX_ROWS:
                 raise ValueError(f"CSV file exceeds row limit ({MAX_ROWS})")
-    except (csv.Error, TypeError) as exc:  # TypeError: «sep=» names no separator the csv module takes
+    except csv.Error as exc:
         raise ValueError(f"Malformed CSV file: {exc}") from exc
     return rows, separator
 
