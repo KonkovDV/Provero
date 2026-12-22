@@ -146,6 +146,33 @@ def test_flags_self_deprecation_slogans_service_notes_and_placeholders(tmp_path:
         "незаполненная пометка",
     } <= rules
 
+    def verdicts(line: str) -> set[str]:
+        _write(tmp_path, {"docs/note.md": line + "\n"})
+        return {hit.rule for hit in lint_style.scan(tmp_path, ["docs/note.md"])}
+
+    # A limit is a scope and a date, never a confession.
+    for line in (
+        "Продаж нет, клиентов ищем.",
+        "Программа ещё не умеет читать сканы.",
+        "Модуль пока не проверен на платформе 1С.",
+        "Это только предположение.",
+        "Увы, сканы не читаем.",
+    ):
+        assert verdicts(line) == {"самобичевание: напишите границу и следующий шаг"}, line
+    # The turns by which a reader recognises a text written by a machine.
+    for line in (
+        "Сервис призван повысить прозрачность расчётов.",
+        "Платформа способна обеспечить контроль.",
+        "Это не про экономию, это про доверие.",
+        "Мы проверяем не только цену, но и объём.",
+        "Проверка осуществляется правилами.",
+        "Программа является помощником сметчика.",
+        "Работы идут в рамках пилота.",
+        "Таким образом, переплата исчезает.",
+        "Аудит значительно снижает потери.",
+    ):
+        assert verdicts(line) == {"машинный оборот: скажите глаголом и примером"}, line
+
 
 def test_confident_scope_and_plain_words_pass(tmp_path: Path) -> None:
     files = _write(
@@ -156,6 +183,9 @@ def test_confident_scope_and_plain_words_pass(tmp_path: Path) -> None:
                 "Версия 0.1 читает XML, Excel и CSV; сканы — в следующей версии.\n"
                 "Остановленный по ошибке честный акт задерживает деньги подрядчику.\n"
                 "Демо проверяет файл прямо в браузере, см. [реестр](CLAIMS_REGISTRY.md).\n"
+                "Позиции нет в смете, поэтому оплату по строке останавливаем.\n"
+                "Чтение сканов выйдет во второй половине 2027 года.\n"
+                "Строка предъявляет объём, который ещё не принят, а поле появляется после жребия.\n"
             ),
             "site/pitch-1c.html": "<p>Протокол с контрольным кодом HMAC-SHA256 на ключе заказчика.</p>\n",
         },

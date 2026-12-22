@@ -15,7 +15,7 @@ A page template starts with a header and holds only what goes inside `<main>`:
 
 ```html
 <!--page
-title: Пилот: Shadow Audit за 48 часов — Проверо.Строй
+title: Аудит архива за 48 часов — Проверо.Строй
 description: One or two sentences for search engines and link previews.
 styles: demo.css      (optional, besides styles.css)
 scripts: demo.js      (optional, besides site.js)
@@ -26,8 +26,8 @@ robots: noindex       (404 only)
 ```
 
 The build adds the same head to every page (the CSP, canonical, Open Graph, icons, font preload, the
-theme script), the header menu with the current page marked, and the footer with the commit the site
-was built from. One CSP serves every page but the demo, whose policy also lets WebAssembly run.
+theme script), the header menu with the current page marked, and the footer. `build.json` names the commit the
+site was built from. One CSP serves every page but the demo, whose policy also lets WebAssembly run.
 
 A page outside the menu, such as `pitch-1c.html` (the deck for «1С / AI StartUP Challenge»), goes
 into `UNLISTED` in `scripts/build_site.py`: it is built, put in the sitemap and checked in the

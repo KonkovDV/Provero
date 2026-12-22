@@ -92,8 +92,8 @@ NBSP = "\u00a0"
 
 # Russian typography in page text, after mandat/scripts/build_site.py: «№ 783» stays together, a dash never
 # starts a line, a one- or two-letter preposition or conjunction does not hang at the end of a line, and a
-# number keeps its unit. «3–5» and «214-ФЗ» do not break after the dash. Scripts, styles, code, preformatted
-# text, form fields, drawings, titles and attributes are left alone.
+# number keeps its unit and its thousands («1 365 000 ₽»). «3–5» and «214-ФЗ» do not break after the dash.
+# Scripts, styles, code, preformatted text, form fields, drawings, titles and attributes are left alone.
 TEXT_NODE = re.compile(
     r"(<(script|style|code|pre|textarea|svg|title|option|button)\b.*?</\2>)|>([^<]+)(?=<)", re.S | re.I
 )
@@ -110,7 +110,8 @@ def typo(page: str) -> str:
         body = re.sub(r"№ (?=\d)", "№" + NBSP, body)
         body = re.sub(r" +—", NBSP + "—", body)
         body = re.sub(r"(?<![\w&;-])([А-ЯЁа-яё]{1,2}) +(?=[\w«„(№])", "\\1" + NBSP, body)
-        body = re.sub(r"(?<![\d.,])(\d+(?:,\d+)?) +(?=[а-яё]{3}|[₽%])", "\\1" + NBSP, body)
+        body = re.sub(r"(?<=\d) (?=\d{3}(?!\d))", NBSP, body)
+        body = re.sub(r"(?<![\d.,])(\d+(?:,\d+)?) +(?=[а-яё]{3}|[₽$%])", "\\1" + NBSP, body)
         body = re.sub(r"(?<=\d.)(тыс\.|млн|млрд|трлн) +(?=[₽$])", "\\1" + NBSP, body)
         body = ONE_LINE.sub(r'<span class="nobr">\1</span>', body)
         return ">" + body
@@ -671,11 +672,10 @@ def fill(text: str, table: dict[str, str], where: str) -> str:
 _CODE = re.compile(r"`([^`]+)`")
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
 _LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
-_MATH = re.compile(r"\$([^$]+)\$")
 
 
 def inline_md(text: str) -> str:
-    """The Markdown that table cells of the registry use: code, bold, links, $O(log n)$."""
+    """The Markdown that table cells of the registry use: code, bold and links. A dollar sign is money."""
     parts: list[str] = []
     pos = 0
     for match in _CODE.finditer(text):
@@ -687,9 +687,7 @@ def inline_md(text: str) -> str:
 
 
 def _inline_plain(text: str) -> str:
-    out = html.escape(text.replace("\\$", "$"), quote=False)
-    out = _BOLD.sub(r"<strong>\1</strong>", out)
-    out = _MATH.sub(lambda m: m.group(1).replace("\\log", "log"), out)
+    out = _BOLD.sub(r"<strong>\1</strong>", html.escape(text, quote=False))
 
     def link(m: re.Match[str]) -> str:
         target = m.group(2)

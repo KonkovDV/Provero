@@ -682,6 +682,11 @@ tr:last-child td {
   border-bottom: none;
 }
 
+/* The number of a claim («C-01») is one word. */
+.claims td:first-child {
+  white-space: nowrap;
+}
+
 tr.row-highlight {
   background: var(--emerald-soft);
   font-weight: 600;
