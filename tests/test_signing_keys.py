@@ -40,7 +40,7 @@ def _protocol(key: bytes) -> dict[str, object]:
     )
     report = ProveroKernel().run_construction_audit(
         contract=contract,
-        gge_xml=(EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        gge_xml=(EXAMPLES / "demo_estimate.gge").read_text(encoding="utf-8"),
         ks2_acts_xml=[(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
         prior_ks6a_cumulative={},
     )
@@ -51,7 +51,7 @@ def _audit(tmp_path: Path, *extra: str) -> list[str]:
     return [
         "audit",
         "--gge",
-        str(EXAMPLES / "moscow_minstroy_rim_301.gge.xml"),
+        str(EXAMPLES / "demo_estimate.gge"),
         "--ks2",
         str(EXAMPLES / "ks2_07_overpayment.xml"),
         "--no-prior-acts",

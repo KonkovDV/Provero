@@ -1,9 +1,9 @@
-"""The 1C module that accepts the protocol, run in OneScript on real protocols of the program.
+"""The 1C module that accepts the protocol, run in OneScript on real protocols of the program and on
+damaged ones.
 
-OneScript runs the 1C language without the 1C platform. It is not the platform: the module has not
-yet been run on 1C:Enterprise itself, and the texts say so. CI installs OneScript with a pinned
-SHA-256 and runs this test; locally it is skipped when `oscript` is not found (PROVERO_ONESCRIPT
-may point at the binary).
+OneScript runs the 1C language without the 1C platform; the platform itself is the next step, and the
+texts say so. CI installs OneScript with a pinned SHA-256 and runs these tests; locally they are skipped
+when `oscript` is not found (PROVERO_ONESCRIPT may point at the binary).
 """
 
 from __future__ import annotations
@@ -20,8 +20,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from altered import altered
 
 from provero.kernel import ProveroKernel
+from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import _canonical_bytes, to_1c_protocol
 from provero.wdl import VerificationLevel, WDLContract
 
@@ -38,10 +40,11 @@ ESTIMATE = (
 )
 
 
-def _act(act_id: str, price: str, detail_name: str = "Бетонная подготовка") -> str:
+def _act(act_id: str, price: str, detail_name: str = "Бетонная подготовка", date: str = "") -> str:
     total = (Decimal("10") * Decimal(price)).quantize(Decimal("0.01"))
+    dated = f' date="{date}"' if date else ""
     return (
-        f'<KS2Act actId="{act_id}"><Line lineNo="1" code="ГЭСН 06-01-001-01" name="{detail_name}" unit="м3" '
+        f'<KS2Act actId="{act_id}"{dated}><Line lineNo="1" code="ГЭСН 06-01-001-01" name="{detail_name}" unit="м3" '
         f'grade="B7,5" qty="10" unitPrice="{price}" total="{total}"/></KS2Act>'
     )
 
@@ -178,3 +181,40 @@ def test_the_1c_module_accepts_genuine_protocols_and_refuses_the_rest(tmp_path: 
         valid, pay, reason = got[name]
         assert (valid, pay) == ("0", "0"), (name, got[name])
         assert phrase in reason, (name, reason)
+
+
+# What a field of a protocol may be replaced with; `...` takes the field out.
+OTHER_VALUES: tuple[Any, ...] = (..., None, "", "x", 0, 1, 2, True, False, [], "0.00", "1.00")
+
+
+def test_the_1c_module_refuses_whatever_the_notary_refuses(tmp_path: Path) -> None:
+    """A protocol damaged in one field and signed with the right key, as a faulty program would write it.
+    The module and the notary are two programs in two languages: neither may let through what the other
+    stops, and above all neither may open a payment."""
+    cases, answers = [], []
+    for protocol in (
+        _protocol(_act("KS2-21", "5000.00", date="2026-02-28")),
+        _protocol(_act("KS2-22", "6500.00")),
+    ):
+        act = protocol["ПроверенныеАкты"][0]
+        due = float(act["СуммаСНДСРуб"] or act["СуммаБезНДСРуб"])
+        for changed in (protocol, *altered(protocol, OTHER_VALUES)):
+            sealed = _reseal(changed, KEY)
+            answers.append(
+                verify_1c_protocol_independently(
+                    json.dumps(sealed, ensure_ascii=False),
+                    signing_key=KEY.encode("utf-8"),
+                    require_hmac=True,
+                    max_age_seconds=3600,
+                )
+            )
+            name = f"case_{len(cases)}"
+            cases.append(
+                {"name": name, "protocol": sealed, "key": KEY, "act_number": act["НомерАкта"], "act_sum": due}
+            )
+    got = _run(tmp_path, cases)
+    assert sum(answer.ok for answer in answers) > 100 and sum(not answer.ok for answer in answers) > 500
+    for number, answer in enumerate(answers):
+        valid, pay, reason = got[f"case_{number}"]
+        assert valid in ("0", "1"), (reason, answer.violations)  # an answer, never an exception
+        assert answer.ok or (valid, pay) == ("0", "0"), (reason, answer.violations)

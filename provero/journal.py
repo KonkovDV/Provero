@@ -4,7 +4,8 @@ A row of the journal finds its position the way a line of an act does (`Estimate
 journal records acts, and the two must not read one work differently. Its volume counts in the unit
 the row states. What finds no position is not dropped: rows of a rate the estimate has, and rows
 without a rate, stop a package that bills such works (R-21); rows of other rates are named in the
-report as not taking part.
+report as not taking part. An estimate without rate codes cannot tell another rate from its own work
+written down by another document, so there every such row stops the package.
 """
 
 from __future__ import annotations
@@ -58,8 +59,8 @@ class Ks6aJournal:
     `volumes` are the volumes the estimate's positions take, by position key, in base units.
     `unplaced` holds, by rate code, the rows of a rate the estimate has that name no one position of
     it; `other_unit`, by position key, the rows whose unit does not convert to the estimate's;
-    `nameless`, the rows without a rate code that no position takes. `strangers` are the works that
-    are not in this estimate, as the journal names them.
+    `nameless`, the rows that no position takes and no rate code tells from the works of this estimate.
+    `strangers` are the works that are not in this estimate, as the journal names them.
     """
 
     volumes: dict[str, Decimal]
@@ -77,7 +78,7 @@ def read_journal(journal: Journal, index: EstimateIndex) -> Ks6aJournal:
     nameless: list[JournalRow] = []
     strangers: list[str] = []
     for row in rows_of_mapping(journal, index) if isinstance(journal, Mapping) else journal:
-        item = index.find(row.code, row.section, row.position)
+        item = index.find(row.code, row.section, row.position, row.name)
         if item is not None:
             sizes = common_base(row.unit or item.unit, item.unit)
             if sizes is not None:
@@ -89,7 +90,7 @@ def read_journal(journal: Journal, index: EstimateIndex) -> Ks6aJournal:
                 unplaced.setdefault(code_key(row.code), []).append(row)
         else:
             strangers.append(row.key)
-            if row.qty and not is_rate_code(row.code):
+            if row.qty and not (is_rate_code(row.code) and index.by_code):
                 nameless.append(row)
     return Ks6aJournal(volumes, unplaced, other_unit, nameless, tuple(strangers))
 
@@ -164,7 +165,7 @@ def rows_of_json(payload: Sequence[object]) -> list[JournalRow]:
         qty = raw.get("qty")
         if isinstance(qty, bool) or not isinstance(qty, (str, int, float, Decimal)):
             raise ValueError(f"KS-6a row {place} has no volume in the field qty")
-        rows.append(JournalRow(qty=read_figure(qty, f"ks6a.{place}"), **text))
+        rows.append(JournalRow(qty=read_figure(qty, f"ks6a:{place}.qty"), **text))
     return rows
 
 

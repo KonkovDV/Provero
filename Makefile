@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: astra-check scale speed differential mutation install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
+.PHONY: astra-check astra-image scale speed differential mutation install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
 	site site-check examples deck submission docker-smoke hooks clean
 
 # Tools only from hash-pinned locks, the package itself on top without dependencies (requirements/README.md).
@@ -8,7 +8,8 @@ install:
 	$(PYTHON) -m pip install --require-hashes -r requirements/dev.lock -r requirements/build.lock
 	$(PYTHON) -m pip install --no-deps --no-build-isolation -e .
 
-# Playwright with Chromium (requirements/site.lock) and axe-core (scripts/package-lock.json) for the site check.
+# Playwright with Chromium (requirements/site.lock) and axe-core (scripts/package-lock.json) for the site
+# check. The build itself needs only Pyodide, Python for the demo page: `make site` installs it.
 install-site:
 	$(PYTHON) -m pip install --require-hashes -r requirements/site.lock
 	$(PYTHON) -m playwright install chromium
@@ -18,17 +19,18 @@ install-site:
 check: lint types security test bench evidence claims
 
 lint:
-	$(PYTHON) -m ruff check provero provero_ai reliability_lab tests scripts
-	$(PYTHON) -m ruff format --check provero provero_ai reliability_lab tests scripts
+	$(PYTHON) -m ruff check provero provero_ai reliability_lab tests scripts site
+	$(PYTHON) -m ruff format --check provero provero_ai reliability_lab tests scripts site
 
 types:
-	$(PYTHON) -m mypy provero provero_ai reliability_lab
+	$(PYTHON) -m mypy provero provero_ai reliability_lab site/demo.py site/lot.py
 
 security:
 	$(PYTHON) -m bandit -r provero provero_ai -ll -q
 
+# A text read or written without its encoding is an error here: on Windows it would be cp1252.
 test:
-	$(PYTHON) -m pytest
+	$(PYTHON) -X warn_default_encoding -W error::EncodingWarning -m pytest
 
 # The 1 050-case lab with CI gates; the committed report is left alone (see lab-report).
 bench:
@@ -88,8 +90,12 @@ claims:
 	$(PYTHON) scripts/check_application.py
 	$(PYTHON) scripts/check_nda.py
 
-# The site from the templates in site/: numbers from evidence.json, the demo from the kernel of this commit.
-site:
+# Pyodide and axe-core, each version pinned by its hash; npm runs no script of a package.
+scripts/node_modules/.package-lock.json: scripts/package-lock.json
+	npm ci --prefix scripts --ignore-scripts --no-audit --no-fund
+
+# The site from the templates in site/: numbers from evidence.json, the demo is the program of this commit.
+site: scripts/node_modules/.package-lock.json
 	$(PYTHON) scripts/build_site.py --out _site
 
 # The built site in a browser: 8 widths, both themes, axe WCAG 2.2 AA, calculator, demo (make install-site first).
@@ -101,14 +107,14 @@ site-check: site
 examples:
 	mkdir -p var
 	PROVERO_SIGNING_KEY=demo-key-for-examples-only-not-a-secret $(PYTHON) -m provero.cli audit \
-		--gge examples/moscow_minstroy_rim_301.gge.xml \
+		--gge examples/demo_estimate.gge \
 		--ks2 examples/ks2_07_overpayment.xml \
 		--ks6a examples/ks6a_prior.json \
 		--format 1c-json --out var/sample_1c.json \
 		--report-md examples/sample_shadow_audit_report.md \
 		--report-html var/sample_report.html || test $$? -eq 2
 
-# The 11-slide Academy deck and its МТС StartUp Hub variant (site/pitch.html), and the 11-slide deck for
+# The 11-slide Academy deck and its МТС StartUp Hub variant (site/pitch.html), and the 13-slide deck for
 # «1С / AI StartUP Challenge» (site/pitch-1c.html): one source for the web deck and the files, each PDF checked
 # for page count, 16:9, embedded fonts, size and, in print layout, nothing cut off.
 deck: site
@@ -124,15 +130,25 @@ docker-smoke:
 	docker build -t provero-mvk:local .
 	docker run --rm --read-only --network none provero-mvk:local --version
 	docker run --rm --read-only --network none provero-mvk:local audit \
-		--gge examples/moscow_minstroy_rim_301.gge.xml \
+		--gge examples/demo_estimate.gge \
 		--ks2 examples/ks2_07_overpayment.xml \
 		--ks6a examples/ks6a_prior.json \
 		--format 1c-json || test $$? -eq 2
 
 # Astra Linux 1.8 with Python 3.11 from its own repository: the core on the system Python with nothing
 # installed, then the whole test suite. Behind a TLS-inspecting proxy add the proxy and its certificate
-# through ASTRA_DOCKER_ARGS (see scripts/astra_check.sh).
+# through ASTRA_DOCKER_ARGS (see scripts/astra_check.sh). `make astra-image ASTRA_TAR=<file>` pulls the image, adds
+# Python from the Astra repository and keeps it as a file: CI has it in the cache, for neither the registry nor the
+# repository always answers the runners.
 ASTRA_IMAGE := registry.astralinux.ru/astra/ubi18@sha256:786169c9a41bfd3de0f5096f7c9e392abc0514284f780f15f6d2192658fa917a
+astra-image:
+	docker pull $(ASTRA_IMAGE)
+	docker rm --force provero-astra-python >/dev/null 2>&1 || true
+	docker run --name provero-astra-python $(ASTRA_DOCKER_ARGS) -v "$(CURDIR)/scripts":/src/scripts:ro $(ASTRA_IMAGE) sh /src/scripts/astra_python.sh
+	docker commit provero-astra-python provero-astra:pinned
+	docker rm provero-astra-python
+	docker save --output $(ASTRA_TAR) provero-astra:pinned
+
 astra-check:
 	docker run --rm $(ASTRA_DOCKER_ARGS) -v "$(CURDIR)":/src:ro $(ASTRA_IMAGE) sh /src/scripts/astra_check.sh
 

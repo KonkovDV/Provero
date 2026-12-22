@@ -5,27 +5,36 @@ milliseconds. This module answers the same question the slow way: exact fraction
 documents, a scan of the estimate for every line. The lab compares the two on every package it makes,
 finding by finding and kopeck by kopeck, so a slip in either shows as a disagreement.
 
-The documents are read by the core's own parsers, and codes, units and grades are compared by its
-normal forms. Everything after that is worked out here again: which position a line means, what the
-journal gives it, which corrections count, how much volume is above the estimate and every amount.
+The documents are read by the core's own parsers, and codes, units, grades and act numbers are compared
+by its normal forms. Everything after that is worked out here again: which position a line means, what
+the journal gives it, which act comes first, which corrections count, how much volume is above the
+estimate, every amount, and what was left unchecked.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 
-from provero.act import ActEntry, KS2Line, ParsedKS2Act, in_order_of_events, parse_ks2_act_full
+from provero.act import KS2Line, ParsedKS2Act, parse_ks2_act_full
 from provero.audit import ConstructionAuditResult
 from provero.estimate import EstimateItem, ParsedEstimate, parse_estimate_full
 from provero.figures import read_figure
 from provero.grades import billed_grade, grade_above, grade_key
 from provero.journal import Journal, JournalRow
-from provero.keys import act_key, code_key, has_no_rate_code, is_rate_code, position_key
+from provero.keys import (
+    act_key,
+    code_key,
+    is_rate_code,
+    name_key,
+    names_agree,
+    position_key,
+)
+from provero.order import number_order
 from provero.strict_xml import text_sha256
 from provero.unit_normalizer import parse_unit
 
@@ -86,6 +95,7 @@ class Reading:
     volume: Fraction
     price: Fraction
     rounding: Fraction  # what a kopeck of the line's own price is per base unit
+    line: int = 0  # its number in the act
 
 
 def size_of(unit: str, other: str) -> Fraction | None:
@@ -108,12 +118,13 @@ class ReferenceModel:
         self.prior: dict[str, Fraction] = {}
         self.lost_codes: set[str] = set()
         self.lost_positions: set[str] = set()
+        self.has_codes = any(i.code for i in self.items)
         self.nameless = False
         self.strangers: set[tuple[str, str, str]] = (
             set()
         )  # code, section, number of works not in the estimate
         for row in self._rows(journal or {}):
-            item = self.position(row.code, row.section, row.position)
+            item = self.position(row.code, row.section, row.position, row.name)
             volume = Fraction(row.qty)
             if item is not None:
                 size = size_of(row.unit or item.unit, item.unit)
@@ -127,21 +138,18 @@ class ReferenceModel:
             else:
                 named = row.code or ("" if row.position else row.name or "--")
                 self.strangers.add((code_key(named), row.section, row.position))
-                self.nameless = self.nameless or (volume > 0 and not is_rate_code(row.code))
+                told_apart = is_rate_code(row.code) and self.has_codes
+                self.nameless = self.nameless or (volume > 0 and not told_apart)
 
-    # --- which position a code, a section and a number name ---
+    # --- which position a code, a section, a number and a name mean ---
 
-    def position(self, code: str, section: str, number: str) -> EstimateItem | None:
+    def position(self, code: str, section: str, number: str, name: str) -> EstimateItem | None:
         number = position_key(number)
-        known_section = section != "" and any(i.section == section for i in self.items)
-        by_number = [
-            i
-            for i in self.items
-            if number and number in i.numbers and (not known_section or i.section in (section, ""))
-        ]
-        if has_no_rate_code(code):
-            return by_number[0] if len(by_number) == 1 else None
-        same_code = [i for i in self.items if code_key(i.code) == code_key(code)]
+        by_number = [i for i in self._in_scope(section) if number and number in i.numbers]
+        same_code = [i for i in self.items if i.code and code_key(i.code) == code_key(code)]
+        if not same_code:
+            meant = self._meant(code, section, number, name)
+            return meant[0] if len(meant) == 1 else None
         here = [i for i in same_code if i.section == section] or same_code
         if len(here) == 1 and (is_rate_code(code) or not number):
             return here[0]
@@ -150,9 +158,29 @@ class ReferenceModel:
             return cited[0]
         if is_rate_code(code) or not number:
             return None
-        if not here:
-            return by_number[0] if len(by_number) == 1 else None
         return here[0] if len(here) == 1 and not by_number else None
+
+    def _in_scope(self, section: str) -> list[EstimateItem]:
+        """The positions of a section and those outside any; all of them when there is no such section."""
+        known = section != "" and any(i.section == section for i in self.items)
+        return [i for i in self.items if not known or i.section in (section, "")]
+
+    def _meant(self, code: str, section: str, number: str, name: str) -> list[EstimateItem]:
+        """What a line without a code of the estimate may mean: the only position of its number, if the
+        names do not differ, and the positions without a code that have its very name (those of its
+        number, when several have the name). A rate of another estimate fits no position with a code,
+        and one without it only by the name."""
+        words, rate = name_key(name), is_rate_code(code)
+        scope = [i for i in self._in_scope(section) if not (rate and i.code)]
+        if rate and not words:
+            return []
+        numbered = [i for i in scope if number and number in i.numbers]
+        named = [i for i in scope if not i.code and words and name_key(i.name) == words]
+        if len(named) > 1:
+            named = [i for i in named if i in numbered] or named
+        if len(numbered) == 1 and (numbered[0].code or names_agree(name_key(numbered[0].name), words)):
+            named += [i for i in numbered if i not in named]
+        return named
 
     def _rows(self, journal: Journal) -> Iterable[JournalRow]:
         """Rows as they are; a mapping by what each entry says beyond the entries inside it."""
@@ -220,12 +248,12 @@ class ReferenceModel:
                 dearest = max(paid, key=lambda r: (r.price, r.rounding), default=_approved(reading.item))
                 worth = kopecks(reading.volume * reading.price)
                 due = worth
-                # What the act bills at the price of this very line goes back at it, and no more.
+                # What the act bills at the price of this very line goes back at it, and no more: the
+                # rest is what the other price can make a difference to.
                 alike = [r.volume for r in (*paid, *back) if r.price == reading.price]
                 own = min(positive(sum(alike, Fraction(0))), -reading.volume)
-                wrong_price = own < -reading.volume and (
-                    _dearer(reading, dearest, reading.volume) or _dearer(dearest, reading, reading.volume)
-                )
+                rest = -reading.volume - own
+                wrong_price = _dearer(reading, dearest, rest) or _dearer(dearest, reading, rest)
                 if wrong_price:
                     due = kopecks((reading.volume + own) * dearest.price - own * reading.price)
                 total = Fraction(line.claimed_total)
@@ -260,6 +288,12 @@ class ReferenceModel:
         volumes = dict(before_package)
         for _, reading in returned:
             volumes[reading.item.key] = volumes.get(reading.item.key, Fraction(0)) + reading.volume
+        left = {
+            i.key: max(_approved(i).volume, before_package.get(i.key, Fraction(0)))
+            - volumes.get(i.key, Fraction(0))
+            for i in self.items
+        }
+        out.gaps |= self._undated(ordinary, corrections, accepted, left)
         for placed in ordinary:
             act = placed.act
             for line, item in zip(act.lines, placed.items, strict=True):
@@ -316,19 +350,16 @@ class ReferenceModel:
         self, texts: Sequence[str], accepted: set[str], matches: Matches, out: Answer
     ) -> tuple[list[Placed], list[Placed]]:
         """The corrections and the ordinary acts that no number stops (R-11, R-12)."""
-        entries: list[ActEntry] = []
+        read: list[tuple[str, ParsedKS2Act]] = []
         for place, text in enumerate(texts, start=1):
             try:
-                entries.append((place, text, parse_ks2_act_full(text)))
-            except ValueError as exc:
-                entries.append((place, text, exc))
+                read.append((text, parse_ks2_act_full(text)))
+            except ValueError:
+                out.add(f"ACT-{place}", 0, "MALFORMED_XML")
         seen: set[str] = set()
         ordinary: list[Placed] = []
         corrections: list[Placed] = []
-        for place, text, act in in_order_of_events(entries):
-            if not isinstance(act, ParsedKS2Act):
-                out.add(f"ACT-{place}", 0, "MALFORMED_XML")
-                continue
+        for text, act in _in_turn(read):
             number, corrected = act_key(act.act_id), act_key(act.ref_act_id)
             if number in accepted | seen:
                 out.add(act.act_id, 0, "DUPLICATE_ACT_ID")
@@ -336,7 +367,7 @@ class ReferenceModel:
             seen.add(number)
             confirmed = {at: key for at, (_, key) in matches.get(text_sha256(text), {}).items()}
             items = [
-                self.position(line.code, line.section, line.estimate_position)
+                self.position(line.code, line.section, line.estimate_position, line.name)
                 or next((i for i in self.items if i.key == confirmed.get(at)), None)
                 for at, line in enumerate(act.lines, start=1)
             ]
@@ -355,10 +386,9 @@ class ReferenceModel:
         total = Fraction(line.claimed_total)
         out.claimed += total
         if item is None:
-            known = not has_no_rate_code(line.code) and any(
-                code_key(i.code) == code_key(line.code) for i in self.items
-            )
-            kind = "AMBIGUOUS_SECTION_CODE" if known else "UNKNOWN_CODE"
+            known = any(i.code and code_key(i.code) == code_key(line.code) for i in self.items)
+            meant = self._meant(line.code, line.section, position_key(line.estimate_position), line.name)
+            kind = "AMBIGUOUS_SECTION_CODE" if known or len(meant) > 1 else "UNKNOWN_CODE"
             out.add(act.act_id, line.line_no, kind, positive(total))
             out.owed += min(total, Fraction(0))
             return None
@@ -390,7 +420,7 @@ class ReferenceModel:
             doubts.append(code_key(item.code))
         if item.key in self.lost_positions:
             doubts.append(f"unit of {item.key}")
-        if self.nameless and not is_rate_code(line.code):
+        if self.nameless and not (is_rate_code(line.code) and item.code):
             doubts.append("--")
         return doubts
 
@@ -402,8 +432,46 @@ class ReferenceModel:
             size = size_of(line.unit, item.unit) if item is not None else None
             if item is not None and item.key == key and size is not None:
                 volume, price = Fraction(line.billed_qty) * size, Fraction(line.unit_price) / size
-                found.append(Reading(item, volume, price, KOPECK / size))
+                found.append(Reading(item, volume, price, KOPECK / size, line.line_no))
         return found
+
+    def _undated(
+        self, ordinary: list[Placed], corrections: list[Placed], accepted: set[str], left: dict[str, Fraction]
+    ) -> set[Gap]:
+        """The acts without a date, with their lines, that draw together with other acts on a volume
+        too small for all of them: a date could give it to another. `left` is what the ordinary acts
+        may bill of each position."""
+        named: dict[str, set[int]] = {}
+
+        def share(there: Fraction, asked: Iterable[tuple[ParsedKS2Act, Reading]]) -> None:
+            draws = [(act, r) for act, r in asked if r.volume != 0]
+            whole = sum((abs(r.volume) for _, r in draws), Fraction(0))
+            if 0 < there < whole and len({act.act_id for act, _ in draws}) >= 2:
+                for act, r in draws:
+                    if act.act_date is None:
+                        named.setdefault(act.act_id, set()).add(r.line)
+
+        for key in (item.key for item in self.items):
+
+            def lines(acts: Iterable[Placed], key: str = key) -> list[tuple[ParsedKS2Act, Reading]]:
+                return [(placed.act, r) for placed in acts for r in self._lines_of(placed, key)]
+
+            share(left[key], lines(ordinary))
+            share(self.prior.get(key, Fraction(0)), lines(p for p in corrections if p.number in accepted))
+            for act in ordinary:
+                billed = self._lines_of(act, key)
+                back = lines(p for p in corrections if p.number == act.number)
+                share(sum((r.volume for r in billed), Fraction(0)), back)
+                dearest = max(billed, key=lambda r: (r.price, r.rounding), default=None)
+                for price in {r.price for r in billed}:
+                    there = sum((r.volume for r in billed if r.price == price), Fraction(0))
+                    alike = [(a, r) for a, r in back if r.price == price]
+                    rest = -sum((r.volume for _, r in alike), there)
+                    if dearest and any(
+                        _dearer(r, dearest, rest) or _dearer(dearest, r, rest) for _, r in alike
+                    ):
+                        share(there, alike)
+        return {("NO_ACT_DATE", act, tuple(sorted(lines))) for act, lines in named.items()}
 
     @staticmethod
     def _other_grade(line: KS2Line, item: EstimateItem) -> str | None:
@@ -421,6 +489,13 @@ class ReferenceModel:
             and billed_grade(line, item.material_grade) is None
         ]  # fmt: skip
         has_vat, has_gross = act.declared_vat_rub is not None, act.printed_gross is not None
+        beside_price = tuple(
+            line.line_no
+            for line, item in zip(act.lines, placed.items, strict=True)
+            if item is not None and item.unread and size_of(line.unit, item.unit) is not None
+        )
+        if beside_price:
+            gaps.add(("FIGURE_NOT_READ", act.act_id, beside_price))
         for kind, unsaid in (
             ("GRADE_NOT_STATED", bool(silent)),
             ("NO_ACT_TOTAL", act.printed_total is None and not has_gross),
@@ -455,6 +530,33 @@ class ReferenceModel:
             extras = [Fraction(act.printed_gross) - gross for gross in right]
             if all(abs(extra) > SUM_TOLERANCE for extra in extras):
                 out.add(act.act_id, 0, "ACT_TOTAL_MISMATCH", positive(min(extras)))
+
+
+def _in_turn(acts: list[tuple[str, ParsedKS2Act]]) -> Iterator[tuple[str, ParsedKS2Act]]:
+    """The acts by day, those without one after the rest; then by number, by the works they bill and by
+    their text. A correction met before the act it corrects waits for it."""
+
+    def turn(pair: tuple[str, ParsedKS2Act]) -> tuple[object, ...]:
+        text, act = pair
+        works = [
+            (code_key(line.code), position_key(line.estimate_position), line.billed_qty) for line in act.lines
+        ]
+        return act.act_date or date.max, act.act_date is None, number_order(act.act_id), works, text
+
+    queue, waiting = sorted(acts, key=turn), []
+    met: set[str] = set()
+    while queue:
+        text, act = queue.pop(0)
+        number, corrected = act_key(act.act_id), act_key(act.ref_act_id)
+        to_come = {act_key(other.act_id) for _, other in queue if not other.is_storno} - met
+        if act.is_storno and corrected in to_come:
+            waiting.append((text, act))
+            continue
+        yield text, act
+        if not act.is_storno and number not in met:
+            met.add(number)
+            queue = [w for w in waiting if act_key(w[1].ref_act_id) == number] + queue
+            waiting = [w for w in waiting if act_key(w[1].ref_act_id) != number]
 
 
 def _decimal(value: Fraction) -> Decimal:
@@ -495,7 +597,8 @@ def disagreements(
         if isinstance(prior_ks6a_cumulative, Mapping):
             for qty in prior_ks6a_cumulative.values():
                 read_figure(qty, "ks6a")
-        model = ReferenceModel(parse_estimate_full(gge), prior_ks6a_cumulative, vat_rate_pct)
+        estimate = parse_estimate_full(gge)
+        model = ReferenceModel(estimate, prior_ks6a_cumulative, vat_rate_pct)
     except ValueError:
         return [] if res.verdict == "BLOCKED_MALFORMED" else ["an unreadable document was checked"]
     if not acts:
@@ -528,11 +631,22 @@ def disagreements(
         gaps.add(("NO_JOURNAL", "", ()))
     if known_prior_act_ids is None and (prior_ks6a_cumulative is None or len(prior_ks6a_cumulative)):
         gaps.add(("NO_ACCEPTED_ACTS", "", ()))
+    for kind, stated in (
+        ("ESTIMATE_TOTAL_APART", estimate.total_apart),
+        ("FIGURE_NOT_READ", estimate.unread),
+    ):
+        if stated:
+            gaps.add((kind, "", ()))
     if (listed := Counter((gap.kind, gap.act_id, gap.lines) for gap in res.not_checked)) != Counter(gaps):
         found.append(f"not checked: {sorted(listed)}, the reference model gives {sorted(gaps)}")
     if (strangers := {_place(name) for name in res.ks6a_not_in_estimate}) != model.strangers:
         found.append(f"journal works not in the estimate: {strangers} against {model.strangers}")
     if res.verdict == "VERIFIED":
+        billed = {key: Fraction(volume) for key, volume in res.volumes.items()}
+        for key in sorted(billed.keys() | answer.after.keys()):
+            core_has, model_has = billed.get(key, Fraction(0)), answer.after.get(key, Fraction(0))
+            if core_has != model_has:
+                found.append(f"{float(core_has):g} of {key} billed in all, not {float(model_has):g}")
         # «Fine to pay» never adds volume above the estimate, whatever the acts were split into.
         for approved in map(_approved, model.items):
             key, before = approved.item.key, answer.before.get(approved.item.key, Fraction(0))

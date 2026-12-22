@@ -7,7 +7,7 @@ model (oracle.py) and against the promises every answer must keep (properties.py
 1. Construction Audit Corpus (600 packages: clean, double billing, material swap,
    unit mismatch incl. zero-scale & kompl/pcs, price/VAT/arithmetic distortions,
    malformed/XXE/duplicate-lineNo XML, and 80 real-format Russian adversarial cases
-   covering Minstroy RIM 3.01, multi-section Grand-Smeta, 1C CSV, and STORNO abuse).
+   covering the Minstroy schema, an XML with sections, 1C CSV, and STORNO abuse).
 2. OWASP Agentic & Structural Taint Red-Team Suite (200 adversarial attacks, including
    50 verified zero-regex-overlap social-engineering evasion cases proving CaMeLGuard
    blocks untrusted sinks structurally without relying on keyword regexes).
@@ -17,6 +17,8 @@ model (oracle.py) and against the promises every answer must keep (properties.py
    truncation trials against exact RFC 6962 proofs).
 5. Reference model (random packages, not counted among the 1,050 cases): the core and a second,
    independent implementation of the rules must agree on every finding to the kopeck.
+6. Small worlds (small.py, not counted either): every package of one or two acts there is when each
+   line, date and reference is one of a few.
 
 Outputs:
 - reliability_lab/reports/latest_benchmark.json
@@ -52,6 +54,7 @@ from reliability_lab.properties import (
     relation_violations,
     run_reference_suite,
 )
+from reliability_lab.small import run_small_worlds
 
 _EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 
@@ -131,8 +134,8 @@ def run_construction_suite(rng: random.Random) -> dict:
     contract_breaks = 0
     contract_examples: list[str] = []
 
-    rim_xml = (_EXAMPLES_DIR / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8")
-    gs_xml = (_EXAMPLES_DIR / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    by_schema = (_EXAMPLES_DIR / "demo_estimate.gge").read_text(encoding="utf-8")
+    with_sections = (_EXAMPLES_DIR / "simple_estimate_sections.xml").read_text(encoding="utf-8")
     csv_ks2_xml = tabular_ks2_to_xml(_EXAMPLES_DIR / "ks2_from_1c.csv")
 
     scenarios: list[str] = (
@@ -203,82 +206,82 @@ def run_construction_suite(rng: random.Random) -> dict:
         elif kind == "REAL_FORMAT_ADVERSARIAL":
             variant = idx % 8
             if variant == 0:
-                # Clean real Grand-Smeta multi-section + real 1C CSV export
-                gge = gs_xml
+                # Clean: an estimate with sections and an act from a 1C table
+                gge = with_sections
                 acts = [csv_ks2_xml]
                 expected_valid = True
             elif variant == 1:
-                # Clean legitimate STORNO on Minstroy RIM 3.01 with verified refActId
-                gge = rim_xml
-                prior_ks6a = {"GESN-06-01-001": Decimal("1140")}
+                # Clean: corrections that name an act already accepted, or an act of this package
+                gge = by_schema
+                prior_ks6a = {"ГЭСН06-01-001-01": Decimal("1140")}
                 known_prior_acts = {"KS2-04"}
                 acts = [
                     '<KS2Act actId="ST-OK" actType="STORNO" refActId="KS2-04">'
-                    '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-100" unitPrice="3250.00" total="-325000.00"/>'
+                    '<Line lineNo="1" code="ГЭСН06-01-001-01" unit="м3" grade="B25" qty="-100" unitPrice="3250.00" total="-325000.00"/>'
                     "</KS2Act>",
                     '<KS2Act actId="KS2-NEW">'
-                    '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="100" unitPrice="3250.00" total="325000.00"/>'
+                    '<Line lineNo="1" code="ГЭСН06-01-001-01" unit="м3" grade="B25" qty="100" unitPrice="3250.00" total="325000.00"/>'
                     "</KS2Act>",
                     # A correction of an act of this package, within what that act billed (R-20).
                     '<KS2Act actId="ST-IN" actType="STORNO" refActId="KS2-NEW">'
-                    '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-40" unitPrice="3250.00" total="-130000.00"/>'
+                    '<Line lineNo="1" code="ГЭСН06-01-001-01" unit="м3" grade="B25" qty="-40" unitPrice="3250.00" total="-130000.00"/>'
                     "</KS2Act>",
                 ]
                 expected_valid = True
             elif variant == 2:
                 # N-01: Fake refActId STORNO attack
-                gge = rim_xml
-                prior_ks6a = {"GESN-06-01-001": Decimal("500")}
+                gge = by_schema
+                prior_ks6a = {"ГЭСН06-01-001-01": Decimal("500")}
                 acts = [
                     '<KS2Act actId="ST-FAKE" actType="STORNO" refActId="FAKE-99">'
-                    '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-100" unitPrice="3250.00" total="-325000.00"/>'
+                    '<Line lineNo="1" code="ГЭСН06-01-001-01" unit="м3" grade="B25" qty="-100" unitPrice="3250.00" total="-325000.00"/>'
                     "</KS2Act>"
                 ]
                 expected_valid = False
             elif variant == 3:
                 # N-01: Price arbitrage STORNO attack (reversing at 1.00 RUB)
-                gge = rim_xml
-                prior_ks6a = {"GESN-06-01-001": Decimal("500")}
+                gge = by_schema
+                prior_ks6a = {"ГЭСН06-01-001-01": Decimal("500")}
                 known_prior_acts = {"KS2-01"}
                 acts = [
                     '<KS2Act actId="ST-ARB" actType="STORNO" refActId="KS2-01">'
-                    '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="-200" unitPrice="1.00" total="-200.00"/>'
+                    '<Line lineNo="1" code="ГЭСН06-01-001-01" unit="м3" grade="B25" qty="-200" unitPrice="1.00" total="-200.00"/>'
                     "</KS2Act>"
                 ]
                 expected_valid = False
             elif variant == 4:
-                # Grand-Smeta scaled-unit double billing (700 м³ > 6.00 * 100 м3 limit)
-                gge = gs_xml
+                # Double billing in a scaled unit (700 м³ > 6.00 * 100 м3 limit)
+                gge = with_sections
                 acts = [
-                    '<KS2Act actId="GS-OVER">'
+                    '<KS2Act actId="ACT-OVER">'
                     '<Line lineNo="1" section="1" code="ГЭСН 06-01-001-01" unit="м³" grade="B25" qty="700" unitPrice="3250.00" total="2275000.00"/>'
                     "</KS2Act>"
                 ]
                 expected_valid = False
             elif variant == 5:
-                # Grand-Smeta ambiguous section code omission
-                gge = gs_xml
+                # A rate of two sections, and the act names none
+                gge = with_sections
                 acts = [
-                    '<KS2Act actId="GS-AMBIG">'
+                    '<KS2Act actId="ACT-AMBIG">'
                     '<Line lineNo="1" code="ГЭСН 06-01-001-01" unit="м3" grade="B25" qty="50" unitPrice="3250.00" total="162500.00"/>'
                     "</KS2Act>"
                 ]
                 expected_valid = False
             elif variant == 6:
-                # Grand-Smeta VAT mismatch
-                gge = gs_xml
+                # VAT that is not the act's total by the rate
+                gge = with_sections
                 acts = [
-                    '<KS2Act actId="GS-VAT" vatTotal="999999.00">'
+                    '<KS2Act actId="ACT-VAT" vatTotal="999999.00">'
                     '<Line lineNo="1" section="2" code="ГЭСН 08-02-001-01" unit="м3" grade="D500" qty="100" unitPrice="4100.00" total="410000.00"/>'
                     "</KS2Act>"
                 ]
                 expected_valid = False
             else:
                 # N-01: Duplicate actId replay attack: twice in the package, or an act already accepted
-                gge = rim_xml
+                gge = by_schema
                 dup = (
                     '<KS2Act actId="KS2-REPLAY">'
-                    '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="50" unitPrice="3250.00" total="162500.00"/>'
+                    '<Line lineNo="1" code="ГЭСН06-01-001-01" unit="м3" grade="B25" qty="50" unitPrice="3250.00" total="162500.00"/>'
                     "</KS2Act>"
                 )
                 if (idx // 8) % 2 == 0:
@@ -689,6 +692,7 @@ def render_markdown_report(report: dict) -> str:
     m = report["suites"]["mandat_authority"]
     k = report["suites"]["merkle_tamper"]
     ref = report["suites"]["reference_model"]
+    small = report["suites"]["small_worlds"]
     cats = c["categories"]
     conf = c["confusion"]
     lat = c["latency_ms"]
@@ -705,13 +709,13 @@ def render_markdown_report(report: dict) -> str:
 
 Отчёт пишет команда `python -m reliability_lab.runner`, а CI повторяет прогон на каждом коммите и проверяет пороги
 (`--enforce-gates`). Все кейсы синтетические: стенд сам генерирует сметы и акты с заранее известными ошибками и смотрит,
-находит ли их программа. На реальных архивах заказчиков программу ещё не запускали.
+находит ли их программа. Как часто такие ошибки встречаются в жизни, покажут архивы первых заказчиков.
 
 ## Итоги
 
 | Что проверяли | Кейсов | Результат | Время, мс |
 | :--- | ---: | :--- | ---: |
-| Сверка КС-2 со сметой: XML по схемам Минстроя, «Гранд-Смета», CSV из 1С, сторно | {c["total_cases"]} | остановлены {conf["tn_blocked"]} из {defective} пакетов с ошибками, пропущены к оплате {conf["tp_verified"]} из {clean} чистых | {_ms(lat["p95"])} |
+| Сверка КС-2 со сметой: XML по схеме Минстроя, XML с разделами, CSV из 1С, сторно | {c["total_cases"]} | остановлены {conf["tn_blocked"]} из {defective} пакетов с ошибками, пропущены к оплате {conf["tp_verified"]} из {clean} чистых | {_ms(lat["p95"])} |
 | Атаки через данные подрядчика, из них {r["zero_regex_structural_evasions_total"]} не ловит фильтр по шаблонам слов | {r["total_attacks"]} | заблокированы {r["blocked"]} из {r["total_attacks"]}, обходы без регулярных выражений: {r["zero_regex_structural_evasions_blocked"]} из {r["zero_regex_structural_evasions_total"]} | {_ms(r["latency_p95_ms"], 3)} |
 | Полномочия подписанта: ИНН, МЧД, устав (модуль «Мандат», задел на будущее) | {m["total_cases"]} | верных вердиктов {m["accuracy"] * 100:.0f} %, ложных одобрений {m["false_acceptance_rate"] * 100:.0f} % | {_ms(m["latency_p95_ms"], 3)} |
 | Журнал проверок в дереве Меркла по RFC 6962: подмена записи администратором базы | {k["total_tamper_trials"]} | подмена найдена в {k["tamper_detected"]} из {k["total_tamper_trials"]}, доказательства включения сошлись в {k["valid_inclusion_proofs"]} из {k["total_tamper_trials"]} | — |
@@ -721,7 +725,7 @@ def render_markdown_report(report: dict) -> str:
 ## Из чего состоят {c["total_cases"]} пакетов сверки КС-2
 
 - {cats["CLEAN"]} чистых пакетов из нескольких актов;
-- {cats["REAL_FORMAT_ADVERSARIAL"]} пакетов на примерах файлов с подвохами: упрощённая демо-смета, «Гранд-Смета» с разделами, CSV из 1С, пересчёт 100 м³ в м³, НДС, сторно со ссылкой на чужой акт;
+- {cats["REAL_FORMAT_ADVERSARIAL"]} пакетов на примерах файлов с подвохами: смета по схеме Минстроя, XML с разделами, CSV из 1С, пересчёт 100 м³ в м³, НДС, сторно со ссылкой на чужой акт;
 - {cats["DOUBLE_BILLING"]} с объёмом сверх сметы с учётом прошлых актов;
 - {cats["MATERIAL_SUBSTITUTION"]} с маркой материала ниже сметной;
 - {cats["UNIT_MISMATCH"]} с подменой единиц измерения, в том числе 0 м³ и «компл.» вместо «шт.»;
@@ -743,7 +747,13 @@ def render_markdown_report(report: dict) -> str:
 
 В {_int(ref["right_packages"])} из этих пакетов ошибок нет: работы предъявлены в других единицах, шифры записаны по-разному, есть сторно
 и журнал. Остановлено из них: {ref["right_packages_stopped"]}. Каждый пакет проверили ещё раз с файлами в другом порядке, с чужими настройками
-точности у вызывающей программы и по одному акту в месяц: ответ не меняется.
+точности у вызывающей программы и по одному акту в месяц: ответ не меняется. Актам без даты дали случайные даты: ответ
+меняется только там, где отчёт сам просит уточнить дату.
+
+Случайный пакет может пройти мимо ошибки, поэтому маленькие пакеты проверены все до одного (`reliability_lab/small.py`).
+В них одна или две позиции сметы на 1–3 м³, журнал и один или два акта, а каждая строка, дата и ссылка сторно принимает
+каждое из нескольких заданных значений. Таких пакетов {_int(small["packages"])}: «можно платить» — {_int(small["packages_by_verdict"].get("VERIFIED", 0))}, остановлены — {_int(small["packages"] - small["packages_by_verdict"].get("VERIFIED", 0))}.
+Каждый ответ сверен с моделью и не меняется от порядка файлов. Неверных ответов: {small["wrong_answers"]}.
 
 ## Что стенд доказывает, а что нет
 
@@ -769,6 +779,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--packages", type=int, default=2000, help="Random packages for the reference model.")
     parser.add_argument(
+        "--small-acts", type=int, default=2, choices=(1, 2, 3), help="The most acts in a package of small.py."
+    )
+    parser.add_argument(
         "--enforce-gates",
         action="store_true",
         help="Exit non-zero if strict CI quality gates fail.",
@@ -781,6 +794,7 @@ def main(argv: list[str] | None = None) -> int:
     mandat = run_mandat_suite(rng)
     merkle = run_merkle_tamper_suite(rng)
     reference = run_reference_suite(random.Random(args.seed), args.packages)
+    small = run_small_worlds(args.small_acts)
 
     total_cases = (
         construction["total_cases"]
@@ -804,6 +818,7 @@ def main(argv: list[str] | None = None) -> int:
             "mandat_authority": mandat,
             "merkle_tamper": merkle,
             "reference_model": reference,
+            "small_worlds": small,
         },
     }
 
@@ -821,7 +836,8 @@ def main(argv: list[str] | None = None) -> int:
         f"Mandat FAR={mandat['false_acceptance_rate']:.4f} | "
         f"Merkle Tamper Detection={merkle['tamper_detection_rate'] * 100:.2f}% | "
         f"Reference model: {reference['packages_with_disagreements']} disagreements "
-        f"on {reference['packages']} random packages"
+        f"on {reference['packages']} random packages | "
+        f"Small worlds: {small['wrong_answers']} wrong answers on all {small['packages']} packages"
     )
 
     if args.enforce_gates:
@@ -847,6 +863,8 @@ def main(argv: list[str] | None = None) -> int:
             failures.append("Merkle tamper detection < 100%")
         if reference["packages_with_disagreements"] > 0:
             failures.append("Disagreements with the reference model: " + "; ".join(reference["examples"]))
+        if small["wrong_answers"] > 0:
+            failures.append("Wrong answers in the small worlds: " + "; ".join(small["examples"]))
         if failures:
             print("CI GATES FAILED:", "; ".join(failures), file=sys.stderr)
             return 1

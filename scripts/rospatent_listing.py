@@ -40,6 +40,7 @@ ORDER = [
     "provero/kernel.py",
     "provero/audit.py",
     "provero/rules.py",
+    "provero/order.py",
     "provero/linking.py",
     "provero/journal.py",
     "provero/figures.py",
@@ -118,7 +119,7 @@ def printed_lines(files: list[Path]) -> list[str]:
 
 def commit() -> str:
     result = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, encoding="utf-8", check=False
     )  # nosec B603 B607
     return result.stdout.strip() or "—"
 
@@ -129,7 +130,7 @@ def uncommitted(files: list[Path]) -> list[str] | None:
         ["git", "status", "--porcelain", "--", *(str(f.relative_to(ROOT)) for f in files)],
         cwd=ROOT,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=False,
     )  # nosec B603 B607
     if result.returncode != 0:

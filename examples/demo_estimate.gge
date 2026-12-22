@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Смета демо-комплекта по XML-схеме Минстроя LocalEstimateBaseIndexMethod-1_09.xsd.
+     Данные модельные: объект, шифры и суммы вымышлены. Файл проходит проверку по официальной схеме 1.09. -->
+<Construction xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="LocalEstimateBaseIndexMethod-1_09.xsd">
+  <Meta>
+    <Soft>
+      <Name>Проверо.Строй, образец</Name>
+      <Version>0.1</Version>
+    </Soft>
+  </Meta>
+  <Num>14</Num>
+  <Name>Жилой комплекс по 214-ФЗ</Name>
+  <Object>
+    <Num>02</Num>
+    <Name>Жилой корпус 14, монолитный каркас</Name>
+    <Region>77</Region>
+    <Estimate>
+      <Num>MOSCOW-ZHK-214FZ-014</Num>
+      <Name>Монолитные конструкции и перегородки</Name>
+      <Date>
+        <Year>2025</Year>
+        <Month>11</Month>
+        <Day>20</Day>
+      </Date>
+      <IndexType>Индексы к СМР</IndexType>
+      <EstimatePrice>
+        <Building>
+          <PriceBase>997929.87</PriceBase>
+          <PriceCurrent>9480333.70</PriceCurrent>
+        </Building>
+        <Mounting>
+          <PriceBase>0</PriceBase>
+          <PriceCurrent>0</PriceCurrent>
+        </Mounting>
+        <Total>
+          <PriceBase>997929.87</PriceBase>
+          <PriceCurrent>9480333.70</PriceCurrent>
+        </Total>
+      </EstimatePrice>
+      <Normative>
+        <Name>ФСНБ-2022</Name>
+        <Legal>
+          <Type>ГСН</Type>
+          <Date>
+            <Year>2022</Year>
+            <Month>8</Month>
+            <Day>26</Day>
+          </Date>
+          <Num>648</Num>
+        </Legal>
+      </Normative>
+      <Sections>
+        <Section>
+          <Code>1</Code>
+          <Name>Монолитные конструкции и армирование</Name>
+          <Items>
+            <Item>
+              <SummaryType>Строительные</SummaryType>
+              <WorkType>Строительные</WorkType>
+              <Cost>
+                <Num>1</Num>
+                <Prefix>ГЭСН</Prefix>
+                <Code>06-01-001-01</Code>
+                <Name>Бетон В25 (монолит перекрытий)</Name>
+                <Quantity>1140</Quantity>
+                <QuantityTotal>1140</QuantityTotal>
+                <Unit>м3</Unit>
+                <PerUnit>
+                  <Base>
+                    <Total>342.11</Total>
+                  </Base>
+                </PerUnit>
+                <Totals>
+                  <Base>
+                    <Total>390000.00</Total>
+                  </Base>
+                </Totals>
+              </Cost>
+              <Totals>
+                <Base>390000.00</Base>
+                <Current>3705000.00</Current>
+              </Totals>
+            </Item>
+            <Item>
+              <SummaryType>Строительные</SummaryType>
+              <WorkType>Строительные</WorkType>
+              <Cost>
+                <Num>2</Num>
+                <Prefix>ГЭСН</Prefix>
+                <Code>06-01-019-01</Code>
+                <Name>Арматура стальная класса A500C</Name>
+                <Quantity>85</Quantity>
+                <QuantityTotal>85</QuantityTotal>
+                <Unit>т</Unit>
+                <PerUnit>
+                  <Base>
+                    <Total>4004.13</Total>
+                  </Base>
+                </PerUnit>
+                <Totals>
+                  <Base>
+                    <Total>340350.92</Total>
+                  </Base>
+                </Totals>
+              </Cost>
+              <Totals>
+                <Base>340350.92</Base>
+                <Current>3233333.70</Current>
+              </Totals>
+            </Item>
+            <Item>
+              <SummaryType>Строительные</SummaryType>
+              <WorkType>Строительные</WorkType>
+              <Cost>
+                <Num>3</Num>
+                <Prefix>ГЭСН</Prefix>
+                <Code>08-02-001-01</Code>
+                <Name>Кладка перегородок из газобетона D500</Name>
+                <Quantity>620</Quantity>
+                <QuantityTotal>620</QuantityTotal>
+                <Unit>м3</Unit>
+                <PerUnit>
+                  <Base>
+                    <Total>431.58</Total>
+                  </Base>
+                </PerUnit>
+                <Totals>
+                  <Base>
+                    <Total>267578.95</Total>
+                  </Base>
+                </Totals>
+              </Cost>
+              <Totals>
+                <Base>267578.95</Base>
+                <Current>2542000.00</Current>
+              </Totals>
+            </Item>
+          </Items>
+          <SectionPrice>
+            <Building>
+              <PriceBase>997929.87</PriceBase>
+              <PriceCurrent>9480333.70</PriceCurrent>
+            </Building>
+            <Mounting>
+              <PriceBase>0</PriceBase>
+              <PriceCurrent>0</PriceCurrent>
+            </Mounting>
+          </SectionPrice>
+        </Section>
+      </Sections>
+    </Estimate>
+  </Object>
+</Construction>

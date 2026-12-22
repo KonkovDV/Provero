@@ -24,12 +24,14 @@ from typing import NamedTuple
 
 from provero.act import KS2Line, ParsedKS2Act
 from provero.estimate import (
-    EstimateItem,
     ParsedEstimate,
+    StatedPosition,
     by_rate,
     of_the_largest_volume,
     price_doubt,
+    total_doubt,
     works_by_price,
+    worth_of,
 )
 from provero.figures import (
     HALF_KOPECK,
@@ -72,6 +74,8 @@ class ScaledAct(NamedTuple):
         return (amount * after / before).quantize(KOPECK, rounding=ROUND_DOWN) if before else amount
 
 
+# What the VAT inside a total may be charged at when the estimate names no rate: 1C may know it.
+_VAT_RATES = tuple(map(Decimal, (0, 5, 7, 10, 20, 22)))
 # A price before and after scaling.
 _Pair = tuple[Price, Price]
 # Lines of one position: the price and the volume in base units.
@@ -96,10 +100,8 @@ class _Bill:
         # or one where the factor would take a line to the other side of its tolerance.
         for self._below, self._above in ((factor, factor), (factor, _ONE), (_ONE, _ONE)):
             to = self.after(paid) if lines else after
-            if (
-                all(self.after(price).rub >= ZERO for price, _ in (*lines, *back))
-                and all(self.after(p).dearer_than(after, v) == p.dearer_than(before, v) for p, v in lines)
-                and all(_differ(self.after(p), to, v) == _differ(p, paid, v) for p, v in back)
+            if all(self.after(p).dearer_than(after, v) == p.dearer_than(before, v) for p, v in lines) and all(
+                _differ(self.after(p), to, v) == _differ(p, paid, v) for p, v in back
             ):
                 return
         self._below = self._above = factor
@@ -111,7 +113,9 @@ class _Bill:
         # of its own, and so has every price when the gaps stay as they were.
         missing = (after.rub - factor * before.rub) / before.unit_size
         missing = missing.quantize(_FINEST_IN_ACT, rounding=ROUND_FLOOR)
-        return Price(_plain(factor * price.rub + missing * price.unit_size), price.unit_size)
+        # A work billed at nothing costs nothing in the copy too.
+        rub = max(factor * price.rub + missing * price.unit_size, ZERO)
+        return Price(_plain(rub), price.unit_size)
 
 
 class _Held(NamedTuple):
@@ -133,7 +137,7 @@ class PriceScale:
             raise ValueError(f"price_scale must have at most {MAX_FACTOR_DECIMALS} decimal places")
         self._factor = factor
         self._index: EstimateIndex | None = None
-        self._vat_rate = GENERAL_VAT_RATES[0]  # an estimate may leave it to 1C
+        self._vat_rate: Decimal | None = None  # an estimate may leave it to 1C
         self._scaled: dict[str, Decimal] = {}  # the price of each position after scaling, by its key
         self._accepted: frozenset[str] = frozenset()
         self._acts: dict[str, _Held] = {}
@@ -159,32 +163,51 @@ class PriceScale:
         return scaled if scaled or not amount else KOPECK.copy_sign(amount)
 
     @exact
-    def repeated_rates(self, positions: Sequence[EstimateItem]) -> dict[int, Decimal]:
+    def repeated_rates(self, stated: Sequence[StatedPosition]) -> dict[int, Decimal]:
         """New prices, by the place of the position, for each rate that a section holds more than once.
 
         The check takes two positions of a rate for one when their prices differ by rounding only. A
         kopeck between them would become three, and three kopecks one: so positions taken for one get
         one price, and the others stay further apart than rounding explains."""
         prices: dict[int, Decimal] = {}
+        positions = [position.item for position in stated]
         for places in by_rate(positions):
             for work in works_by_price([positions[p] for p in places]) if len(places) > 1 else ():
                 groups = [[places[n] for n in group] for group in work]
                 shown = {n: of_the_largest_volume(*(positions[p] for p in g)) for n, g in enumerate(groups)}
                 order = sorted(shown, key=lambda n: shown[n].unit_price)
-                for n, price in zip(order, self._apart([shown[n] for n in order]), strict=True):
+                of_work = [[stated[p] for p in groups[n]] for n in order]
+                for n, price in zip(order, self._apart(of_work), strict=True):
                     prices |= dict.fromkeys(groups[n], price)
         return prices
 
-    def _apart(self, items: Sequence[EstimateItem]) -> list[Decimal]:
+    def _apart(self, of_work: Sequence[Sequence[StatedPosition]]) -> list[Decimal]:
         """The prices of one work, the lower first, multiplied and still apart."""
         prices: list[Decimal] = []
-        for n, item in enumerate(items):
-            price = self.exactly(item.unit_price)
-            if n:
-                explained = prices[-1] + price_doubt(items[n - 1]) + price_doubt(item)
+        doubt = ZERO  # of the price before
+        for group in of_work:
+            item = of_the_largest_volume(*(position.item for position in group))
+            # A price worked out of a total is rounded to a kopeck again when the copy is read.
+            whole = any(position.derived for position in group)
+            price = self.rounded(item.unit_price) if whole else self.exactly(item.unit_price)
+            if prices:
+                explained = prices[-1] + doubt + price_doubt(item)
                 price = max(price, explained.quantize(KOPECK, rounding=ROUND_FLOOR) + KOPECK)
             prices.append(price)
+            doubt = price_doubt(item)
         return prices
+
+    @exact
+    def own_total(
+        self, total: Decimal, positions: Sequence[StatedPosition], prices: Mapping[int, Decimal]
+    ) -> Decimal:
+        """The estimate's own total: as far from what its positions come to as it was. `prices` are the
+        new ones of `repeated_rates`."""
+        after = ZERO
+        for place, position in enumerate(positions):
+            own = (position.price, prices[place]) if place in prices and position.price else None
+            after += self.exactly(position.worth, own)
+        return max(after + self._gap(total - worth_of(positions), total_doubt(positions)), ZERO)
 
     def hold_to(self, before: ParsedEstimate, after: ParsedEstimate) -> None:
         """Take the estimate of the package and its scaled copy: the acts are held to its prices."""
@@ -193,8 +216,7 @@ class PriceScale:
             raise ValueError("The copy of the estimate would not keep its positions as the original has them")
         self._index = EstimateIndex(before.items)
         self._scaled = {item.key: copy.unit_price for item, copy in zip(*items, strict=True)}
-        if before.vat_rate_pct is not None:
-            self._vat_rate = before.vat_rate_pct
+        self._vat_rate = before.vat_rate_pct
 
     @exact
     def know_acts(self, acts: Iterable[ParsedKS2Act], accepted: Iterable[str]) -> None:
@@ -222,8 +244,9 @@ class PriceScale:
         after = sum((cost for _, cost in lines), ZERO_RUB)
         asked = [(before, after)]
         vat = total = gross = None
+        known = self._vat_rate is not None
+        due = vat_rate_on(self._vat_rate if known else GENERAL_VAT_RATES[0], held.day) or ZERO
         if (stated := act.declared_vat_rub) is not None:
-            due = vat_rate_on(self._vat_rate, held.day) or ZERO
             vat = _beside(*self._vat(stated, before, after, due), storno=act.is_storno)
             asked.append((before + stated, after + vat))
         if (stated := act.printed_total) is not None:
@@ -234,8 +257,10 @@ class PriceScale:
             base, base_after = asked[-1] if total is not None else asked[0]
             tax, tax_after = act.declared_vat_rub, vat
             if tax is None or tax_after is None:  # the total holds no VAT, or the VAT at the act's rate
-                rate = _percent(stated - base, base)
-                tax, tax_after = vat_of(base, rate), vat_of(base_after, rate)
+                # Only 1C may know the rate, or the day of acceptance that makes 20 % of it 22 %.
+                rates = (ZERO, due) if known and due not in GENERAL_VAT_RATES else _VAT_RATES
+                taxes = [(vat_of(base, rate), vat_of(base_after, rate)) for rate in rates]
+                tax, tax_after = min(taxes, key=lambda pair: (stated - base - pair[0]).copy_abs())
             gap = self._gap(stated - base - tax, LINE_ARITHMETIC_TOLERANCE_RUB)
             gross = _beside(base_after + tax_after, gap, storno=act.is_storno)
             asked.append((stated, gross))

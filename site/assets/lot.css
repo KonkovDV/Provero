@@ -1,0 +1,273 @@
+/* The page of the lot: on one side what the visitor decides, on the other how it ends. */
+
+.game {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px;
+  padding: 28px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+
+.game fieldset {
+  min-width: 0;
+  margin: 0 0 26px;
+  padding: 0;
+  border: 0;
+}
+
+.game legend {
+  margin-bottom: 10px;
+  padding: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.game p {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+/* The whole row is the label of its box. */
+.option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: center;
+  padding: 11px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.option + .option {
+  margin-top: 8px;
+}
+
+.option:hover {
+  border-color: var(--muted);
+}
+
+.option b {
+  line-height: 1.35;
+}
+
+.option [type="checkbox"] ~ b {
+  font-weight: 400;
+}
+
+.option span {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--emerald-dark);
+}
+
+.option:has([type="radio"]) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.option [type="radio"] ~ span {
+  grid-column: 2;
+  font-size: 0.9rem;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ink-2);
+  white-space: normal;
+}
+
+.option:has([type="radio"]:checked) {
+  border-color: var(--ink);
+  background: var(--surface-alt);
+}
+
+/* A work that is in the act and not on the site. */
+.option:has([type="checkbox"]:checked) {
+  border-color: var(--crimson-border);
+  background: var(--crimson-soft);
+}
+
+.option:has(input:focus-visible) {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.option input:focus-visible {
+  outline: none;
+}
+
+/* How it ends. The place is kept for the longest answer, so that the calendar stands still. */
+#end {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-height: 8rem;
+}
+
+.game .verdict {
+  font-size: clamp(1.3rem, 2.6vw, 1.7rem);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--navy);
+}
+
+.game .verdict.bad,
+.best .bad {
+  color: var(--danger-text);
+}
+
+.game .verdict.good,
+.best .good {
+  color: var(--accent-text);
+}
+
+.game #year {
+  margin-top: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* A year of draws: a square is a day with new rates, a line of a month is a week. */
+#calendar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px 12px;
+  margin: 12px 0;
+}
+
+.month b {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.month span {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.month i,
+.legend i {
+  aspect-ratio: 1;
+  border: 1px solid var(--muted);
+  border-radius: 3px;
+}
+
+.game .found {
+  border-color: var(--emerald);
+  background: var(--emerald);
+}
+
+.game .missed {
+  border-color: var(--crimson);
+  background: var(--crimson-soft);
+}
+
+.month .gap {
+  visibility: hidden;
+}
+
+.month .looked {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 0.85rem;
+}
+
+.legend i {
+  width: 13px;
+}
+
+.legend i + i,
+.legend i:last-of-type {
+  margin-left: 10px;
+}
+
+.day {
+  display: block;
+  margin-top: 18px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--navy);
+}
+
+.day input {
+  display: block;
+  height: 30px;
+  margin: 2px 0 4px;
+}
+
+#drawn {
+  min-height: 3.2rem;
+  font-size: 0.92rem;
+}
+
+/* The best plans, readable without a script. */
+.best tbody th {
+  background: none;
+  font-size: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.best tr:last-child th {
+  border-bottom: 0;
+}
+
+.best td:last-child {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+@media (max-width: 980px) {
+  .game {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+.grid-3 + .cta-row {
+  margin-top: 28px;
+}
+
+@media (max-width: 640px) {
+  .game {
+    padding: 18px 16px;
+  }
+
+  .option {
+    padding: 10px 12px;
+    font-size: 0.95rem;
+  }
+
+  #end {
+    min-height: 11rem;
+  }
+
+  #calendar {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .best th,
+  .best td {
+    padding: 11px 10px;
+  }
+}

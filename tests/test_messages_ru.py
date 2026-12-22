@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import random
 import re
+from collections.abc import Iterator, Mapping
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -20,7 +22,8 @@ from provero.onec_bridge import to_1c_protocol
 from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 from provero.wdl import VerificationLevel, WDLContract
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
 # English words of the kernel templates: none of them may reach a Russian reader.
 ENGLISH = re.compile(
     r"\b(?:billed|exceeds|approved|estimate|Cumulative|Storno|Declared|Invalid|substituted|"
@@ -44,7 +47,7 @@ def _demo_report() -> dict[str, Any]:
     prior = json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8"))
     return kernel.run_construction_audit(
         contract,
-        gge_xml=(EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        gge_xml=(EXAMPLES / "demo_estimate.gge").read_text(encoding="utf-8"),
         ks2_acts_xml=[(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
         prior_ks6a_cumulative={code: Decimal(str(qty)) for code, qty in prior.items()},
     )
@@ -75,7 +78,7 @@ def _demo_report() -> dict[str, Any]:
         ),
         (
             "Invalid KS-2 XML: Negative value disallowed for KS2-7-NEG:1.qty: -100",
-            "Некорректный XML акта КС-2: отрицательное значение недопустимо: KS2-7-NEG:1.qty = -100",
+            "Некорректный XML акта КС-2: акт KS2-7-NEG, строка 1, объём меньше нуля (-100)",
         ),
         (
             "Invalid KS-2 XML: unclosed token: line 1, column 23",
@@ -83,11 +86,157 @@ def _demo_report() -> dict[str, Any]:
         ),
         (
             "Amount 6000000 RUB exceeds hard ruin boundary 5000000 RUB; mandatory human sign-off required.",
-            "Сумма 6 000 000 ₽ выше жёсткого лимита 5 000 000 ₽: обязательна подпись ответственного лица",
+            "сумма 6 000 000 ₽ выше лимита 5 000 000 ₽: платёж подписывает ответственное лицо",
         ),
     ],
 )
 def test_detail_ru_rewrites_known_templates(english: str, russian: str) -> None:
+    assert detail_ru(english) == russian
+
+
+# Functions whose errors a customer's file or option never causes: a programmer who calls the library
+# reads them. Everything else the program can refuse with must have its Russian words.
+FOR_A_PROGRAMMER = {
+    "__init__.py": {"__getattr__"},
+    "camel_guard.py": {"__init__", "trusted", "issue_trusted"},
+    "evidence_ledger.py": {"append", "inclusion_proof", "compact_inclusion_proof", "consistency_proof"},
+    "onec_bridge.py": {"to_1c_protocol"},
+    "strict_json.py": {"_utf16_sort_key", "_jcs_escape_string", "_jcs_number", "_emit"},
+    "strict_xml.py": {"field_map"},
+    "wdl.py": {"validate", "from_dict"},
+}
+# What stands in the braces of a message, where a plain number would not fit its words.
+IN_BRACES = {
+    "act_table.py": {"where": "KS-2 table акт.csv, row 7", "what": "unit price"},
+    "anonymizer.py": {
+        "_unlike(before, after)": "DOUBLE_BILLING in act 1, line 2; ACT_TOTAL_MISMATCH in act 3, line 0"
+    },
+    "audit.py": {"exc": "not well-formed (invalid token): line 1, column 0"},
+    "estimate_table.py": {
+        "where": "Estimate table смета.csv, row 7",
+        "table.where(i)": "Estimate table смета.csv, row 7",
+        "_COLUMNS[kind][1]": "cost",
+    },
+    "lot.py": {
+        "rates.day": "2026-12-23",
+        "registered": "2026-12-22",
+        "earliest": "2026-12-24",
+        "answer.violations[0]": "Position 7 of the list is damaged",
+    },
+    "strict_json.py": {"exc": "Expecting value: line 1 column 1 (char 0)"},
+}
+
+
+def _raised(node: ast.AST, samples: Mapping[str, str], function: str = "") -> Iterator[tuple[str, str]]:
+    """Every message raised under a node with samples in its braces, and the function it is raised in."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        function = node.name
+    if isinstance(node, ast.Call) and getattr(node.func, "id", "").endswith("Error") and node.args:
+        text = node.args[0]
+        parts = text.values if isinstance(text, ast.JoinedStr) else [text]
+        message = ""
+        for part in parts:
+            if isinstance(part, ast.FormattedValue):
+                sample = samples.get(ast.unparse(part.value), "7")
+                message += repr(sample) if part.conversion == ord("r") else sample
+            elif isinstance(part, ast.Constant) and isinstance(part.value, str):
+                message += part.value
+        if " " in message:
+            yield function, message
+    for child in ast.iter_child_nodes(node):
+        yield from _raised(child, samples, function)
+
+
+def test_every_refusal_of_the_program_has_russian_words() -> None:
+    # A message without a rule goes to the accountant in English: found by hand, one at a time, before.
+    unread, raised = [], 0
+    for path in sorted((ROOT / "provero").glob("*.py")):
+        tree, samples = ast.parse(path.read_text(encoding="utf-8")), IN_BRACES.get(path.name, {})
+        for function, message in _raised(tree, samples):
+            if function in FOR_A_PROGRAMMER.get(path.name, ()):
+                continue
+            raised += 1
+            russian = detail_ru(message)
+            # Names of fields, options and formats stay as they are written: refActId, --price-scale, <Line>.
+            plain = re.sub(r"«[^»]*»|--[a-z-]+|<\w+>|python -c .+|PROVERO_SIGNING_KEY", "", russian)
+            if russian == message or re.search(r"[a-z]{2,} [a-z]{2,}", plain):
+                unread.append(f"{path.name}, {function}: {message} -> {russian}")
+    assert not unread, "\n".join(unread)
+    assert raised > 100
+
+
+@pytest.mark.parametrize(
+    ("english", "russian"),
+    [
+        (
+            "KS-2 table акт.csv does not state the unit price: 'Цена с НДС' is with VAT, "
+            "'Цена, тыс. руб.' is not in roubles",
+            "акт.csv: в акте нет нужной графы. Программе нужны количество, цена и стоимость работ по договору: "
+            "в рублях, без НДС, не в базисных ценах и не нарастающим итогом («Цена с НДС» с НДС, "
+            "«Цена, тыс. руб.» не в рублях)",
+        ),
+        (
+            "KS-6a journal журнал.xlsx has several columns for the volume done: 'Кол-во', 'Объём работ'",
+            "журнал.xlsx: подходят сразу несколько граф («Кол-во», «Объём работ»). Оставьте одну",
+        ),
+        (
+            "Evidence ledger /дата/журнал.jsonl fails its own check: Payload tampered at index 3 (hash mismatch)",
+            "Журнал проверок /дата/журнал.jsonl не проходит собственную проверку (запись 3 изменена). Новую "
+            "запись программа в него не добавит: восстановите журнал из копии",
+        ),
+        ("Missing field 'inn'", "в файле нет поля «inn»"),
+        (
+            "The copy would not get the answer of the original: DOUBLE_BILLING in act 1, line 2; "
+            "UNKNOWN_CODE in act 1, line 2; ACT_TOTAL_MISMATCH in act 3, line 0; NO_JOURNAL in act None, line ",
+            "копия получила бы не тот ответ, что оригинал (акт 1, строка 2; акт 3; журнал и смета). Файлы не "
+            "записаны. Повторите без --salt или с другим --price-scale",
+        ),
+        # The figures of the documents are named as a person names them.
+        ("Missing decimal value for КС-2/14:3.unitPrice", "акт КС-2/14, строка 3, цена: число не указано"),
+        ("Invalid decimal value for 7:2.total: '12 т'", "акт 7, строка 2, сумма: вместо числа стоит «12 т»"),
+        ("Non-finite decimal value for 7.vatTotal: 'NaN'", "акт 7, НДС: вместо числа стоит «NaN»"),
+        (
+            "Value out of range for 7.actTotalWithVat: '1E+30'",
+            "акт 7, всего с НДС больше десяти триллионов («1E+30»)",
+        ),
+        (
+            "Value out of range for ГЭСН06-01.Totals.Current: 5.00 / 1E-20",
+            "позиция сметы ГЭСН06-01, стоимость больше десяти триллионов (5.00 / 1E-20)",
+        ),
+        ("More than 40 digits in ГЭСН06-01.PerUnit.Current", "позиция сметы ГЭСН06-01, цена длиннее 40 цифр"),
+        ("Negative value disallowed for ks6a:4.qty: -1", "журнал КС-6а, строка 4, объём меньше нуля (-1)"),
+        ("Negative value disallowed for ks6a.1::Г-10: -1", "журнал КС-6а, 1::Г-10, объём меньше нуля (-1)"),
+        (
+            "Price index must be strictly positive for priceIndex, got 0",
+            "индекс сметы priceIndex не больше нуля (0)",
+        ),
+        ("Missing decimal value for vatRate", "ставка НДС в смете: число не указано"),
+        ("Invalid decimal value for USD Value: 'курс'", "курс USD: вместо числа стоит «курс»"),
+        ("Negative value disallowed for --loss-limit: -5", "--loss-limit меньше нуля (-5)"),
+        (
+            "Invalid KS-2 XML: XML declaration not well-formed: line 1, column 35",
+            "Некорректный XML акта КС-2: ошибка синтаксиса XML (первая строка с версией и кодировкой записана "
+            "неверно): строка 1, позиция 35",
+        ),
+        (
+            "Invalid \\escape: line 1 column 10 (char 9)",
+            "после обратной черты стоит не тот знак, строка 1, позиция 10",
+        ),
+        (
+            "Model matches file: confirmed position 0 is not in the estimate",
+            "Файл сопоставлений модели: подтверждённой позиции 0 нет в смете",
+        ),
+        (
+            "Invalid date of --accepted-on: '31 января'",
+            "--accepted-on: дата «31 января» не читается, нужен вид 31.01.2026 или 2026-01-31",
+        ),
+        (
+            "Value out of range for KS-6a quantity of 'ГЭСН06': '1E20'",
+            "в журнале КС-6а объём для «ГЭСН06» больше десяти триллионов: «1E20»",
+        ),
+    ],
+)
+def test_a_refusal_of_a_file_says_what_to_do_with_it(english: str, russian: str) -> None:
     assert detail_ru(english) == russian
 
 
@@ -116,6 +265,10 @@ def test_detail_ru_keeps_unknown_text() -> None:
         (
             "Storno adjustment -12500.5 м3 (ref 7) exceeds previously billed cumulative 0 м3",
             "Сторно -12 500,5 м³ к акту 7 больше ранее предъявленного объёма 0 м³",
+        ),
+        (
+            "Storno adjustment -5 м3 (ref 8) has nothing to be held against: no KS-6a journal was given",
+            "Сторно -5 м³ к акту 8: передайте журнал КС-6а, по нему видно, сколько было принято",
         ),
         (
             f"Claimed total {'9' * 5000}.00 != qty*price 1.00",

@@ -1,8 +1,9 @@
 """Random packages for the reference model: small, and rich in what the rules turn on.
 
-A package is an estimate of a few positions, a journal, and acts that bill the positions in units of
-their own, at prices rounded to the kopeck, up to the approved volume. Rates repeat in a section at
-two prices, codes come in several spellings or not at all, corrections name acts of the package and
+A package is an estimate of a few positions, by the Minstroy schema or in the plain XML, a journal, and
+acts that bill the positions in units of their own, at prices rounded to the kopeck, up to the approved
+volume. Rates repeat in a section at two prices, codes come in several spellings or not at all, as in a
+contract estimate, where a number and a name stand for them, corrections name acts of the package and
 accepted ones. In half of the packages nothing is wrong, and the check must let every one of them
 through. In the others slips come now and then or on every other line: a price, a sum, a unit, a grade,
 a code, a number of an act, a volume past the estimate, a total or VAT that does not add up. Many of
@@ -16,11 +17,12 @@ changes none of their answers.
 from __future__ import annotations
 
 import random
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 
 from provero.journal import Journal, JournalRow
 from provero.rules import vat_rate_on
@@ -30,6 +32,8 @@ SPELLINGS = {rate: (rate, rate.lower(), rate.replace("Н", "Н ").replace("Р", 
 # What stands in the code column of a work without a rate: the act and the estimate need not agree.
 SPELLINGS |= {"дог. цена": ("дог. цена", "Дог. цена", "КП"), "--": ("--", "—", "")}
 STRANGER = "ГЭСН77-01-001-01"  # a rate of another estimate
+# The works of positions without a rate: some have one name, and some names begin another one.
+NAMES = ("Кровля", "Кровля, этап 2", "Окна ПВХ 1,5х2", "Окна", "Ограждение")
 # Units of one measure and how many of the base unit each holds.
 MEASURES: tuple[tuple[tuple[str, Decimal], ...], ...] = tuple(
     tuple((unit, Decimal(size)) for unit, size in units)
@@ -61,6 +65,7 @@ class Position:
     section: str
     number: str
     grade: str
+    name: str = "Работа"
     left: Decimal = ZERO
     paid: Decimal = ZERO
 
@@ -97,9 +102,13 @@ class Package:
         }
 
 
-def _tag(name: str, fields: dict[str, object], body: str = "") -> str:
+def _tag(name: str, fields: Mapping[str, object], body: str = "") -> str:
     attrs = "".join(f" {k}={quoteattr(str(v))}" for k, v in fields.items() if v not in ("", None))
     return f"<{name}{attrs}>{body}</{name}>" if body else f"<{name}{attrs}/>"
+
+
+def _element(name: str, value: object) -> str:
+    return f"<{name}>{escape(str(value))}</{name}>" if value != "" else ""
 
 
 class _Maker:
@@ -107,8 +116,10 @@ class _Maker:
         self.rng = rng
         self.noise = rng.choice((0.0, 0.0, 0.2, 1.0))
         self.vat_rate = rng.choice((None, Decimal("20"), Decimal("22"), Decimal("5")))
-        self.vat_in_estimate = rng.random() < 0.7  # else 1C knows the contractor's rate
-        self.dated = rng.random() < 0.6
+        self.by_schema = rng.random() < 0.3  # the estimate is stated by the Minstroy schema
+        # That schema has no VAT rate: then 1C knows the contractor's one.
+        self.vat_in_estimate = not self.by_schema and rng.random() < 0.7
+        self.dated = rng.choice((1.0, 1.0, 1.0, 0.0, 0.5))  # how many of the acts bear a date
         self.accepted_on = date(2026, 1, rng.randint(1, 28)) if rng.random() < 0.2 else None
         self.positions = self._positions()
         self.billed: dict[str, list[BilledLine]] = {}
@@ -123,14 +134,16 @@ class _Maker:
         rng = self.rng
         sections = rng.choice((("",), ("1", "2"), ("1", "2", "")))
         by_section = "" not in sections and rng.random() < 0.5  # each section counts from 1 again
+        codes = ("--",) if rng.random() < 0.15 else (*RATES, *RATES, "дог. цена", "--")
         found: list[Position] = []
         for place in range(1, rng.randint(2, 6)):
             section = rng.choice(sections)
             number = 1 + sum(p.section == section for p in found) if by_section else place
             measure = rng.randrange(len(MEASURES))
             unit, size = rng.choice(MEASURES[measure])
+            code = rng.choice(codes)
             position = Position(
-                rng.choice((*RATES, *RATES, "дог. цена", "--")),
+                code,
                 unit,
                 size,
                 measure,
@@ -139,6 +152,7 @@ class _Maker:
                 section,
                 "" if self.slip(0.1) else str(number),
                 rng.choice(("", "", *GRADES)),
+                rng.choice(NAMES) if code == "--" else "Работа",
             )
             found.append(position)
             if rng.random() < 0.25:  # the rate again: at the same price, a few kopecks off, or at another
@@ -149,14 +163,81 @@ class _Maker:
         return found
 
     def _estimate(self) -> str:
+        return self._estimate_by_schema() if self.by_schema else self._plain_estimate()
+
+    def _estimate_by_schema(self) -> str:
+        """Positions of the Minstroy schema: a volume with its coefficient, a total in current prices, a
+        grade in the name of the work only. The estimate's own total agrees with them, or it does not."""
+        sections: dict[str, str] = {}
+        whole = ZERO
+        for p in self.positions:
+            worth = p.price * p.qty
+            whole += worth
+            figures = p.code[-12:] if p.code in RATES else p.code
+            work = "".join(
+                _element(name, value)
+                for name, value in (
+                    ("Num", p.number),
+                    ("Prefix", p.code.removesuffix(figures)),
+                    ("Code", figures),
+                    ("Name", f"{p.name} {p.grade}"),
+                    ("Quantity", p.qty / 2),
+                    ("QuantityTotal", p.qty),
+                    ("Unit", p.unit),
+                )
+            )
+            totals = _element("Base", worth / 4) + _element("Current", worth)
+            item = f"<Item><Cost>{work}</Cost><Totals>{totals}</Totals></Item>"
+            sections[p.section] = sections.get(p.section, "") + item
+        body = "".join(
+            f"<Section>{_element('Code', s)}<Items>{items}</Items></Section>" for s, items in sections.items()
+        )
+        stated = self.rng.choice((ZERO, whole, whole.quantize(Decimal(1)), 2 * whole + 100))
+        total = f"<EstimatePrice><Total>{_element('PriceCurrent', stated)}</Total></EstimatePrice>"
+        return (
+            f"<Construction><Object><Estimate><Num>LAB</Num>{total if stated else ''}"
+            f"<Sections>{body}</Sections></Estimate></Object></Construction>"
+        )
+
+    def _plain_estimate(self) -> str:
+        index = self.rng.choice((None, None, None, Decimal("9.5")))  # to the base prices of the document
         sections: dict[str, str] = {}
         for p in self.positions:
-            fields = {"code": p.code, "name": "Работа", "unit": p.unit, "qty": p.qty, "unitPrice": p.price}
-            item = _tag("Item", {**fields, "number": p.number, "grade": p.grade})
+            code = self._spelled(p.code) if p.code == "--" else p.code
+            fields = {"code": code, "name": p.name, "unit": p.unit, "qty": p.qty}
+            stated, beside = self._stated_price(p, index)
+            item = _tag("Item", {**fields, **stated, "number": p.number, "grade": p.grade}, beside)
             sections[p.section] = sections.get(p.section, "") + item
         body = "".join(_tag("Section", {"number": s}, items) if s else items for s, items in sections.items())
         rate = self.vat_rate if self.vat_in_estimate else None
-        return _tag("GgeEstimate", {"objectId": "LAB", "vatRate": rate}, body)
+        head: dict[str, object] = {"objectId": "LAB", "vatRate": rate, "priceIndex": index}
+        if self.rng.random() < 0.05:
+            head["reduction"] = "0.97"
+        return _tag("GgeEstimate", head, body)
+
+    def _stated_price(self, p: Position, index: Decimal | None) -> tuple[dict[str, object], str]:
+        """The price of a position in one of the ways an estimate states it, and at times a figure beside
+        it that no price is made with."""
+        rng, worth = self.rng, p.price * p.qty
+        ways: tuple[dict[str, object], ...] = (
+            {"unitPrice": p.price},
+            {"unitPrice": p.price, "total": worth},
+            {"unitPrice": p.price, "basePrice": p.price / 4},
+            {"basePrice": p.price / 4, "index": 4},
+            {"total": worth},
+        )
+        stated = rng.choice(ways)
+        if index is not None and (base := (p.price / index).quantize(Decimal("1e-9"))) * index == p.price:
+            stated = {"basePrice": base}
+        beside = ""
+        if rng.random() < 0.1:
+            stated, beside = {"unitPrice": p.price}, ""
+            name, value = rng.choice((("K", "1.15"), ("winter", "15%"), ("total", worth + p.qty + 9)))
+            if rng.random() < 0.5:
+                stated[name] = value
+            else:
+                beside = _tag("Coefficients", {}, _tag("Coefficient", {"value": "1.15"}))
+        return stated, beside
 
     # --- the journal ---
 
@@ -178,11 +259,15 @@ class _Maker:
                     qty,
                     rng.choice(("", "8")) if self.slip(0.3) else p.section,
                     "" if self.slip(0.4) else p.number,
+                    self._called(p) if as_rows else "",
                     unit="компл" if as_rows and self.slip(0.1) else unit,
                 )
             )
         if rng.random() < 0.2:  # a work of another estimate, and one written down with no volume
-            rows.append(JournalRow(STRANGER, Decimal(3), rng.choice(("", "1")), rng.choice(("", "5"))))
+            # Only its rate tells it from the works of this estimate, and that takes rates in both.
+            told_apart = any(p.code != "--" for p in self.positions) or self.noise
+            volume = Decimal(3) if told_apart else ZERO
+            rows.append(JournalRow(STRANGER, volume, rng.choice(("", "1")), rng.choice(("", "5"))))
             rows.append(JournalRow(rng.choice(self.positions).code, ZERO, unit="компл" if as_rows else ""))
         if self.slip(0.1):
             rows.append(
@@ -221,6 +306,20 @@ class _Maker:
 
     def _spelled(self, code: str) -> str:
         return self.rng.choice(SPELLINGS.get(code, (code,)))
+
+    def _called(self, p: Position, grade: str = "") -> str:
+        """The name of a work in an act or in a journal: the estimate's, word for word or with more after
+        it, none at all beside a number, and by a slip that of another work."""
+        rng = self.rng
+        name = f"{p.name} {p.grade}" if self.by_schema and p.grade else p.name
+        if self.slip(0.1):
+            name = rng.choice(NAMES)
+        if grade and not self.by_schema:
+            name = f"{name} {grade}"
+        elif rng.random() < 0.4:
+            more = (name.lower(), name.replace(",", " -")) if not p.number else ("", f"{name}, захватка 3")
+            name = rng.choice(more)
+        return name
 
     # --- the lines ---
 
@@ -307,14 +406,16 @@ class _Maker:
             stated = (
                 rng.choice(GRADES[p.grade]) if self.slip(0.3) else rng.choice((p.grade, GRADES[p.grade][0]))
             )
-            fields.update({"grade": stated} if rng.random() < 0.8 else {"name": f"Работа {stated}"})
+            fields.update({"grade": stated} if rng.random() < 0.8 else {"name": self._called(p, stated)})
+        if p.code == "--" and "name" not in fields:
+            fields["name"] = self._called(p)
         return _tag("Line", fields)
 
     # --- the acts ---
 
     def _act(self, number: str, lines: str, corrects: str = "") -> str:
         rng = self.rng
-        day = date(2025, 11, 1) + timedelta(rng.randint(0, 120)) if self.dated else None
+        day = date(2025, 11, 1) + timedelta(rng.randint(0, 120)) if rng.random() < self.dated else None
         fields: dict[str, object] = {"actId": number, "date": "" if day is None else day.isoformat()}
         if corrects:
             fields.update({"actType": "STORNO", "refActId": corrects})

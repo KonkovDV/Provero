@@ -1,11 +1,18 @@
 """The approved estimate: what a position is, and how each XML format states it.
 
-- the compact .gge of examples/ and the official Minstroy schema (Order 783/pr: local estimates by the
-  resource-index and base-index methods, statements of quantities);
-- Grand-Smeta XML (<Document><Chapters><Chapter><Position .../>).
+- the Minstroy schema of a local estimate (Order 783/pr, files .gge), to which estimate programs export;
+- a plain XML of sections and positions with their prices, for a system that writes the file itself. An
+  estimate laid out as a table becomes one (`provero.estimate_table`).
+
+A price is the one the document states: the total of a position over its volume, or a price per unit
+that is the whole price. It is never made up from direct costs or from an index that the estimate applies
+to its totals: an act would be blamed for a guess. A figure of the plain XML that neither goes into the
+price and the volume nor agrees with them is named in the answer: it may be a coefficient.
 
 Sections keep the volumes of one rate apart. A rate repeated in one section is one item with the
 volumes added, or, at different prices, several items told apart by the position number an act cites.
+A position may have no rate code at all: a contract estimate (Order 841/pr) names its works by a number
+and in words. Such positions are never put together.
 """
 
 from __future__ import annotations
@@ -14,7 +21,7 @@ import dataclasses
 import functools
 import unicodedata
 import xml.etree.ElementTree as ET  # nosec B405
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence, Sized
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import NamedTuple
@@ -23,16 +30,16 @@ from provero.figures import (
     HALF_KOPECK,
     ZERO,
     exact,
+    figure_or_none,
     quotient,
     read_figure,
     read_index,
     to_kopeck,
 )
 from provero.grades import GRADE_IN_NAME, grade_key
-from provero.keys import code_key, is_rate_code, position_key
+from provero.keys import code_key, has_no_rate_code, is_rate_code, name_key, position_key
 from provero.strict_xml import (
     attribute,
-    attribute_fields,
     child_element,
     child_text,
     field_map,
@@ -61,43 +68,83 @@ OFFICIAL_MONEY_FIELDS = (
 )
 # An official estimate item is a rate (Cost) or a resource priced on its own.
 _OFFICIAL_RESOURCES = ("material", "machine", "equipment", "transport")
+# With any of these beside it a price per unit is not the whole price of a position.
+_ON_TOP_OF_A_UNIT = frozenset(
+    {
+        *("overheads", "profits", "resources", "amendments", "coefficients"),
+        *("transport", "warehousecur", "loadpercent", "idlepercent"),
+    }
+)
+# An index to the base prices, of the document, of a section or of a position.
+_INDEX_FIELDS = ("index", "priceIndex", "sectionIndex", "baseToCurrentIndex")
+# The fields of a plain position by the names of its attributes and elements.
 ITEM_FIELDS = field_map(
     code=("code", "justification", "cipher"),
     name=("name", "caption"),
     unit=("unit", "units", "measure"),
-    grade=("grade", "materialGrade"),
+    grade=("grade", "materialGrade", "materialSpec"),
     qty=("qty", "quantity", "volume"),
-    index=("index", "priceIndex"),
+    index=_INDEX_FIELDS,
     price=ESTIMATE_PRICE_FIELDS,
     base_price=ESTIMATE_BASE_PRICE_FIELDS,
+    cost=ESTIMATE_COST_FIELDS,
     number=("number", "num"),
 )
+# The fields whose figures say nothing against the price taken.
+_ASIDE = frozenset({"code", "name", "unit", "grade", "number", "base_price"})
+# Names of labels: a figure under them is no part of a price either.
+_LABELS = frozenset(
+    {
+        *("id", "guid", "sysid", "lineno", "row", "date", "year", "quarter", "month", "day"),
+        *("region", "currency", "inn", "kpp", "version", "schemaversion", "programversion"),
+    }
+)
+_INDEX_KEYS = frozenset(name.lower() for name in _INDEX_FIELDS)
+_COST_KEYS = frozenset(name.lower() for name in ESTIMATE_COST_FIELDS)
+# What a plain estimate says of itself and of its sections.
+_HEADER_FIELDS = (
+    _LABELS
+    | _INDEX_KEYS
+    | {
+        *("objectid", "objectcode", "objectname", "cipher", "code", "number", "num", "name"),
+        *("caption", "title", "vatrate", "ndsrate", "vat"),
+    }
+)
+# Every name of the plain format: a figure under another one may be money.
+PLAIN_FIELDS = frozenset(ITEM_FIELDS) | _HEADER_FIELDS
+_SECTIONS = frozenset({"section", "chapter", "razdel"})
+MAX_NAME = 60
+_ONE = Decimal(1)
 
 
 @dataclass(frozen=True)
 class EstimateItem:
-    """Single approved line item from a Minstroy/GGE or Grand-Smeta estimate."""
+    """An approved position, or several of one price put together."""
 
-    code: str
+    code: str  # "" for a position without a rate code
     name: str
     unit: str
     material_grade: str
     approved_qty: Decimal
     unit_price: Decimal
     section: str = ""
-    price_index: Decimal = Decimal("1")
-    # «Номер позиции по смете»: Cost/Num of the official schema, Number of Grand-Smeta.
+    # «Номер позиции по смете»: Cost/Num of the official schema.
     position: str = ""
     # The numbers of the other positions this item stands for: one rate given several times in a
     # section at one price (`one_item_per_price`).
     more_positions: tuple[str, ...] = ()
-    # What tells the item apart from another one of the same rate and section: its position number,
-    # or its place among them, «(2)», when the estimate gives them no numbers of their own.
+    # What tells the item apart from another one of the same rate and section, or from the others
+    # without a code: its position number, or its place among them, «(2)», when the estimate gives them
+    # no numbers of their own.
     variant: str = ""
+    # The names of the figures it states and the price is taken without: perhaps a coefficient or a
+    # surcharge. A total that is not the price by the volume is among them.
+    unread: tuple[str, ...] = ()
 
     @functools.cached_property
     def key(self) -> str:
-        """What names the position everywhere: «section::code», with its number when a rate repeats."""
+        """What names the position everywhere: «section::code», with its number when a rate repeats and
+        when there is no code: «1::#5»."""
         place = f"{self.section}::{self.code}" if self.section else self.code
         return f"{place}#{self.variant}" if self.variant else place
 
@@ -106,38 +153,24 @@ class EstimateItem:
         """The position numbers an act line or a journal row may cite this item by."""
         return frozenset(filter(None, map(position_key, (self.position, *self.more_positions))))
 
+    @functools.cached_property
+    def words(self) -> str:
+        """The name as it is compared with the name of a line."""
+        return name_key(self.name)
+
 
 @dataclass(frozen=True)
 class ParsedEstimate:
-    """Parsed estimate with composite section::code items and optional VAT/index metadata."""
+    """An estimate: its positions by key, and what it says for all of them."""
 
     object_id: str
     items: dict[str, EstimateItem]
     vat_rate_pct: Decimal | None = None
-    source_format: str = "gge"
-
-
-def _estimate_price_ratio(root: ET.Element) -> Decimal | None:
-    """Current to base price ratio of the whole estimate (EstimatePrice), for items priced in base only."""
-    for estimate in root.iter():
-        if tag_key(estimate.tag) != "estimateprice":
-            continue
-        parts = (
-            [child_element(estimate, "Total")]
-            if child_element(estimate, "Total") is not None
-            else [child_element(estimate, name) for name in ("Building", "Mounting", "Restoration")]
-        )
-        base = current = Decimal("0")
-        for part in parts:
-            if part is None:
-                continue
-            raw_base, raw_current = path_text(part, "PriceBase"), path_text(part, "PriceCurrent")
-            if raw_base is None or raw_current is None:
-                return None
-            base += read_figure(raw_base, "EstimatePrice.PriceBase")
-            current += read_figure(raw_current, "EstimatePrice.PriceCurrent")
-        return quotient(current, base, "EstimatePrice") if base > 0 else None
-    return None
+    source_format: str = "gge"  # or "xml", the plain one, or "table", the plain one made of a table
+    # The same as `EstimateItem.unread`, stated outside the positions: for a section or for all of them.
+    unread: tuple[str, ...] = ()
+    # The estimate's own total in current prices is not what its positions come to.
+    total_apart: bool = False
 
 
 class StatedPosition(NamedTuple):
@@ -145,54 +178,66 @@ class StatedPosition(NamedTuple):
 
     element: ET.Element
     item: EstimateItem
-    price: Decimal  # what its amounts come to, before a derived price is rounded to the kopeck
+    price: Decimal  # what its amounts come to
+    worth: Decimal  # its cost in the estimate: the one it states, else the volume by the price
+    derived: bool  # the price is worked out of a total or a base price, and the item has it to a kopeck
 
 
-def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> StatedPosition | None:
+class OwnTotal(NamedTuple):
+    """The total an estimate states for all of it: current prices, no VAT."""
+
+    element: ET.Element
+    attribute: str  # "" when the total is the text of the element
+    text: str
+
+
+@dataclass
+class _Index:
+    """An index of a document or of a section, and whether a price was made with it."""
+
+    name: str = ""
+    value: Decimal = _ONE
+    used: bool = False
+
+
+def _official_item(item: ET.Element, section: str) -> StatedPosition | None:
     """An estimate item of the Minstroy schema: a rate (Cost) or a resource (Material and others).
 
-    The approved quantity is QuantityTotal, with coefficients. The unit price is what a KS-2 shows:
-    the item's current total divided by that quantity. An estimate priced in base only is brought to
-    current prices with its own current-to-base ratio.
+    The approved quantity is QuantityTotal, with the coefficients to the volume. The price is what a
+    KS-2 shows: the position's total in current prices over that quantity. The coefficients, overheads,
+    profit and the resources outside the rate are in that total.
     """
-    if not len(item):  # a compact item keeps everything in attributes
+    if not len(item):  # a plain item keeps everything in attributes
         return None
     cost = child_element(item, "Cost")
     resource = next((ch for ch in item if tag_key(ch.tag) in _OFFICIAL_RESOURCES), None)
     body = cost if cost is not None else resource
     if body is None or child_element(body, "Code") is None:
-        # Not the official shape: the item's own code sits next to its Cost (older exports).
+        # Not the official shape: the item's own code sits next to its Cost.
         return None
     raw_code = path_text(body, "Code") or ""
     prefix = path_text(body, "Prefix") or ""
     # Prefix «ГЭСН» and Code «06-01-001-01» print as one rate code; a Code may already carry it.
     code = raw_code if code_key(raw_code).startswith(code_key(prefix)) else f"{prefix}{raw_code}"
     if not code:
-        raise ValueError("Estimate <Item> missing required code / <Code>")
+        raise ValueError(f"Estimate item number {path_text(body, 'Num') or ''!r} missing required <Code>")
+    if has_no_rate_code(code):  # «--»
+        code = ""
     if cost is not None:
         raw_qty = path_text(cost, "QuantityTotal") or path_text(cost, "Quantity")
     else:
         raw_qty = path_text(body, "ConsumptionTotal") or path_text(body, "Consumption")
-    qty = read_figure(raw_qty, f"{code}.qty")
-    name = path_text(body, "Name") or ""
-
-    current_total = path_text(item, "Totals", "Current")
-    per_unit_current = (
-        path_text(cost, "PerUnit", "Current", "Total")
-        if cost is not None
-        else path_text(body, "PricePerUnitCur")
-    )
-    base_total = path_text(item, "Totals", "Base")
-    if current_total is not None and qty > 0:
-        where = f"{code}.Totals.Current"
-        unit_price = quotient(read_figure(current_total, where), qty, where)
-    elif per_unit_current is not None:
-        unit_price = read_figure(per_unit_current, f"{code}.PerUnit.Current")
-    elif base_total is not None and ratio is not None and qty > 0:
-        where = f"{code}.Totals.Base"
-        unit_price = quotient(read_figure(base_total, where) * ratio, qty, where)
+    name, num = path_text(body, "Name") or "", path_text(body, "Num") or ""
+    what = code or f"#{num}"
+    qty = read_figure(raw_qty, f"{what}.qty")
+    total = path_text(item, "Totals", "Current")
+    if total is not None and qty > 0:
+        where = f"{what}.Totals.Current"
+        worth = read_figure(total, where)
+        unit_price = quotient(worth, qty, where)
     else:
-        raise ValueError(f"Missing price or Cost for estimate item {code}")
+        unit_price = _whole_unit_price(item, body, what, qty)
+        worth = unit_price * qty
     named = GRADE_IN_NAME.search(name)
     position = EstimateItem(
         code=code,
@@ -202,10 +247,139 @@ def _official_item(item: ET.Element, section: str, ratio: Decimal | None) -> Sta
         approved_qty=qty,
         unit_price=to_kopeck(unit_price),
         section=section,
-        price_index=ratio or Decimal("1"),
-        position=path_text(body, "Num") or "",
+        position=num,
     )
-    return StatedPosition(item, position, unit_price)
+    return StatedPosition(item, position, unit_price, worth, derived=True)
+
+
+def _whole_unit_price(item: ET.Element, body: ET.Element, what: str, qty: Decimal) -> Decimal:
+    """The current price per unit of a position without a total in current prices, if nothing comes on top
+    of it. Direct costs without overheads and profit are not what an act bills."""
+    stated = path_text(body, "PerUnit", "Current", "Total") or path_text(body, "PricePerUnitCur")
+    if qty == 0:  # none of it may be billed, at any price
+        stated = stated or "0"
+    elif any(tag_key(part.tag) in _ON_TOP_OF_A_UNIT for part in (*item, *body) if part is not body):
+        stated = None
+    if stated is None:
+        raise ValueError(f"No whole price in current prices for estimate item {what}")
+    return read_figure(stated, f"{what}.PerUnit.Current")
+
+
+def _plain_item(node: ET.Element, section: str, index: _Index) -> StatedPosition:
+    """A position of the plain XML. Its fields are its attributes and elements, or the elements of its
+    <Cost>. Every figure goes into the volume and the price, agrees with them, or is named as unread."""
+    cost = child_element(node, "Cost")
+    read = [child for owner in (node, cost) if owner is not None for child in owner]
+    stated = [*node.attrib.items(), *((local_tag(child.tag), child.text or "") for child in read)]
+    fields: dict[str, str] = {}
+    for name, value in stated:
+        field = ITEM_FIELDS.get(name.lower())
+        if field is not None and value.strip():
+            fields.setdefault(field, value.strip())
+    code, number = fields.get("code", ""), fields.get("number", "")
+    if has_no_rate_code(code):  # «--» and an empty field are one: the name and the number stand for it
+        if cost is not None and len(cost):  # by the Minstroy schema every position has a code
+            raise ValueError(f"Estimate item number {number!r} missing required <Code>")
+        if not name_key(fields.get("name", "")):
+            raise ValueError(f"Estimate <{local_tag(node.tag)}> has neither a rate code nor a name")
+        code = ""
+    what = code or f"#{number}"
+    qty = read_figure(fields.get("qty"), f"{what}.qty")
+    own_index = read_index(fields.get("index"), f"{what}.index", index.value)
+    if "price" in fields:
+        price = read_figure(fields["price"], f"{what}.unitPrice")
+    elif "base_price" in fields:
+        price = read_figure(fields["base_price"], f"{what}.basePrice") * own_index
+    elif "cost" not in fields:
+        raise ValueError(f"Missing price or Cost for estimate item {what}")
+    elif qty == 0:
+        raise ValueError(f"Cannot derive unitPrice when quantity <= 0 for {what}")
+    else:
+        price = quotient(read_figure(fields["cost"], f"{what}.Cost"), qty, f"{what}.Cost")
+
+    base = figure_in(fields.get("base_price", ""))
+    indexed = base is not None and (base * own_index - price).copy_abs() <= HALF_KOPECK * (own_index + 1)
+    if indexed and "index" not in fields:
+        index.used = True
+    taken = {"qty": qty, "price": price, "index": own_index if indexed else _ONE}
+    cost_stated = figure_in(fields.get("cost", ""))
+    own_cost = cost_stated is not None and comes_to(cost_stated, qty, price)
+    unread = []
+    for name, value in stated:
+        field = ITEM_FIELDS.get(name.lower(), "")
+        figure = None if field in _ASIDE or name.lower() in _LABELS else figure_in(value)
+        if figure is None or figure == 0:
+            continue
+        # A total beside the price may be the price itself, or its product with the volume to a rouble.
+        product = field == "cost" and comes_to(figure, qty, price)
+        if not product and figure != taken.get("price" if field == "cost" else field, _ONE):
+            unread.append(name)
+    if read:
+        deeper = _said((part for part in node.iter() if part is not node), read)
+        unread += _strangers(deeper, _LABELS | {"code", "number", "num"})
+    item = EstimateItem(
+        code=code,
+        name=fields.get("name", ""),
+        unit=fields.get("unit", ""),
+        material_grade=fields.get("grade", ""),
+        approved_qty=qty,
+        unit_price=price if "price" in fields else to_kopeck(price),
+        section=section,
+        position=number,
+        unread=_names(unread),
+    )
+    worth = cost_stated if own_cost and cost_stated is not None else price * qty
+    return StatedPosition(node, item, price, worth, derived="price" not in fields)
+
+
+def comes_to(cost: Decimal, qty: Decimal, price: Decimal) -> bool:
+    """Whether a cost is the volume by the price, as far as rounding tells: the price is stated to a
+    kopeck, and the cost may be a whole rouble."""
+    return (cost - price * qty).copy_abs() <= HALF_KOPECK * qty + 1
+
+
+def _names(unread: Iterable[str]) -> tuple[str, ...]:
+    """The names to show, each once and none longer than a line of a report."""
+    return tuple(dict.fromkeys(name[:MAX_NAME] for name in unread))
+
+
+def _stated_index(node: ET.Element) -> _Index | None:
+    """The index a document or a section states for the base prices in it."""
+    for name, value in (*node.attrib.items(), *((local_tag(child.tag), child.text or "") for child in node)):
+        if name.lower() in _INDEX_KEYS and value.strip():
+            return _Index(name, read_index(value, name, _ONE))
+    return None
+
+
+def _said(
+    elements: Iterable[ET.Element], read: Collection[ET.Element | tuple[ET.Element, str]] = ()
+) -> Iterator[tuple[str, str]]:
+    """What elements say, each thing by the name to show: their attributes and their texts, but the texts
+    of the elements and the attributes already read."""
+    for element in elements:
+        tag = local_tag(element.tag)
+        for name, value in element.attrib.items():
+            if (element, name) not in read:
+                yield f"{tag}.{name}", value
+        if element.text and element not in read:
+            yield tag, element.text
+
+
+def _strangers(said: Iterable[tuple[str, str]], known: Collection[str]) -> Iterator[str]:
+    """The names of the figures among them that are not known."""
+    for name, value in said:
+        if name.rpartition(".")[2].lower() not in known and says_something(value):
+            yield name
+
+
+def says_something(value: str) -> bool:
+    """Whether a value is a figure that can change a price: zero and one cannot."""
+    return figure_in(value) not in (None, ZERO, _ONE)
+
+
+def figure_in(text: str) -> Decimal | None:
+    """The figure a text is, a percentage too."""
+    return figure_or_none(text.rstrip("% \n\t"))
 
 
 def price_doubt(item: EstimateItem) -> Decimal:
@@ -233,10 +407,11 @@ def _same_work(item: EstimateItem, place: int) -> tuple[object, ...]:
 
 
 def by_rate(positions: Iterable[EstimateItem]) -> list[list[int]]:
-    """The places of the positions that have one code and one section, for every such pair."""
-    groups: dict[tuple[str, str], list[int]] = {}
+    """The places of the positions that have one code and one section, for every such pair. A position
+    without a code is a work of its own."""
+    groups: dict[tuple[str, str | int], list[int]] = {}
     for place, item in enumerate(positions):
-        groups.setdefault((item.section, code_key(item.code)), []).append(place)
+        groups.setdefault((item.section, code_key(item.code) or place), []).append(place)
     return list(groups.values())
 
 
@@ -250,7 +425,7 @@ def one_item_per_price(positions: Iterable[EstimateItem]) -> dict[str, EstimateI
     apart, with keys «section::code#position number»: the act line cites the number of the one it bills.
     """
     items: dict[str, EstimateItem] = {}
-    listed = list(positions)
+    listed = _named_apart(positions)
     for places in by_rate(listed):
         members = [listed[place] for place in places]
         for item in members if len(members) == 1 else _priced_apart(members):
@@ -260,6 +435,22 @@ def one_item_per_price(positions: Iterable[EstimateItem]) -> dict[str, EstimateI
                 )
             items[item.key] = item
     return items
+
+
+def _named_apart(positions: Iterable[EstimateItem]) -> list[EstimateItem]:
+    """The positions, each of those without a code with what its key tells it apart by: the number, and
+    where a section has the number twice, the place among them as well."""
+    listed = list(positions)
+    alike: dict[tuple[str, str], list[int]] = {}
+    for place, item in enumerate(listed):
+        if not item.code:
+            alike.setdefault((item.section, position_key(item.position)), []).append(place)
+    for (_, number), places in alike.items():
+        for n, place in enumerate(places, start=1):
+            # A number holds no space, so «5 (2)» is no number of another position.
+            variant = number if number and len(places) == 1 else f"{number} ({n})".lstrip()
+            listed[place] = dataclasses.replace(listed[place], variant=variant)
+    return listed
 
 
 def _priced_apart(members: list[EstimateItem]) -> list[EstimateItem]:
@@ -276,6 +467,7 @@ def _priced_apart(members: list[EstimateItem]) -> list[EstimateItem]:
                 approved_qty=sum((item.approved_qty for item in more), first.approved_qty),
                 unit_price=of_the_largest_volume(first, *more).unit_price,
                 more_positions=tuple(item.position for item in more),
+                unread=_names(name for item in (first, *more) for name in item.unread),
             )
         )
     return out if len(out) == 1 else [dataclasses.replace(item, variant=item.position) for item in out]
@@ -321,126 +513,119 @@ def works_by_price(members: Sequence[EstimateItem]) -> list[list[list[int]]]:
 
 @exact
 def parse_estimate_full(gge_xml: str) -> ParsedEstimate:
-    """Parse Minstroy .gge (compact or hierarchical RIM/BIM/VOR) or Grand-Smeta XML."""
+    """The estimate in either format of this module."""
     root = parse_xml(gge_xml)
-    root_tag = local_tag(root.tag).lower()
-
-    source_format = "grand-smeta" if root_tag in {"document", "grandsmeta"} else "gge"
-    official_object = child_element(root, "Object") if root_tag == "construction" else None
+    if tag_key(root.tag) == "document" and attribute(root, "Generator", "DocumentType") is not None:
+        # The file an estimate program keeps for itself: it works a price out of the resources, the
+        # coefficients, the overheads and the profit whenever it opens the estimate.
+        raise ValueError("The own format of an estimate program states no prices of positions")
+    building = child_element(root, "Object")
+    names = ("ObjectCode", "ObjectId", "Cipher", "ObjectName", "Caption")
     object_id = (
         attribute(root, "objectId", "ObjectCode", "Code", "Number", "Caption")
-        or child_text(root, "ObjectCode", "ObjectId", "Cipher", "ObjectName", "Caption")
-        or (path_text(official_object, "Estimate", "Num") if official_object is not None else None)
+        or child_text(root, *names)
+        or (child_text(building, *names) if building is not None else None)
+        or path_text(root, "Object", "Estimate", "Num")
         or "UNKNOWN-OBJECT"
-    ).strip()
-
-    raw_vat = attribute(root, "vatRate", "VatRate", "NdsRate") or child_text(
-        root, "VatRate", "NdsRate", "VAT"
     )
+    raw_vat = attribute(root, "vatRate", "NdsRate") or child_text(root, "VatRate", "NdsRate", "VAT")
     vat_rate: Decimal | None = None
     if raw_vat is not None:
         vat_rate = read_figure(raw_vat, "vatRate")
         if vat_rate > Decimal("100"):
             raise ValueError(f"VatRate must be in [0, 100], got {vat_rate}")
 
-    positions = read_positions(root)
+    positions, official, unread = _read(root)
     if not positions:
         raise ValueError("Estimate XML contains zero <Item>/<Position> records")
     return ParsedEstimate(
         object_id=object_id,
         items=one_item_per_price([position.item for position in positions]),
         vat_rate_pct=vat_rate,
-        source_format=source_format,
+        source_format="gge" if official else "table" if attribute(root, "layout") == "table" else "xml",
+        unread=() if official else unread,
+        total_apart=_total_apart(root, positions),
     )
+
+
+def _total_apart(root: ET.Element, positions: Sequence[StatedPosition]) -> bool:
+    """Whether the estimate's total in current prices is not the sum of its positions."""
+    stated = own_total(root)
+    total = ZERO if stated is None else read_figure(stated.text, "EstimatePrice.Total")
+    return total > 0 and (total - worth_of(positions)).copy_abs() > total_doubt(positions)
+
+
+def own_total(root: ET.Element) -> OwnTotal | None:
+    """Where an estimate states its own total: the element of the Minstroy schema, or a cost the root of
+    a plain estimate has for itself."""
+    for name, value in root.attrib.items():
+        if name.lower() in _COST_KEYS and value.strip():
+            return OwnTotal(root, name, value)
+    element = next((child for child in root if tag_key(child.tag) in _COST_KEYS and not len(child)), root)
+    if element is root:
+        for name in ("Object", "Estimate", "EstimatePrice", "Total", "PriceCurrent"):
+            if (inner := child_element(element, name)) is None:
+                return None
+            element = inner
+    return OwnTotal(element, "", element.text) if element.text and element.text.strip() else None
+
+
+def worth_of(positions: Iterable[StatedPosition]) -> Decimal:
+    """What the positions come to in the estimate."""
+    return sum((position.worth for position in positions), ZERO)
+
+
+def total_doubt(parts: Sized) -> Decimal:
+    """How far a total may stand from its parts: each of these amounts may be a whole rouble."""
+    return Decimal(len(parts) + 1)
 
 
 @exact
 def read_positions(root: ET.Element) -> list[StatedPosition]:
     """The positions in document order, a repeated rate as often as it stands."""
-    raw_doc_idx = attribute(root, "index", "PriceIndex") or child_text(
-        root, "PriceIndex", "BaseToCurrentIndex"
-    )
-    doc_index = read_index(raw_doc_idx, "docIndex", Decimal("1"))
+    return _read(root)[0]
 
+
+def _read(root: ET.Element) -> tuple[list[StatedPosition], bool, tuple[str, ...]]:
+    """The positions, whether any is stated by the Minstroy schema, and the names of the figures around
+    them that no price is made with."""
     positions: list[StatedPosition] = []
-    official_ratio = _estimate_price_ratio(root)
+    around: list[ET.Element] = []
+    indices: list[_Index] = []
+    official = False
 
-    def _walk(node: ET.Element, current_section: str, current_index: Decimal) -> None:
-        tag = local_tag(node.tag)
-        tag_l = tag_key(node.tag)
-
-        sec = current_section
-        idx = current_index
-        if tag_l in {"section", "chapter", "razdel"}:
-            sec_id = (
+    def walk(node: ET.Element, section: str, index: _Index) -> None:
+        nonlocal official
+        tag = tag_key(node.tag)
+        if tag in {"item", "position"}:
+            by_schema = _official_item(node, section) if tag == "item" else None
+            official = official or by_schema is not None
+            positions.append(by_schema or _plain_item(node, section, index))
+            return
+        around.append(node)
+        if tag in _SECTIONS:
+            section = (
                 attribute(node, "number", "num", "id", "code", "caption", "title")
                 or child_text(node, "Number", "Code")
-                or ""
-            ).strip()
-            if sec_id:
-                sec = sec_id
-            sec_idx_raw = attribute(node, "index", "PriceIndex") or child_text(
-                node, "SectionIndex", "PriceIndex"
+                or section
             )
-            idx = read_index(sec_idx_raw, f"section.{sec}.index", idx)
-
-        if tag_l == "item" and (official := _official_item(node, sec, official_ratio)) is not None:
-            positions.append(official)
-            return
-
-        if tag_l in {"item", "position"}:
-            attrs, _ = attribute_fields(node, ITEM_FIELDS)
-            code = (attrs.get("code") or child_text(node, "Code", "Justification", "Cipher") or "").strip()
-            if not code:
-                raise ValueError(f"Estimate <{tag}> missing required code / <Code>")
-
-            name = (attrs.get("name") or child_text(node, "Name", "Caption") or "").strip()
-            unit = (attrs.get("unit") or child_text(node, "Unit", "Units", "Measure") or "").strip()
-            grade = (
-                attrs.get("grade") or child_text(node, "MaterialGrade", "Grade", "MaterialSpec") or ""
-            ).strip()
-
-            raw_qty = attrs.get("qty") or child_text(node, "Quantity", "Volume", "Qty")
-            approved_qty = read_figure(raw_qty, f"{code}.qty")
-
-            raw_item_idx = attrs.get("index") or child_text(node, "Index", "PriceIndex")
-            item_index = read_index(raw_item_idx, f"{code}.index", idx)
-
-            raw_curr_price = attrs.get("price") or child_text(node, *ESTIMATE_PRICE_FIELDS)
-            raw_base_price = attrs.get("base_price") or child_text(node, *ESTIMATE_BASE_PRICE_FIELDS)
-
-            if raw_curr_price is not None:
-                price = read_figure(raw_curr_price, f"{code}.unitPrice")
-            elif raw_base_price is not None:
-                price = read_figure(raw_base_price, f"{code}.basePrice") * item_index
-            else:
-                raw_total_cost = child_text(node, *ESTIMATE_COST_FIELDS)
-                if raw_total_cost is None:
-                    raise ValueError(f"Missing price or Cost for estimate item {code}")
-                total_cost = read_figure(raw_total_cost, f"{code}.Cost")
-                if approved_qty <= 0:
-                    raise ValueError(f"Cannot derive unitPrice when quantity <= 0 for {code}")
-                price = quotient(total_cost, approved_qty, f"{code}.Cost")
-
-            item = EstimateItem(
-                code=code,
-                name=name,
-                unit=unit,
-                material_grade=grade,
-                approved_qty=approved_qty,
-                unit_price=price if raw_curr_price is not None else to_kopeck(price),
-                section=sec,
-                price_index=item_index,
-                position=attrs.get("number", ""),
-            )
-            positions.append(StatedPosition(node, item, price))
-            return
-
+        if (tag in _SECTIONS or node is root) and (stated := _stated_index(node)) is not None:
+            index.used = True  # another one stands in its place here
+            index = stated
+            indices.append(index)
         for child in node:
-            _walk(child, sec, idx)
+            walk(child, section, index)
 
-    _walk(root, "", doc_index)
-    return positions
+    walk(root, "", _Index())
+    unread = [index.name for index in indices if not index.used and index.value != 1]
+    stated = own_total(root)
+    read = (
+        ()
+        if stated is None
+        else ((stated.element, stated.attribute) if stated.attribute else stated.element,)
+    )
+    unread += _strangers(_said(around, read), _HEADER_FIELDS)
+    return positions, official, _names(unread)
 
 
 def parse_gge_estimate(gge_xml: str) -> tuple[str, dict[str, EstimateItem]]:

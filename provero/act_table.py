@@ -22,11 +22,12 @@ import re
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import PurePath
 
-from provero.figures import HALF_KOPECK, LINE_ARITHMETIC_TOLERANCE_RUB, ZERO
+from provero.figures import HALF_KOPECK, LINE_ARITHMETIC_TOLERANCE_RUB, ZERO, figure_or_none
 from provero.spreadsheet import DoubtfulCell, Rows, Sheet, row_number
+from provero.strict_xml import xml_attributes
 from provero.table_layout import (
     Caption,
     Header,
@@ -75,17 +76,9 @@ def _speaks_of_payment(text: str) -> bool:
     return _TO_PAY.search(text) is not None or _WITHIN_THE_TOTAL.search(text) is not None
 
 
-def _number(text: str) -> Decimal | None:
-    try:
-        value = Decimal(text.replace("\u00a0", "").replace(" ", "").replace(",", "."))
-    except InvalidOperation:
-        return None
-    return value if value.is_finite() else None
-
-
 def _asks_nothing(figure: str) -> bool:
     """An empty figure cell, or a zero."""
-    return not has_digits(figure) or _number(figure) == ZERO
+    return not has_digits(figure) or figure_or_none(figure) == ZERO
 
 
 @dataclass(frozen=True)
@@ -173,7 +166,7 @@ class ActTable:
 
     def amount(self, at: int) -> Decimal | None:
         """The figure in the cost column of a row."""
-        return _number(figure_cell(self.rows[at], self.total))
+        return figure_or_none(figure_cell(self.rows[at], self.total))
 
     def sum_of(self, lines: Iterable[int]) -> Decimal | None:
         total = ZERO
@@ -330,14 +323,6 @@ def _title_heading(rows: Rows) -> ActHeading:
 # ---- The act -------------------------------------------------------------------------------------------
 
 
-def _escape(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
-
-
-def _attributes(**values: str | None) -> str:
-    return "".join(f' {name}="{_escape(value)}"' for name, value in values.items() if value is not None)
-
-
 def act_xml(table: ActTable, file: str, number: str = "") -> str:
     """The act of a table as the XML the core reads. Its number is `number` when given, else the one in
     its heading, else the name of the file."""
@@ -345,7 +330,7 @@ def act_xml(table: ActTable, file: str, number: str = "") -> str:
     day: date | None = parse_form_date(table.heading.day, file)
     lines, is_correction, corrected = _act_lines(table, file)
     total = {kind: figure_cell(table.rows[i], table.total) for kind, i in table.totals.items()}
-    act = _attributes(
+    act = xml_attributes(
         actId=number or table.heading.number or PurePath(file).stem,
         actType="STORNO" if is_correction else None,
         refActId=corrected if is_correction and corrected else None,
@@ -389,19 +374,15 @@ def _refuse_another_document(table: ActTable, file: str) -> None:
         if i < table.lines[0] or kind in ("line", "layout"):
             continue
         texts = {caption_key(cell) for cell in table.rows[i] if cell.strip()}
-        if set(_BLOCK) <= texts or any(map(_SECOND_TITLE.search, texts)):
-            what = "act"
-        elif (
-            len(texts) > 2
-            and len(column_kinds(texts) & {"code", "name", "unit", "qty", "price", "total"}) > 2
+        if (
+            set(_BLOCK) <= texts
+            or any(map(_SECOND_TITLE.search, texts))
+            or len(column_kinds(texts) & {"code", "name", "unit", "qty", "price", "total"}) > 2
         ):
-            what = "table"
-        else:
-            continue
-        raise ValueError(
-            f"KS-2 table {file}, row {row_number(table.rows, i)} begins another {what}: "
-            f"save each act as its own file"
-        )
+            raise ValueError(
+                f"KS-2 table {file}, row {row_number(table.rows, i)} begins another act or table: "
+                f"save each act as its own file"
+            )
 
 
 def _refuse_money_outside_the_act(table: ActTable, file: str) -> None:
@@ -491,7 +472,7 @@ def _act_lines(table: ActTable, file: str) -> tuple[list[str], bool, str]:
         corrected = corrected or (text["ref_act"] if corrections[-1] else "")
         position = text["position"] or (text["order"] if cites_by_order else "")
         lines.append(
-            _attributes(
+            xml_attributes(
                 lineNo=str(numbers[i]),
                 code=text["code"],
                 section=(text["section"] or section) or None,

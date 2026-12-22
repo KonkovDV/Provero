@@ -14,9 +14,9 @@ import hashlib
 import re
 from collections.abc import Callable
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
-from provero.figures import MAX_FIGURE
+from provero.figures import figure_or_none
 from provero.keys import act_key
 from provero.price_scale import PriceScale
 from provero.rules import VAT_22_FROM
@@ -121,32 +121,65 @@ _MONTHS = (
     *("января", "февраля", "марта", "апреля", "мая", "июня"),
     *("июля", "августа", "сентября", "октября", "ноября", "декабря"),
 )
-_ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
-_RU_DATE = re.compile(r"\b(\d{2})\.(\d{2})\.(\d{4})\b")
-_LONG_DATE = re.compile(rf"(?<!\d)(\d{{1,2}})([»\"]?\s+)({'|'.join(_MONTHS)})(\s+)(\d{{4}})\b", re.IGNORECASE)
+# Every spelling the check reads (table_layout.parse_form_date), and some more that a text may hold.
+_ISO_DATE = re.compile(r"(?<![\d./-])((?:19|20)\d\d)-(\d{2})-(\d{2})(?!\d|[./-]\d)")
+_RU_DATE = re.compile(r"(?<![\d./№-])(?<!№ )(\d{1,2})([./-])(\d{1,2})\2((?:19|20)\d\d)(?!\d|[./-]\d)")
+_SHORT_DATE = re.compile(r"(?:(?<=\b(?:от|по|до) )|(?<=\bс ))(\d{2})\.(\d{2})\.(\d{2})(?!\d|[./-]\d)")
+_LONG_DATE = re.compile(
+    rf"(?<!\d)(\d{{1,2}})([»\"]?\s+)({'|'.join(name[:3] for name in _MONTHS)})[а-я]{{0,5}}\.?(\s+)(\d{{4}})(?!\d)",
+    re.IGNORECASE,
+)
+_MONTH_NUMBERS = {name[:3]: n for n, name in enumerate(_MONTHS, start=1)}
 _EXCEL_DAY = re.compile(r"(\d{5})(?:\.0+)?")
 _EXCEL_EPOCH = date(1899, 12, 30)
 
-# The length of an amount is bounded in both: over a long run of digits or numerals the search for
-# «руб.» would take the square of its length.
-_ROUBLES = re.compile(
-    r"(?<![\d.,])(\d[\d \u00a0]{0,30}(?:[.,]\d{1,2})?)(?=\s{0,3}(?:руб|₽|р\.))", re.IGNORECASE
+# A number of a text: «1 250 000,00», «1.250.000,00», «1 250 000-00», «32500=00», but not a part of a
+# code, a date or a size. Its length is bounded, and so are the numerals in a row: over a long run of
+# them the search would take the square of its length.
+_NUMBER = re.compile(
+    r"(?<![\w.,])(\d{1,15}(?:[ \u00a0']\d{3,15}){0,9}|\d{1,3}(?:\.\d{3}){2,5})"
+    r"(?:([.,])(\d{1,6})|[-=](\d{2})(?!\d))?(?!\d|[.,]\d)"
 )
+_HIDDEN_WORDS = "(сумма прописью скрыта)"
+_ROUBLES_NEXT = re.compile(
+    # «250 000) рублей», «от 1250 до 1300 руб.», «12,5 тыс. руб.»
+    r"(?:\s?(?:[-–—]|до)\s?\d[\d \u00a0]{0,15}(?:[.,]\d{1,2})?)?\)?\s{0,3}(?:(?:тыс|млн|млрд)[а-я]{0,4}\.?\s{0,3})?"
+    rf"(?:руб|₽|р\.|{re.escape(_HIDDEN_WORDS)})",
+    re.IGNORECASE,
+)
+_ROUBLES_BEFORE = re.compile(r"(?:\bруб\w{0,3}\.?|₽)[\s:–-]{0,3}$", re.IGNORECASE)
+_KOPECKS_NEXT = re.compile(r"\s{0,3}коп", re.IGNORECASE)
+# What the number is a part of, or what it measures: «1050-88», «57х3,5», «22 %», «1000 м2».
+_NOT_MONEY_NEXT = re.compile(r"[\w/-]|\s{0,3}(?:%|[кдсм]?м[23²³]?\b|(?:кг|т|г|л|шт|квт)\b)", re.IGNORECASE)
+_NOT_MONEY_BEFORE = re.compile(r"(?:[/-]|№\s?)$")
+_MONEY_WORD = re.compile(r"\b(?:итог|всего|сумм|стоимост|оплат|цен[аеуы]\b|аванс|удержан)", re.IGNORECASE)
+_YEAR = re.compile(r"(?:19|20)\d\d")
 _NUMERAL = (
     r"(?:один\w*|одн\w+|дв[ае]\w*|три\w*|четыр\w*|пят\w*|шест\w*|сем\w*|восем\w*|девя\w*|десят\w*|сорок"
-    r"|сто|тысяч\w*|миллион\w*|миллиард\w*)"
+    r"|сто|тысяч\w*|миллион\w*|миллиард\w*)\b"
 )
-_IN_WORDS = re.compile(rf"\b{_NUMERAL}(?:\s+{_NUMERAL}){{0,20}}\s+руб\w*", re.IGNORECASE)
+# «(один миллион двести тысяч) рублей»
+_IN_WORDS = re.compile(rf"\(?\b({_NUMERAL}(?:\s+{_NUMERAL}){{0,20}})\)?(\s+руб\w*\.?)?", re.IGNORECASE)
+_THOUSANDS = re.compile(r"\s(?:тысяч|миллион|миллиард)", re.IGNORECASE)
+
+
+def _hidden_words(m: re.Match[str]) -> str:
+    """An amount in words is hidden; «пять слоёв» and «сто» stay."""
+    return _HIDDEN_WORDS if m.group(2) or _THOUSANDS.search(m.group(1)) else m.group(0)
+
+
+_SUM_ALONE = re.compile(r"\s*(?:\d{1,3}(?:[ \u00a0]\d{3}){1,5}|\d{4,15})[.,]\d{2}\s*")
+
+
+def is_sum_alone(cell: str) -> bool:
+    """A cell above the table with a number that is money by its look: a thousand and more, with kopecks."""
+    return _SUM_ALONE.fullmatch(cell) is not None
 
 
 def number(raw: str | None) -> Decimal | None:
-    """'3 250,00' -> Decimal('3250.00'); None for text that is not a number the check would read."""
-    try:
-        value = Decimal((raw or "").strip().replace("\u00a0", "").replace(" ", "").replace(",", "."))
-    except InvalidOperation:
-        return None
-    # A figure the check refuses (MAX_FIGURE) is no amount to scale, and scaling it could overflow.
-    return value if value.is_finite() and value.copy_abs() < MAX_FIGURE else None
+    """'3 250,00' -> Decimal('3250.00'); None for text that is not a number the check would read: a figure
+    it refuses is no amount to scale."""
+    return figure_or_none(raw or "")
 
 
 class Masker:
@@ -190,10 +223,30 @@ class Masker:
         for pattern, prefix in _HIDDEN_AFTER:
             out = pattern.sub(self._replacing(prefix, after_first_group=True), out)
         out = _DIGITS_10_12.sub(self._inn, out)
-        if self.money.changes:
-            out = _IN_WORDS.sub("(сумма прописью скрыта)", out)
-            out = _ROUBLES.sub(lambda m: self.scale(m.group(1)), out)
+        if self.money.changes and number(text) is None:
+            out = self._amounts(_IN_WORDS.sub(_hidden_words, out))
         return out
+
+    def _amounts(self, text: str) -> str:
+        """The numbers of a text that are money, multiplied by the factor: they stand next to «руб.», or
+        they are a thousand and more, with kopecks or in a text about a cost."""
+        about_money = _MONEY_WORD.search(text) is not None
+
+        def replace(m: re.Match[str]) -> str:
+            whole, mark, fraction, kopecks = m.groups()
+            digits = re.sub(r"\D", "", whole)
+            before, after = text[max(0, m.start() - 12) : m.start()], text[m.end() : m.end() + 60]
+            roubles = _ROUBLES_NEXT.match(after) or (
+                _ROUBLES_BEFORE.search(before) and not _KOPECKS_NEXT.match(after)
+            )
+            if not roubles:
+                other = _NOT_MONEY_NEXT.match(after) or _NOT_MONEY_BEFORE.search(before)
+                large = int(digits) >= 1000 and (mark or not _YEAR.fullmatch(digits))
+                if other or not large or not (about_money or (mark and len(fraction) == 2)):
+                    return m.group(0)
+            return self.scale(f"{digits}.{fraction or kopecks or '0'}")
+
+        return _NUMBER.sub(replace, text)
 
     def _replacing(self, prefix: str, after_first_group: bool = False) -> Callable[[re.Match[str]], str]:
         def replace(match: re.Match[str]) -> str:
@@ -231,16 +284,22 @@ class Masker:
             return moved.isoformat() if moved else m.group(0)
 
         def russian(m: re.Match[str]) -> str:
-            moved = self._shifted(m.group(3), m.group(2), m.group(1))
-            return moved.strftime("%d.%m.%Y") if moved else m.group(0)
+            day, mark, month, year = m.groups()
+            moved = self._shifted(year, month, day)
+            return moved.strftime(f"%d{mark}%m{mark}%Y") if moved else m.group(0)
+
+        def short(m: re.Match[str]) -> str:
+            moved = self._shifted(f"20{m.group(3)}", m.group(2), m.group(1))
+            return moved.strftime("%d.%m.%y") if moved else m.group(0)
 
         def in_words(m: re.Match[str]) -> str:
-            moved = self._shifted(m.group(5), _MONTHS.index(m.group(3).lower()) + 1, m.group(1))
+            moved = self._shifted(m.group(5), _MONTH_NUMBERS[m.group(3).lower()], m.group(1))
             if moved is None:
                 return m.group(0)
             return f"{moved.day}{m.group(2)}{_MONTHS[moved.month - 1]}{m.group(4)}{moved.year}"
 
-        return _LONG_DATE.sub(in_words, _RU_DATE.sub(russian, _ISO_DATE.sub(iso, text)))
+        text = _SHORT_DATE.sub(short, _RU_DATE.sub(russian, _ISO_DATE.sub(iso, text)))
+        return _LONG_DATE.sub(in_words, text)
 
     def shift_date_cell(self, cell: str) -> str:
         """A cell known to hold a date: Excel may keep it as a day number (46053 is 31.01.2026)."""

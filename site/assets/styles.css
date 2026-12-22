@@ -110,6 +110,11 @@
   box-sizing: border-box;
 }
 
+/* A range, a law number, «SHA-256»: the build wraps them so that they stay on one line. */
+.nobr {
+  white-space: nowrap;
+}
+
 html {
   scroll-behavior: smooth;
   font-size: 16px;
@@ -176,6 +181,7 @@ a {
   gap: 8px;
   padding: 10px 18px;
   border-radius: var(--radius-sm);
+  font-family: inherit;
   font-weight: 600;
   font-size: 0.92rem;
   border: 1px solid transparent;
@@ -585,7 +591,7 @@ a {
   color: var(--navy);
 }
 
-.slider-label span:last-child {
+.slider-label output {
   font-family: var(--font-mono);
   color: var(--accent-text);
 }
@@ -675,6 +681,11 @@ th {
 
 tr:last-child td {
   border-bottom: none;
+}
+
+/* The number of a claim («C-01») is one word. */
+.claims td:first-child {
+  white-space: nowrap;
 }
 
 tr.row-highlight {
@@ -1021,6 +1032,22 @@ main dd a:not(.btn) {
   color: var(--ink-2);
 }
 
+/* A figure that opens a card: what the reader should remember of it. */
+.card .figure {
+  margin: 0 0 6px;
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.card .figure-bad {
+  color: var(--danger-text);
+}
+
+.card .figure-good {
+  color: var(--accent-text);
+}
+
 .list-yes,
 .list-no,
 .list-next {
@@ -1339,7 +1366,7 @@ table.claims th {
 
 /* The numbers band is a list for screen readers (число, затем подпись) and a row of cards on screen. */
 ul.kpi-band {
-  margin: 0;
+  margin: 36px 0 0;
   padding: 0;
   list-style: none;
 }

@@ -1,4 +1,4 @@
-"""Repository hygiene: old brand names, <br> tags in Markdown and the files a release must contain.
+"""Repository hygiene: old brand names, <br> tags in Markdown, the author's name, the files a release needs.
 
 This was an inline script in the CI workflow; it lives here so ``make claims`` runs the same check.
 
@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {
     ".git",
     ".venv",
+    "_site",
     "var",
     "node_modules",
     "__pycache__",
@@ -27,6 +28,9 @@ SKIP_DIRS = {
 OLD_BRAND = re.compile(r"NeuroStaffing|NeuroStaff|НейроСтаффинг|urn:ns:")
 BR_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
 FENCE = re.compile(r"^\s*(```|~~~)")
+# The author's name goes into the Rospatent application as the passport has it, so no file may give another.
+OTHER_PATRONYMIC = re.compile(r"Дмитри(?:й|я|ю|ем|и)\s+(?!Викторович)[А-ЯЁ][а-яё]+ич(?:а|у|ем|е)?\b")
+AUTHOR_FILES = ("*.md", "*.cff", "*.html", "*.py", "LICENSE")
 
 REQUIRED = [
     # Kernel: 0 runtime dependencies, typed package.
@@ -39,6 +43,7 @@ REQUIRED = [
     "provero/act.py",
     "provero/journal.py",
     "provero/linking.py",
+    "provero/order.py",
     "provero/figures.py",
     "provero/keys.py",
     "provero/grades.py",
@@ -71,17 +76,24 @@ REQUIRED = [
     ".gitleaks.toml",
     ".github/workflows/secret-scan.yml",
     ".github/workflows/security.yml",
+    ".github/workflows/long-run.yml",
     "requirements/dev.lock",
     "requirements/build.lock",
     "requirements/site.lock",
     "requirements/tools.lock",
     # Fixtures and reports the texts cite.
-    "examples/moscow_minstroy_rim_301.gge.xml",
-    "examples/grand_smeta_export.xml",
-    "examples/grand_smeta_2026_vat22.xml",
+    "examples/demo_estimate.gge",
+    "examples/simple_estimate_sections.xml",
+    "examples/simple_estimate_vat22.xml",
     "examples/ks2_from_1c.csv",
     "examples/sample_shadow_audit_report.md",
     "reliability_lab/runner.py",
+    "reliability_lab/oracle.py",
+    "reliability_lab/packages.py",
+    "reliability_lab/properties.py",
+    "reliability_lab/small.py",
+    "reliability_lab/mutation.py",
+    "reliability_lab/reports/MUTATION_REPORT.md",
     "reliability_lab/reports/BENCHMARK_REPORT.md",
     "reliability_lab/reports/latest_benchmark.json",
     "tests/test_provero_mvk.py",
@@ -90,6 +102,15 @@ REQUIRED = [
     # GitHub Pages.
     "site/index.html",
     "site/demo.html",
+    "site/demo.py",
+    "site/assets/demo.css",
+    "site/assets/js/demo.js",
+    "site/lot.html",
+    "site/lot.py",
+    "site/cbr_rates_2026.csv",
+    "site/assets/lot.css",
+    "site/assets/js/lot.js",
+    "site/pyodide/LICENSES.txt",
     "site/pilot.html",
     "site/evidence.html",
     "site/pitch.html",
@@ -104,9 +125,23 @@ REQUIRED = [
     "scripts/export_pitch_pdf.py",
     "scripts/make_example_xlsx.py",
     "examples/ks2_from_1c.xlsx",
+    "examples/lsr_bim_1_09.gge",
+    "examples/contractor_letter.txt",
+    "examples/contract_estimate.xlsx",
+    "examples/contract_ks2.xlsx",
+    "examples/contract_ks6a.xlsx",
+    "examples/ks2_unified_form.csv",
+    "examples/cbr_rates_2026-12-22.xml",
+    "tests/test_site_demo.py",
     "tests/test_fuzz_parsers.py",
     "tests/test_anonymizer_invariance.py",
     "tests/test_output_schemas.py",
+    "docs/RULES.md",
+    "docs/FORMAL_MODEL.md",
+    "docs/FORMATS.md",
+    "docs/LOT.md",
+    "integrations/1c/provero_client.bsl",
+    "integrations/1c/provero_lot.bsl",
     "docs/pilot_security_brief.md",
     "docs/field_pilot_runbook.md",
     "docs/video_script_90s.md",
@@ -143,13 +178,23 @@ REQUIRED = [
 ]
 
 
-def main() -> int:
-    errors: list[str] = []
-    md_files = [
+def files(pattern: str) -> list[Path]:
+    return [
         path
-        for path in sorted(ROOT.rglob("*.md"))
+        for path in sorted(ROOT.rglob(pattern))
         if not any(part in SKIP_DIRS for part in path.relative_to(ROOT).parts)
     ]
+
+
+def main() -> int:
+    errors: list[str] = []
+    md_files = files("*.md")
+    for path in (path for pattern in AUTHOR_FILES for path in files(pattern)):
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if other := OTHER_PATRONYMIC.search(line):
+                errors.append(
+                    f"{path.relative_to(ROOT).as_posix()}:{lineno}: the author is not «{other.group()}»"
+                )
     for md in md_files:
         rel = md.relative_to(ROOT).as_posix()
         in_code = False

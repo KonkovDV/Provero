@@ -40,7 +40,8 @@ from provero.kernel import ProveroKernel
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
 from provero.spreadsheet import read_xlsx_rows
-from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
+from provero.strict_xml import parse_xml
+from provero.tabular_io import load_tabular_ks6a, read_estimate_text, tabular_ks2_to_xml
 from provero.wdl import VerificationLevel, WDLContract
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -128,7 +129,7 @@ def _example_rows() -> list[list[str]]:
 
 def test_estimate_and_act_xml_answer_damage_with_valueerror() -> None:
     rng = random.Random(SEED)
-    gge = (EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_bytes()
+    gge = (EXAMPLES / "demo_estimate.gge").read_bytes()
     ks2 = (EXAMPLES / "ks2_07_overpayment.xml").read_bytes()
     for blob in mutations(gge, rng, ROUNDS // 2):
         text = blob.decode("utf-8", errors="replace")
@@ -182,6 +183,26 @@ def test_an_official_estimate_answers_damage_with_valueerror() -> None:
         answers_with_valueerror(ConstructionAnonymizer(price_scale=Decimal("0.9")).anonymize_xml_str, text)
 
 
+def test_a_damaged_contract_estimate_answers_with_valueerror(tmp_path: Path) -> None:
+    """An estimate laid out as a table, both as text and as the workbook the customer keeps."""
+    rng = random.Random(SEED + 13)
+    table = (
+        "Смета контракта;;;;;\n№ п/п;Наименование;Единица измерения;Количество;Цена, без НДС;Стоимость, без НДС\n"
+        "1;Устройство стяжек;м3;38,5;46 200,00;1 778 700,00\n1.1;Утеплитель;м2;1 120;400,00;448 000,00\n"
+        ";Итого:;;;;2 226 700,00\n;Сумма НДС (ставка 22 %);;;;489 874,00\n"
+    )
+    for name, source in (
+        ("estimate.csv", table.encode("cp1251")),
+        ("estimate.xlsx", (EXAMPLES / "contract_estimate.xlsx").read_bytes()),
+    ):
+        target = tmp_path / name
+        target.write_bytes(source)
+        assert parse_estimate_full(read_estimate_text(target)).items
+        for blob in mutations(source, rng, ROUNDS // 2):
+            target.write_bytes(blob)
+            answers_with_valueerror(read_estimate_text, target)
+
+
 def test_csv_and_ks6a_files_answer_damage_with_valueerror(tmp_path: Path) -> None:
     rng = random.Random(SEED + 1)
     target = tmp_path / "act.csv"
@@ -231,7 +252,7 @@ def _signed_protocol() -> bytes:
     )
     report = ProveroKernel(autonomy_level=AutonomyLevel.A3_BOUNDED_FINANCE).run_construction_audit(
         contract,
-        gge_xml=(EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        gge_xml=(EXAMPLES / "demo_estimate.gge").read_text(encoding="utf-8"),
         ks2_acts_xml=[(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
     )
     protocol = to_1c_protocol(report, signing_key=b"fuzz-key", require_hmac=True)
@@ -250,9 +271,7 @@ def test_notary_reports_damaged_protocols_without_raising() -> None:
 def test_cli_answers_a_damaged_workbook_with_a_message(tmp_path: Path, capsys: Any) -> None:
     broken = tmp_path / "act.xlsx"
     broken.write_bytes(b"PK\x03\x04 not really a workbook")
-    code = cli_main(
-        ["audit", "--gge", str(EXAMPLES / "moscow_minstroy_rim_301.gge.xml"), "--ks2", str(broken)]
-    )
+    code = cli_main(["audit", "--gge", str(EXAMPLES / "demo_estimate.gge"), "--ks2", str(broken)])
     answer = json.loads(capsys.readouterr().out)
     assert code == 1  # an input error, not a verdict and not a traceback
     assert answer["code"] == "CLI_INPUT_ERROR"
@@ -284,15 +303,15 @@ def test_cli_writes_utf8_whatever_the_console_code_page(tmp_path: Path) -> None:
 
 
 def test_xml_is_read_in_the_encoding_it_declares(tmp_path: Path, capsys: Any) -> None:
-    """Grand-Smeta exports windows-1251 XML with a declaration; it must audit like its UTF-8 copy."""
-    utf8 = (EXAMPLES / "grand_smeta_export.xml").read_text(encoding="utf-8")
+    """An estimate in windows-1251 that says so in its declaration must audit like its UTF-8 copy."""
+    utf8 = (EXAMPLES / "simple_estimate_sections.xml").read_text(encoding="utf-8")
     body = utf8.split("?>", 1)[1] if utf8.lstrip().startswith("<?xml") else utf8
     cp1251 = tmp_path / "estimate_cp1251.xml"
     cp1251.write_bytes(('<?xml version="1.0" encoding="windows-1251"?>' + body).encode("cp1251"))
     act = str(EXAMPLES / "ks2_07_overpayment.xml")
 
     answers = []
-    for estimate in (str(EXAMPLES / "grand_smeta_export.xml"), str(cp1251)):
+    for estimate in (str(EXAMPLES / "simple_estimate_sections.xml"), str(cp1251)):
         code = cli_main(["audit", "--gge", estimate, "--ks2", act])
         answer = json.loads(capsys.readouterr().out)
         answers.append((code, answer["audit"]["findings"]))
@@ -305,16 +324,36 @@ def test_xml_is_read_in_the_encoding_it_declares(tmp_path: Path, capsys: Any) ->
         decode_xml_bytes("<a>б</a>".encode("cp1251"), "x.xml")
 
 
+@pytest.mark.parametrize(
+    ("declaration", "place"),
+    [
+        ('<?xml version="1.0" encoding="UTF-8"?>', ""),
+        ("<?xml version='1.1'?>", ""),
+        ('<?xml version="2.0" encoding="UTF-8"?>', "line 1, column 15"),
+        ("<?xml version='1.01_000'?>", "line 1, column 15"),
+        ("<?xml\n  version = ''?>", "line 2, column 13"),
+    ],
+)
+def test_one_file_has_one_answer_on_every_release_of_expat(declaration: str, place: str) -> None:
+    """Expat 2.9 refuses XML that calls itself another version than 1.x, expat 2.8 reads it."""
+    act = declaration + "<KS2Act actId='A1'/>"
+    if not place:
+        assert parse_xml(act).tag == "KS2Act"
+        return
+    with pytest.raises(ValueError, match=f"^XML declaration not well-formed: {place}$"):
+        parse_xml(act)
+
+
 def test_cli_input_errors_are_in_russian_with_the_original_kept(tmp_path: Path, capsys: Any) -> None:
     broken = tmp_path / "act.xlsx"
     broken.write_bytes(b"PK\x03\x04 not really a workbook")
-    cli_main(["audit", "--gge", str(EXAMPLES / "moscow_minstroy_rim_301.gge.xml"), "--ks2", str(broken)])
+    cli_main(["audit", "--gge", str(EXAMPLES / "demo_estimate.gge"), "--ks2", str(broken)])
     answer = json.loads(capsys.readouterr().out)
     assert answer["error"].startswith("act.xlsx не открывается как книга Excel")
     assert "not a readable .xlsx workbook" in answer["error_en"]
 
     act = str(EXAMPLES / "ks2_07_overpayment.xml")
-    estimate = str(EXAMPLES / "moscow_zhk_estimate.gge.xml")
+    estimate = str(EXAMPLES / "simple_estimate.xml")
     # Python 3.13 reports a trailing comma by name, older versions as a missing field name:
     # both have to reach the user in Russian, with the place of the error.
     for broken in ('{"a": 1,}', '{"x": ', "[1, 2,]"):

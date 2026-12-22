@@ -89,12 +89,12 @@ def _run(tmp_path: Path, *argv: str) -> dict[str, Any]:
 
 DEMO = (
     "--gge",
-    str(EXAMPLES / "moscow_zhk_estimate.gge.xml"),
+    str(EXAMPLES / "simple_estimate.xml"),
     "--ks2",
     str(EXAMPLES / "ks2_07_overpayment.xml"),
 )
 DEMO += ("--ks6a", str(EXAMPLES / "ks6a_prior.json"))
-CLEAN = ("--gge", str(EXAMPLES / "grand_smeta_export.xml"), "--ks2", str(EXAMPLES / "ks2_from_1c.xlsx"))
+CLEAN = ("--gge", str(EXAMPLES / "simple_estimate_sections.xml"), "--ks2", str(EXAMPLES / "ks2_from_1c.xlsx"))
 
 
 @pytest.mark.parametrize("package", [DEMO, CLEAN], ids=["blocked", "clean"])
@@ -152,7 +152,10 @@ def test_the_protocol_names_what_its_answer_depends_on(
         "1c-json",
     )
     params = protocol["ПараметрыПроверки"]
-    journal = {k: Decimal(str(v)) for k, v in json.loads((EXAMPLES / "ks6a_prior.json").read_text()).items()}
+    journal = {
+        k: Decimal(str(v))
+        for k, v in json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8")).items()
+    }
     assert params == {
         "КонтрольнаяСуммаКодаЯдраSHA256": core_sha256(),
         "КонтрольнаяСуммаЖурналаКС6аSHA256": journal_sha256(journal),
@@ -223,7 +226,7 @@ def test_a_security_refusal_is_named_as_the_protocol_schema_names_it_and_never_h
     from provero.wdl import VerificationLevel, WDLContract
 
     schema = _schema("1c_protocol.schema.json")
-    gge = (EXAMPLES / "moscow_zhk_estimate.gge.xml").read_text(encoding="utf-8")
+    gge = (EXAMPLES / "simple_estimate.xml").read_text(encoding="utf-8")
     act = (EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")
     contract = WDLContract(
         contract_id="urn:provero:test:payee",

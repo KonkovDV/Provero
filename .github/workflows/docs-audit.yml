@@ -22,7 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         # 3.11 is the system Python of Astra Linux SE 1.8 and RED OS 8, the on-premise target.
-        python-version: ["3.11", "3.12", "3.13"]
+        # 3.14 is the Python the demo page runs the program on in a visitor's browser (Pyodide).
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,16 +42,18 @@ jobs:
 
       - name: Lint, format, type check & security scan (ruff, mypy, bandit)
         run: |
-          ruff check provero provero_ai reliability_lab tests scripts
-          ruff format --check provero provero_ai reliability_lab tests scripts
-          mypy provero provero_ai reliability_lab
+          ruff check provero provero_ai reliability_lab tests scripts site
+          ruff format --check provero provero_ai reliability_lab tests scripts site
+          mypy provero provero_ai reliability_lab site/demo.py site/lot.py
           bandit -r provero provero_ai -ll
 
+      # A text read or written without its encoding is an error here: on Windows it would be cp1252.
       - name: Run unit, integration & adversarial regression test suite (pytest)
-        run: pytest -v
+        run: python -X warn_default_encoding -W error::EncodingWarning -m pytest -v
 
       # OneScript runs the 1C language without the 1C platform: the module that accepts the protocol is
-      # run on genuine, edited, resealed and misdirected protocols of the program. Pinned by SHA-256.
+      # run on genuine, edited, resealed and misdirected protocols of the program, and the module of the
+      # lot draws the same positions as the program. Pinned by SHA-256.
       # oscript.io is not always reachable from the runners: the archive is cached by its SHA-256 and
       # downloaded with retries only when the cache is empty; the checksum is checked either way.
       - name: Cache the OneScript 2.2.1 archive
@@ -60,7 +63,7 @@ jobs:
           path: ${{ runner.temp }}/oscript-dl
           key: oscript-2.2.1-314cbe7dea377d087630d3c9a0d4042b2dcc43082b6a4cb7f04ca674a0c1034f
 
-      - name: 1C module in OneScript 2.2.1 on real protocols
+      - name: 1C modules in OneScript 2.2.1 on real protocols and lots
         if: matrix.python-version == '3.12'
         run: |
           mkdir -p "$RUNNER_TEMP/oscript-dl"
@@ -72,7 +75,7 @@ jobs:
           echo "314cbe7dea377d087630d3c9a0d4042b2dcc43082b6a4cb7f04ca674a0c1034f  $zip" | sha256sum -c -
           unzip -q "$zip" -d "$RUNNER_TEMP/oscript"
           chmod +x "$RUNNER_TEMP/oscript/bin/oscript"
-          PROVERO_ONESCRIPT="$RUNNER_TEMP/oscript/bin/oscript" pytest -v tests/test_onec_bsl.py
+          PROVERO_ONESCRIPT="$RUNNER_TEMP/oscript/bin/oscript" pytest -v tests/test_onec_bsl.py tests/test_lot.py -k "1c"
 
       - name: Run Provero Reliability Lab (1,050 cases + strict CI gates)
         run: python -m reliability_lab.runner --enforce-gates --out-dir /tmp/provero-bench
@@ -84,13 +87,13 @@ jobs:
         run: |
           set +e
           python -m provero.cli audit \
-            --gge examples/moscow_zhk_estimate.gge.xml \
+            --gge examples/simple_estimate.xml \
             --ks2 examples/ks2_07_overpayment.xml \
             --ks6a examples/ks6a_prior.json \
             --out /tmp/cli_evidence.json
           EXIT_CODE=$?
           python -m provero.cli audit \
-            --gge examples/moscow_minstroy_rim_301.gge.xml \
+            --gge examples/demo_estimate.gge \
             --ks2 examples/ks2_07_overpayment.xml \
             --ks6a examples/ks6a_prior.json \
             --format 1c-json \
@@ -104,7 +107,7 @@ jobs:
             --max-age-seconds 300 > /tmp/cli_notary.json
           EXIT_NOTARY=$?
           python -m provero.cli anonymize \
-            --gge examples/grand_smeta_export.xml \
+            --gge examples/simple_estimate_sections.xml \
             --ks2 examples/ks2_from_1c.csv \
             --out-dir /tmp/cli_anon \
             --shift-days 90 \
@@ -112,7 +115,7 @@ jobs:
           EXIT_ANON=$?
           # 5 144 117,88 to pay with VAT is above the default 5 million: set the controller's limit higher.
           python -m provero.cli audit \
-            --gge examples/grand_smeta_export.xml \
+            --gge examples/simple_estimate_sections.xml \
             --ks2 examples/ks2_from_1c.csv \
             --approval-limit 10000000 \
             --no-prior-acts \
@@ -125,7 +128,7 @@ jobs:
           test "$EXIT_NOTARY" -eq 0
           test "$EXIT_ANON" -eq 0
           test "$EXIT_GS" -eq 0
-          python -c "import json; from provero.onec_bridge import verify_1c_protocol; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; c=json.load(open('/tmp/cli_1c.json')); assert c['ЗапретОплаты'] is True; assert c['ИтогоВыявленоПереплатРуб']=='1850000.06'; ok, msg = verify_1c_protocol(c, signing_key=b'ci-demo-secret-for-tests-only-not-a-secret', require_hmac=True); assert ok, msg; n=json.load(open('/tmp/cli_notary.json')); assert n['ok'] is True and n['verdict_code']=='NOTARY_VERIFIED'; a=json.load(open('/tmp/cli_anon.json')); assert a['mapping_persisted'] is False and a['files_processed']==2; g=json.load(open('/tmp/cli_gs.json')); assert g['ЗапретОплаты'] is False and verify_1c_protocol(g, signing_key=b'ci-demo-secret-for-tests-only-not-a-secret', require_hmac=True)[0]; print('CLI native + Minstroy RIM 3.01 + Notary + Anonymizer + Grand-Smeta/1C CSV smoke tests verified!')"
+          python -c "import json; from provero.onec_bridge import verify_1c_protocol; d=json.load(open('/tmp/cli_evidence.json')); assert d['final_verdict']=='BLOCKED_OVERPAYMENT'; assert len(d['evidence']['merkle_root'])==64; c=json.load(open('/tmp/cli_1c.json')); assert c['ЗапретОплаты'] is True; assert c['ИтогоВыявленоПереплатРуб']=='1850000.06'; ok, msg = verify_1c_protocol(c, signing_key=b'ci-demo-secret-for-tests-only-not-a-secret', require_hmac=True); assert ok, msg; n=json.load(open('/tmp/cli_notary.json')); assert n['ok'] is True and n['verdict_code']=='NOTARY_VERIFIED'; a=json.load(open('/tmp/cli_anon.json')); assert a['mapping_persisted'] is False and a['files_processed']==2; g=json.load(open('/tmp/cli_gs.json')); assert g['ЗапретОплаты'] is False and verify_1c_protocol(g, signing_key=b'ci-demo-secret-for-tests-only-not-a-secret', require_hmac=True)[0]; print('CLI, notary, anonymizer, an estimate by the Minstroy schema and an act from a 1C table: smoke tests passed')"
 
   docker:
     name: Docker image, offline and read-only
@@ -156,12 +159,12 @@ jobs:
           }
           test "$(docker run --rm --entrypoint id provero-mvk:ci -u)" = "10001"
           set +e
-          run audit --gge examples/moscow_minstroy_rim_301.gge.xml --ks2 examples/ks2_07_overpayment.xml \
+          run audit --gge examples/demo_estimate.gge --ks2 examples/ks2_07_overpayment.xml \
             --ks6a examples/ks6a_prior.json --format 1c-json --out /flow/demo.json
           code=$?
           set -e
           test "$code" -eq 2
-          run anonymize --gge examples/grand_smeta_export.xml --ks2 examples/ks2_from_1c.xlsx \
+          run anonymize --gge examples/simple_estimate_sections.xml --ks2 examples/ks2_from_1c.xlsx \
             --out-dir /flow/anon --shift-days 90 --price-scale 0.8 > "$flow/anonymize.json"
           run audit --gge /flow/anon/estimate.xml --ks2 /flow/anon/act_001.csv \
             --no-prior-acts --format 1c-json --out /flow/anon_protocol.json
@@ -185,7 +188,7 @@ jobs:
   astra-linux:
     name: Astra Linux 1.8, system Python 3.11
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 50
     permissions:
       contents: read
     steps:
@@ -194,10 +197,33 @@ jobs:
         with:
           persist-credentials: false
 
-      # The image of Astra Linux 1.8 from its vendor's registry, pinned by digest in the Makefile:
-      # Python 3.11 from the Astra repository, the core with nothing installed, then the test suite.
+      # The registry and the package repository of the vendor may not answer a runner for a quarter of an hour.
+      # The image, pulled by its digest once and given Python 3.11, stays in the cache: a red job then means a
+      # failed check, not a lost connection.
+      - name: Read the digest of the image from the Makefile
+        id: image
+        run: echo "digest=$(sed -n 's/^ASTRA_IMAGE := .*@sha256://p' Makefile)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Astra Linux image
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/astra
+          key: astra-ubi18-python-${{ steps.image.outputs.digest }}-${{ hashFiles('scripts/astra_python.sh') }}
+
+      - name: Take the image from the cache or pull it
+        run: |
+          tar="$RUNNER_TEMP/astra/image.tar"
+          mkdir -p "$RUNNER_TEMP/astra"
+          for pause in 30 60 0; do
+            [ -f "$tar" ] && break
+            timeout 900 make astra-image ASTRA_TAR="$tar" || { rm -f "$tar"; sleep "$pause"; }
+          done
+          docker load --input "$tar"
+
+      # Pinned by digest in the Makefile. Python 3.11 from the Astra repository, the core with nothing
+      # installed, then the test suite.
       - name: Core and tests on Astra Linux 1.8
-        run: make astra-check
+        run: make astra-check ASTRA_IMAGE=provero-astra:pinned
 
   windows:
     name: MVK tests on Windows (Python 3.12)
@@ -230,7 +256,7 @@ jobs:
       - name: CLI on the demo act (payment stopped, exit code 2, UTF-8 output)
         run: |
           set +e
-          python -m provero.cli audit --gge examples/moscow_zhk_estimate.gge.xml \
+          python -m provero.cli audit --gge examples/simple_estimate.xml \
             --ks2 examples/ks2_07_overpayment.xml --ks6a examples/ks6a_prior.json --format 1c-json > protocol.json
           code=$?
           set -e

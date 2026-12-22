@@ -87,13 +87,13 @@ def read_figure(
         try:
             val = Decimal(cleaned)
         except InvalidOperation as exc:
-            raise ValueError(f"Invalid decimal value for {field_name}: {raw!r}") from exc
+            raise ValueError(f"Invalid decimal value for {field_name}: {str(raw)!r}") from exc
         # Most figures are short plain text: their digits need no second look.
         short = len(cleaned) <= MAX_DIGITS and "e" not in cleaned and "E" not in cleaned
     if not val.is_finite():
-        raise ValueError(f"Non-finite decimal value for {field_name}: {raw!r}")
+        raise ValueError(f"Non-finite decimal value for {field_name}: {str(raw)!r}")
     if val.copy_abs() >= MAX_FIGURE:
-        raise ValueError(f"Value out of range for {field_name}: {raw!r}")
+        raise ValueError(f"Value out of range for {field_name}: {str(raw)!r}")
     if not allow_negative and val < ZERO:
         raise ValueError(f"Negative value disallowed for {field_name}: {val}")
     if not short:
@@ -101,6 +101,15 @@ def read_figure(
         if len(digits) > MAX_DIGITS or (isinstance(exponent, int) and exponent < -MAX_DIGITS):
             raise ValueError(f"More than {MAX_DIGITS} digits in {field_name}")
     return val
+
+
+def figure_or_none(text: str) -> Decimal | None:
+    """The number a text is, be it below zero; None for any other text and for a number the check
+    refuses."""
+    try:
+        return read_figure(text, "", allow_negative=True)
+    except ValueError:
+        return None
 
 
 def read_index(raw: str | None, field_name: str, default: Decimal) -> Decimal:

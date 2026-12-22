@@ -127,6 +127,10 @@ class Price(NamedTuple):
         sizes = self.unit_size * other.unit_size
         return volume.copy_abs() * above > LINE_ARITHMETIC_TOLERANCE_RUB * sizes
 
+    def differs_from(self, other: Price, volume: Decimal) -> bool:
+        """The same in either direction."""
+        return self.dearer_than(other, volume) or other.dearer_than(self, volume)
+
 
 class Approved(NamedTuple):
     """What the estimate allows for a position: its price and its volume in base units."""
@@ -158,16 +162,15 @@ class Paid(NamedTuple):
     # or None when the act has no such price.
     left: Decimal | None = None
 
-    def covers(self, volume: Decimal) -> bool:
-        """Whether the act still has this much, a negative volume, at the correction's own price."""
-        return volume + (self.left or ZERO) >= ZERO
+    def beyond(self, volume: Decimal) -> Decimal:
+        """The part of a correction's volume, a negative one, that the act has not at its own price."""
+        return min(volume + (self.left or ZERO), ZERO)
 
     def due(self, price: Price, volume: Decimal) -> Decimal:
         """What a correction of `volume` returns at least, to the kopeck: what the act bills at the
         correction's price goes back at this price, and the rest at the highest."""
-        own = max(volume, -(self.left or ZERO))
-        top = self.highest
-        rub = own * price.rub * top.unit_size + (volume - own) * top.rub * price.unit_size
+        rest, top = self.beyond(volume), self.highest
+        rub = (volume - rest) * price.rub * top.unit_size + rest * top.rub * price.unit_size
         return to_kopeck(rub / (price.unit_size * top.unit_size))
 
 
@@ -284,8 +287,9 @@ def correction_price(
     The act of this package that the correction names knows these prices (`paid`). At the correction's
     own price goes back as much as the act bills at it, and the rest is held to the highest price of the
     position: if any price of the act would do for any volume, a hundred units could be returned at the
-    price of the one cheap unit among them and billed again. For an act of an earlier package `paid` is
-    None, and the estimate's price stands.
+    price of the one cheap unit among them and billed again. What rounding explains is measured on that
+    rest, for only it could be returned too cheaply. For an act of an earlier package `paid` is None,
+    and the estimate's price stands.
 
     `volume` is negative, and so are the sums. A correction at a lower price returns less than was paid,
     and the difference is money; at a higher price it returns more, and the documents disagree without
@@ -293,9 +297,7 @@ def correction_price(
     """
     held_to = paid or Paid(approved.price)
     highest = held_to.highest
-    if held_to.covers(volume) or not (
-        highest.dearer_than(price, volume) or price.dearer_than(highest, volume)
-    ):
+    if not price.differs_from(highest, held_to.beyond(volume)):
         return None
     if paid is None:
         source = f"approved estimate price {approved.item.unit_price} / {approved.item.unit}"
@@ -338,11 +340,17 @@ def correction_within_its_act(
 
 
 def correction_within_volume(
-    act: ParsedKS2Act, approved: Approved, volume: Decimal, before: Decimal
+    act: ParsedKS2Act, approved: Approved, volume: Decimal, before: Decimal, *, journal_given: bool
 ) -> Breach | None:
     """R-13: a correction of an earlier act cannot take back more than the journal shows as billed."""
     if before + volume >= ZERO:
         return None
+    if not journal_given:
+        return Breach(
+            "EXCESSIVE_STORNO",
+            f"Storno adjustment {approved.volume(volume)} (ref {act.ref_act_id}) has nothing to be held "
+            f"against: no KS-6a journal was given",
+        )
     return Breach(
         "EXCESSIVE_STORNO",
         f"Storno adjustment {approved.volume(volume)} (ref {act.ref_act_id}) "
@@ -367,10 +375,10 @@ def journal_volume_unplaced(code: str, volumes: str, same_code: Iterable[Estimat
 
 
 def journal_volume_nameless(volumes: str) -> Breach:
-    """R-21 for journal rows without a rate code that no position takes."""
+    """R-21 for journal rows that no position takes and no rate code tells from the billed work."""
     return Breach(
         "KS6A_UNPLACED_VOLUME",
-        f"KS-6a volume {volumes} of rows without a rate code matches no estimate position",
+        f"KS-6a volume {volumes} of rows without a rate code of the estimate matches no estimate position",
     )
 
 

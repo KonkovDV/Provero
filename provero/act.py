@@ -1,4 +1,4 @@
-"""The KS-2 act: its lines, the sums printed under them, and the order acts are checked in."""
+"""The KS-2 act: its lines and the sums printed under them."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from provero.figures import ZERO, exact, read_figure
-from provero.keys import act_key
+from provero.keys import has_no_rate_code
 from provero.strict_xml import attribute, attribute_fields, field_map, parse_xml, tag_key
 
 ACT_QTY_FIELDS = ("qty", "quantity")
@@ -20,7 +20,10 @@ ACT_VAT_FIELDS = ("vatTotal", "ndsTotal")
 ACT_SUM_FIELDS = ("actTotal",)
 ACT_GROSS_FIELDS = ("actTotalWithVat",)
 ACT_DATE_FIELDS = ("date", "actDate", "docDate")
-# The attributes of a KS-2 line and of a compact estimate item, by the field each fills.
+ACT_NUMBER_FIELDS = ("actId", "id", "number")
+ACT_TYPE_FIELDS = ("actType", "type")
+ACT_REF_FIELDS = ("refActId", "refAct")
+# The attributes of a KS-2 line, by the field each fills.
 LINE_FIELDS = field_map(
     code=("code", "justification"),
     line_no=("lineNo",),
@@ -33,6 +36,15 @@ LINE_FIELDS = field_map(
     position=("estimatePosition", "position"),
     name=("name", "caption"),
 )
+# Every name an act in XML has for the check: a figure under another one may be money.
+ACT_FIELDS = frozenset(LINE_FIELDS) | {
+    name.lower()
+    for names in (
+        *(ACT_NUMBER_FIELDS, ACT_TYPE_FIELDS, ACT_REF_FIELDS, ACT_DATE_FIELDS),
+        *(ACT_VAT_FIELDS, ACT_SUM_FIELDS, ACT_GROSS_FIELDS),
+    )
+    for name in names
+}
 # How an act says that it corrects an earlier one; any other type is an ordinary act.
 STORNO_ACT_TYPES = frozenset({"STORNO", "CORRECTIVE", "СТОРНО", "КОРРЕКТИРОВКА", "КОРРЕКТИРОВОЧНЫЙ"})
 # An act's number is repeated in every finding and in every row of the protocol: a number of a million
@@ -43,8 +55,8 @@ _ACT_DATE_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _ACT_DATE_RU = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
 
 
-def parse_act_date(raw: str, act_id: str) -> date:
-    """An act date written as 2026-01-31 or 31.01.2026."""
+def parse_act_date(raw: str, whose: str) -> date:
+    """A date written as 2026-01-31 or 31.01.2026. `whose` names it in the message: an act, an option."""
     text = raw.strip()
     try:
         if m := _ACT_DATE_ISO.match(text):
@@ -53,7 +65,7 @@ def parse_act_date(raw: str, act_id: str) -> date:
             return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
     except ValueError:
         pass
-    raise ValueError(f"Invalid date of KS-2 act {act_id}: {raw!r}")
+    raise ValueError(f"Invalid date of {whose}: {raw!r}")
 
 
 def _act_number(raw: str) -> str:
@@ -91,6 +103,12 @@ class KS2Line:
     # «Номер позиции по смете» of the act: the fallback when the line has no rate code.
     estimate_position: str = ""
 
+    @property
+    def work(self) -> str:
+        """What a finding calls the line's work: its rate code, or the position it cites instead."""
+        by_number = has_no_rate_code(self.code) and self.estimate_position
+        return f"№ {self.estimate_position}" if by_number else self.code
+
 
 @dataclass(frozen=True)
 class ParsedKS2Act:
@@ -108,9 +126,9 @@ class ParsedKS2Act:
 def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     """Parse contractor KS-2 (ordinary or explicit STORNO) XML into canonical Decimal lines."""
     root = parse_xml(ks2_xml)
-    act_id = _act_number(attribute(root, "actId", "id", "number") or "KS2-UNKNOWN")
-    act_type = (attribute(root, "actType", "type") or "REGULAR").upper()
-    ref_act_id = _act_number(attribute(root, "refActId", "refAct") or "")
+    act_id = _act_number(attribute(root, *ACT_NUMBER_FIELDS) or "KS2-UNKNOWN")
+    act_type = (attribute(root, *ACT_TYPE_FIELDS) or "REGULAR").upper()
+    ref_act_id = _act_number(attribute(root, *ACT_REF_FIELDS) or "")
     is_storno = act_type in STORNO_ACT_TYPES
     if is_storno and not ref_act_id:
         raise ValueError(f"Storno KS-2 act {act_id} requires non-empty refActId attribute")
@@ -120,7 +138,7 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
         read_figure(raw_vat, f"{act_id}.vatTotal", allow_negative=is_storno) if raw_vat is not None else None
     )
     raw_date = attribute(root, *ACT_DATE_FIELDS)
-    act_date = parse_act_date(raw_date, act_id) if raw_date and raw_date.strip() else None
+    act_date = parse_act_date(raw_date, f"KS-2 act {act_id}") if raw_date and raw_date.strip() else None
     raw_sum, raw_gross = attribute(root, *ACT_SUM_FIELDS), attribute(root, *ACT_GROSS_FIELDS)
     printed_total = read_figure(raw_sum, f"{act_id}.actTotal", allow_negative=is_storno) if raw_sum else None
     printed_gross = (
@@ -187,62 +205,3 @@ def parse_ks2_act(ks2_xml: str) -> tuple[str, list[KS2Line]]:
     """Backward-compatible wrapper returning (act_id, lines)."""
     parsed = parse_ks2_act_full(ks2_xml)
     return parsed.act_id, parsed.lines
-
-
-# An act of a package: its place among the files from 1, its text, and what parsing gave: the act or
-# the error that stopped it.
-ActEntry = tuple[int, str, "ParsedKS2Act | Exception"]
-_DIGITS = re.compile(r"(\d+)")
-
-
-def number_order(act_id: str) -> list[tuple[int, str]]:
-    """The place of an act number among others, as a person counts them: «КС2-9» before «КС2-10»."""
-    parts = _DIGITS.split(act_key(act_id))
-    # Every other part is a run of digits: without leading zeros, the longer one is the larger.
-    return [(len(p.lstrip("0")), p.lstrip("0")) if i % 2 else (0, p) for i, p in enumerate(parts)]
-
-
-def _event_key(entry: ActEntry) -> tuple[date, list[tuple[int, str]], str]:
-    """The place of a dated act among the others: its day, then its number, then its text."""
-    _, text, act = entry
-    if not isinstance(act, ParsedKS2Act) or act.act_date is None:
-        raise TypeError("only a dated act has a place in the order of events")
-    return act.act_date, number_order(act.act_id), text
-
-
-def in_order_of_events(entries: list[ActEntry]) -> list[ActEntry]:
-    """The acts of a package by their dates, a correction never before the act it corrects.
-
-    When the approved volume runs out within a package, the act that comes last goes above it. The
-    order of files in an archive must not decide which act that is, so where every act has a date the
-    dates do; where one has none, the order given stands. A file that is no act keeps its place.
-    """
-    acts = [entry for entry in entries if isinstance(entry[2], ParsedKS2Act)]
-    if all(act.act_date is not None for _, _, act in acts if isinstance(act, ParsedKS2Act)):
-        by_date = iter(sorted(acts, key=_event_key))
-        entries = [next(by_date) if isinstance(entry[2], ParsedKS2Act) else entry for entry in entries]
-    return corrections_after_their_acts(entries)
-
-
-def corrections_after_their_acts(entries: list[ActEntry]) -> list[ActEntry]:
-    """The acts in the order given, except that a correction whose act comes later in the package
-    moves to just after that act: met before it, the correction would name an unknown act (R-12)."""
-    first_place: dict[str, int] = {}
-    for i, (_, _, act) in enumerate(entries):
-        if isinstance(act, ParsedKS2Act) and not act.is_storno:
-            first_place.setdefault(act_key(act.act_id), i)
-    waiting: dict[str, list[ActEntry]] = {}
-    ordered: list[ActEntry] = []
-    for i, entry in enumerate(entries):
-        act = entry[2]
-        if isinstance(act, ParsedKS2Act) and act.is_storno:
-            ref = act_key(act.ref_act_id)
-            if first_place.get(ref, -1) > i:
-                waiting.setdefault(ref, []).append(entry)
-                continue
-        ordered.append(entry)
-        if isinstance(act, ParsedKS2Act) and not act.is_storno:
-            number = act_key(act.act_id)
-            if first_place.get(number) == i:
-                ordered.extend(waiting.pop(number, []))
-    return ordered

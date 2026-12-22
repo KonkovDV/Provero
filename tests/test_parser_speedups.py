@@ -22,7 +22,6 @@ from provero.gge_parser import (
     EstimateItem,
     audit_construction_package,
     code_key,
-    has_no_rate_code,
     is_rate_code,
     one_item_per_price,
     position_key,
@@ -58,12 +57,15 @@ def test_one_pass_reads_every_field_as_the_case_insensitive_lookup_does(fields: 
             assert (slot in present) == any(k.lower() in aliases for k in attrs), (attrs, slot)
 
 
+NAMES = ("Доставка", "Доставка, рейс 2", "Уборка", "Кровля", "Окна")
+
+
 def _random_estimate(rng: random.Random) -> dict[str, EstimateItem]:
-    codes = ["ГЭСН 06-01-001-01", "гэсн06-01-001-01", "ФЕР 01-01", "дог. цена", "--"]
+    codes = ["ГЭСН 06-01-001-01", "гэсн06-01-001-01", "ФЕР 01-01", "дог. цена", "", ""]
     return one_item_per_price(
         EstimateItem(
             code=rng.choice([*codes, f"C-{n}"]),
-            name=rng.choice(["", "Доставка", "Уборка"]),
+            name=rng.choice(NAMES),
             unit="м3",
             material_grade="",
             approved_qty=Decimal(10),
@@ -75,7 +77,9 @@ def _random_estimate(rng: random.Random) -> dict[str, EstimateItem]:
     )
 
 
-def _scan(items: dict[str, EstimateItem], code: str, section: str, position: str) -> EstimateItem | None:
+def _scan(
+    items: dict[str, EstimateItem], code: str, section: str, position: str, name: str
+) -> EstimateItem | None:
     """The estimate position a line names, found by reading the whole estimate for the line."""
     number = position_key(position)
     numbered = [i for i in items.values() if number and number in i.numbers]
@@ -84,9 +88,9 @@ def _scan(items: dict[str, EstimateItem], code: str, section: str, position: str
         numbered_here = [i for i in numbered if i.section in (section, "")]
     else:
         numbered_here = numbered
-    if has_no_rate_code(code):
-        return numbered_here[0] if len(numbered_here) == 1 else None
-    same_code = [i for i in items.values() if code_key(i.code) == code_key(code)]
+    same_code = [i for i in items.values() if i.code and code_key(i.code) == code_key(code)]
+    if not same_code:
+        return _scan_without_a_code(items, code, section, number, name)
     here = [i for i in same_code if i.section == section] or same_code
     if len(here) == 1 and (is_rate_code(code) or not number):
         return here[0]
@@ -96,9 +100,27 @@ def _scan(items: dict[str, EstimateItem], code: str, section: str, position: str
     if is_rate_code(code) or not number:
         return None
     # «дог. цена» is no rate code: the number decides, unless it points away from the only such position.
-    if not here:
-        return numbered_here[0] if len(numbered_here) == 1 else None
     return here[0] if len(here) == 1 and not numbered_here else None
+
+
+def _scan_without_a_code(
+    items: dict[str, EstimateItem], code: str, section: str, number: str, name: str
+) -> EstimateItem | None:
+    """The same for a line that has no code of the estimate: a number and a name stand for it."""
+    scope = list(items.values())
+    if section and any(i.section == section for i in scope):
+        scope = [i for i in scope if i.section in (section, "")]
+    if is_rate_code(code):  # a rate of another estimate means at most a position without one
+        scope = [i for i in scope if not i.code and name]
+    cited = [i for i in scope if number and number in i.numbers]
+    named = [i for i in scope if not i.code and name and i.name == name]
+    if len(named) > 1 and any(i in cited for i in named):
+        named = [i for i in named if i in cited]
+    if len(cited) == 1 and (
+        cited[0].code or cited[0].name.startswith(name) or name.startswith(cited[0].name)
+    ):
+        named += [i for i in cited if i not in named]
+    return named[0] if len(named) == 1 else None
 
 
 def test_the_index_links_lines_as_a_scan_of_the_estimate_does() -> None:
@@ -110,9 +132,9 @@ def test_the_index_links_lines_as_a_scan_of_the_estimate_does() -> None:
         for _ in range(20):
             code = rng.choice(["--", "—", "", " - ", "ГЭСН 06-01-001-01", "Дог.цена", "C-3", "нет такого"])
             section = rng.choice(["", "1", "2", "3"])
-            position = rng.choice(["", "1", "2.", "3", "4", "7"])
-            found = index.find(code, section, position)
-            assert found is _scan(items, code, section, position)
+            position, name = rng.choice(["", "1", "2.", "3", "4", "7"]), rng.choice(["", *NAMES])
+            found = index.find(code, section, position, name)
+            assert found is _scan(items, code, section, position, name)
             linked += found is not None
     assert linked > 1000
 

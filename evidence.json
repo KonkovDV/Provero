@@ -12,6 +12,7 @@
     "camel_guard.py",
     "cli.py",
     "estimate.py",
+    "estimate_table.py",
     "evidence_ledger.py",
     "figures.py",
     "gge_parser.py",
@@ -21,12 +22,15 @@
     "kernel.py",
     "keys.py",
     "linking.py",
+    "lot.py",
+    "lot_page.py",
     "mandat_engine.py",
     "masking.py",
     "messages_ru.py",
     "model_matches.py",
     "notary.py",
     "onec_bridge.py",
+    "order.py",
     "page.py",
     "price_scale.py",
     "report_generator.py",
@@ -39,8 +43,8 @@
     "unit_normalizer.py",
     "wdl.py"
   ],
-  "package_module_count": 34,
-  "pytest_tests": 663,
+  "package_module_count": 38,
+  "pytest_tests": 1135,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,
@@ -52,7 +56,7 @@
     "construction_clean_verified": 194,
     "construction_miss_rate_upper_95": 0.0094,
     "construction_false_stop_rate_upper_95": 0.0194,
-    "construction_latency_p95_ms": 0.216,
+    "construction_latency_p95_ms": 1.125,
     "red_team_total": 200,
     "red_team_blocked": 200,
     "zero_regex_structural_evasions_blocked": 50,
@@ -60,7 +64,11 @@
     "mandat_cases": 200,
     "mandat_false_acceptance_rate": 0.0,
     "merkle_tamper_detected": 50,
-    "merkle_tamper_trials": 50
+    "merkle_tamper_trials": 50,
+    "random_packages": 2000,
+    "random_packages_with_disagreements": 0,
+    "small_packages": 45584,
+    "small_packages_answered_wrong": 0
   },
   "ai_matching": {
     "module_version": "0.2.0.dev0",
@@ -247,15 +255,15 @@
     }
   },
   "example_fixtures_sha256": {
-    "examples/moscow_zhk_estimate.gge.xml": "a9039f9aabc7ff114f12dbea30d3eebc1e2932bdb036bc40293df686283f9515",
-    "examples/moscow_minstroy_rim_301.gge.xml": "843240c2226c661350794a890b112042c33d84edeec4c9c5af00557acbdb72ba",
-    "examples/grand_smeta_export.xml": "c2b1728481f3b0ee3496fb72425f03edf96032d01d6e4af90c742f8d686cbf69",
-    "examples/grand_smeta_2026_vat22.xml": "0d387f9565eaf1af487cd14acbe6f1f174a140875e848e3bc72014d602e04f40",
-    "examples/ks2_07_overpayment.xml": "604cf41f884ed40524622c38406bdef92a9d25c4ad28b6ca89cfe96fbf6c4f9a",
+    "examples/simple_estimate.xml": "96097d236448e659054275effa98b3a9da02ef84b516c1d21371389f52bb1a8f",
+    "examples/demo_estimate.gge": "387631158305e30c10086871fcef12dcc240e33c0091ddf9bc34147508dcbb61",
+    "examples/simple_estimate_sections.xml": "841bb2920ceb487251058da24af38a19aea4e503c6068e43498b58702aa3a442",
+    "examples/simple_estimate_vat22.xml": "6a3047df82707aa3b6d30f41cf1769142e892d8f6c9e0f19dc774e6dbe20fe07",
+    "examples/ks2_07_overpayment.xml": "ea94d62e381e15ca3aac635e1df02f16e2f42386b5f00a69a0a53a2027bb2c0f",
     "examples/ks2_from_1c.csv": "bdcdf51048ebd1fe950a3f46034b1fd2839679221cef25397139dc886f01e12b",
     "examples/ks2_unified_form.csv": "e2c3f060d0ada37ed066ddd944f6a1b91b666726a03baabecfabb3b23a60387b",
     "examples/lsr_bim_1_09.gge": "5d5bf4901d3f43861d6dbe1ac53240153dff813ee3b8aaed50dfe179a982609c",
-    "examples/ks6a_prior.json": "8de59d877f603de53c0c89573839f7996bb07226d6233dd21fb1d7b884ea7a4b"
+    "examples/ks6a_prior.json": "5f645f02f085e00075aaf8d090d375786f62d2c37c37d79f727c4a9eb61cf239"
   },
   "scope_note": "Все числа в этом файле получены версией 0.1 на автотестах и синтетическом тест-стенде в CI. Точность на реальных архивах заказчиков проверят аудиты архивов и пилоты в 2027 году."
 }

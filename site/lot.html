@@ -1,0 +1,109 @@
+<!--page
+title: Попробуйте завысить акт — Проверо.Жребий
+description: Вы подрядчик. Припишите в акт работы, которых нет, и узнайте, сколько на этом заработаете, когда измерять их посылает жребий по курсам Банка России.
+styles: lot.css
+scripts: lot.js
+-->
+<section class="page-hero">
+  <div class="container">
+    <p class="section-kicker">Проверо.Жребий</p>
+    <h1>Попробуйте завысить акт</h1>
+    <p class="lead">Вы подрядчик. В вашем акте четыре работы на {{game_total}}, и любую можно приписать: документы и фотографии ИИ сделает за минуту. Заказчик измерит рулеткой две работы из четырёх. Найдёт приписку, снимет её с акта и возьмёт {{game_fine}} штрафа.</p>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="game-title">
+  <div class="container">
+    <h2 id="game-title" class="sr-only">Ваш план и чем он кончится</h2>
+    <div id="game" class="game">
+      <div>
+        <fieldset>
+          <legend>Что вы приписали</legend>
+{{game_works}}
+        </fieldset>
+        <fieldset>
+          <legend>Как заказчик выбирает, что измерить</legend>
+{{game_ways}}
+        </fieldset>
+      </div>
+      <div>
+        <div id="end" role="status">
+          <p id="verdict" class="verdict {{game_tone}}">{{game_verdict}}</p>
+          <p id="about">{{game_about}}</p>
+        </div>
+        <button type="button" id="best" class="btn btn-outline">Подсказать лучший план</button>
+        <p id="year" role="status">{{game_year}}</p>
+        <div id="calendar" role="img" aria-labelledby="year">
+{{game_calendar}}
+        </div>
+        <p class="legend"><i class="found"></i> вас поймали бы <i class="missed"></i> приписка прошла бы</p>
+        <label class="day" for="day">Что измерили бы в каждый из этих дней
+          <input type="range" id="day" min="0" max="{{game_last}}" value="{{game_last}}"></label>
+        <p id="drawn">Двигайте ползунок или укажите на квадрат: появятся курсы дня и работы, которые выпали.</p>
+      </div>
+    </div>
+    <noscript><p class="calc-note">Выбор на этой странице работает на JavaScript, а он выключен. Лучшие планы подрядчика для всех трёх способов стоят в таблице ниже.</p></noscript>
+    <p class="calc-note">Квадрат — день 2026 года, с которого Банк России ввёл новые курсы доллара, евро и юаня. Жребий брошен по настоящим курсам этого дня, выбор наугад сделан по случайным числам. Сам акт учебный.</p>
+    <script type="application/json" id="game-data">{{game_data}}</script>
+  </div>
+</section>
+
+<section class="section section-alt" aria-labelledby="best-title">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="best-title">Лучший план против жребия — верный акт</h2>
+      <p>Программа перебрала все {{game_plans}} планов подрядчика и для каждого способа нашла самый выгодный.</p>
+    </div>
+    <div class="table-wrap">
+      <table class="best">
+        <thead><tr><th scope="col">Как выбирают</th><th scope="col">Лучший план подрядчика</th><th scope="col">Выигрыш в среднем</th></tr></thead>
+        <tbody>
+{{game_best}}
+        </tbody>
+      </table>
+    </div>
+    <p class="calc-note">Приписать половину работы ещё хуже: шанс попасться тот же, а выигрыш вдвое меньше. Раздробить приписку на сотню мелких строк тоже не поможет, шанс проскочить от этого только падает.</p>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="fair-title">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="fair-title">Подстроить жребий не может ни одна сторона</h2>
+    </div>
+    <div class="grid-3">
+      <div class="card">
+        <span class="step-num" aria-hidden="true">1</span>
+        <h3>Список закрыт</h3>
+        <p>В день регистрации акта программа записывает каждую работу и её сумму, а отпечаток списка уходит подрядчику. Стоит поправить копейку, и отпечаток станет другим.</p>
+      </div>
+      <div class="card">
+        <span class="step-num" aria-hidden="true">2</span>
+        <h3>Курсы появятся потом</h3>
+        <p>Работы для обмера выбирают курсы, которые Банк России установит уже после этого дня. Заказчик, подрядчик и мы узнаём их одновременно.</p>
+      </div>
+      <div class="card">
+        <span class="step-num" aria-hidden="true">3</span>
+        <h3>Повторит каждый</h3>
+        <p>Из списка и трёх курсов обе стороны получают одни и те же работы: командой <code>provero verify-lot</code> или модулем на языке 1С. Работы совпали, и спорить не о чем.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt" aria-labelledby="yours-title">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="yours-title">Измерять нужно мало</h2>
+    </div>
+    <div class="grid-3">
+      <div class="card"><p class="figure figure-good">{{lot_measured}} обмеров</p><p>на акт из 500 равных строк на 4,6&nbsp;млн&nbsp;₽, когда предел потерь заказчика 1&nbsp;млн&nbsp;₽.</p></div>
+      <div class="card"><p class="figure figure-good">Меньше ста</p><p>обмеров в среднем за весь договор на 100&nbsp;млн&nbsp;₽ с тем же пределом, сколько бы строк ни было в смете.</p></div>
+      <div class="card"><p class="figure figure-good">1&nbsp;млн&nbsp;₽</p><p>предел потерь, его назначает заказчик. Незамеченная приписка за весь договор в среднем меньше этой суммы, как бы подрядчик ни хитрил.</p></div>
+    </div>
+    <p class="cta-row">
+      <a href="pilot.html" class="btn btn-primary btn-lg">Бросить жребий на вашей стройке</a>
+      <a href="{{repo}}/blob/main/docs/LOT.md" class="btn btn-outline btn-lg">Расчёт и доказательство</a>
+    </p>
+  </div>
+</section>

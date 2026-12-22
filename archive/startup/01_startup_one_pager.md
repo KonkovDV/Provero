@@ -8,7 +8,7 @@
 | **Технологическая готовность (декабрь 2026)** | **Рабочий Python MVP `v0.1` (`provero/` + pinned `--read-only --network none` `Dockerfile` + CLI + генератор отчётов CFO):** 0 сторонних runtime-пакетов (`dependencies = []`), `.gge` Минстроя 783/пр, «Гранд-Смета», Excel `.xlsx`, `cp1251 CSV` 1С, единицы (`100 м3 ↔ м³`, `кг ↔ тн`), индексы, сторно, **НДС 20%/22%**, подписанный JSON-протокол для 1С (`HMAC-SHA256`), журнал `RFC 6962 SHA-256`, **112 автотестов `pytest`**, `ruff`/`mypy`/`bandit` = 0 ошибок, внутренний тест-стенд (1 050 кейсов, вкл. 80 на реальных форматах РФ и 50/50 структурных обходов без regex) и офлайн веб-демо |
 | **Этап `v0.2` (пилоты H1 2027)** | Локальный OCR/VLM-контур для PDF-сканов договоров (без прав на платежи), штатное расширение `1С` (`.cfe`) и промышленный WORM (`S3 Object Lock`) |
 | **Ближайшие вехи H1 2027** | **2–4 платных 48-часовых Shadow Audit (`0.8–1.2 млн ₽`)** + **1–2 живых пилота** (вкл. Программу пилотного тестирования МИК) + ООО/Роспатент → **H2 2027: 3–5 годовых контрактов (`15–25 млн ₽ ARR`)** |
-| **Основатель** | **Коньков Дмитрий Владимирович** · Системный архитектор (`Python`, `TS/React`, `Rust`, `C#/.NET`, `PostgreSQL`, `Docker`) · [github.com/KonkovDV](https://github.com/KonkovDV) · [konkovdv.github.io/Provero](https://konkovdv.github.io/Provero/) |
+| **Основатель** | **Коньков Дмитрий Викторович** · Системный архитектор (`Python`, `TS/React`, `Rust`, `C#/.NET`, `PostgreSQL`, `Docker`) · [github.com/KonkovDV](https://github.com/KonkovDV) · [konkovdv.github.io/Provero](https://konkovdv.github.io/Provero/) |
 
 ---
 

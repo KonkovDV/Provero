@@ -17,13 +17,16 @@ MAX_XML_ELEMENTS = 50_000
 # above, would stop them with RecursionError instead of an input error.
 MAX_XML_DEPTH = 64
 _XML_DECLARED_ENCODING = re.compile(rb"""^\s*<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z0-9._-]+)["']""")
+# A version other than 1.x. Whether expat refuses it depends on its release, and one file must have one
+# answer on every computer.
+_OTHER_XML_VERSION = re.compile(r"""\A\ufeff?<\?xml\s+version\s*=\s*(["'])(?!1\.[0-9]+\1)""")
 
 
 def decode_xml_bytes(raw: bytes, name: str = "XML") -> str:
     """Text of an XML file by its byte-order mark or declared encoding, UTF-8 if it declares none.
 
-    Grand-Smeta and many 1C configurations export XML in windows-1251 and say so in the
-    declaration; reading such a file as UTF-8 would turn a valid estimate into an input error.
+    Russian accounting programs often write XML in windows-1251 and say so in the declaration:
+    read as UTF-8, a valid estimate would become an input error.
     """
     if raw.startswith(codecs.BOM_UTF8):
         raw, encoding = raw[len(codecs.BOM_UTF8) :], "utf-8"
@@ -38,6 +41,16 @@ def decode_xml_bytes(raw: bytes, name: str = "XML") -> str:
         return raw.decode(encoding)
     except UnicodeDecodeError as exc:
         raise ValueError(f"{name}: not readable as {encoding}") from exc
+
+
+def xml_attributes(**values: str | None) -> str:
+    """The attributes of an element as XML writes them, those with no value left out. The readers of
+    tables put what they read into XML with these."""
+    return "".join(f' {name}="{_escaped(value)}"' for name, value in values.items() if value is not None)
+
+
+def _escaped(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
 def text_sha256(text: str) -> str:
@@ -55,6 +68,10 @@ def parse_xml(xml_text: str) -> ET.Element:
     upper = xml_text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise ValueError("Disallowed XML DOCTYPE/ENTITY declaration detected")
+    if declared := _OTHER_XML_VERSION.match(xml_text):
+        before = declared.group(0)
+        line, column = before.count("\n") + 1, len(before) - before.rfind("\n") - 1
+        raise ValueError(f"XML declaration not well-formed: line {line}, column {column}")
     # Full-payload DOCTYPE/ENTITY rejection and the size cap are enforced above. The expat
     # message is kept word for word: callers prefix it and messages_ru translates it.
     try:
@@ -102,18 +119,12 @@ def tag_key(tag: str) -> str:
 
 
 def child_text(node: ET.Element, *names: str) -> str | None:
-    """Find first direct or nested child element matching any local tag name."""
-    if not len(node):  # an element with no children has nothing to find
-        return None
+    """Text of the first direct child with one of these names. What stands deeper belongs to another
+    element: the index of a position is not the index of its section."""
     wanted = {n.lower() for n in names}
     for child in node:
         if tag_key(child.tag) in wanted and child.text and child.text.strip():
             return child.text.strip()
-    for desc in node.iter():
-        if desc is node:
-            continue
-        if tag_key(desc.tag) in wanted and desc.text and desc.text.strip():
-            return desc.text.strip()
     return None
 
 

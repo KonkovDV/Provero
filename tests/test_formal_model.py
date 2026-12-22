@@ -60,7 +60,8 @@ def test_the_tolerances_of_the_model_are_those_of_the_code() -> None:
 
 
 def test_the_catalogue_explains_every_kind_of_gap() -> None:
-    assert re.findall(r"^\| `(NO_\w+|GRADE_\w+)` \|", CATALOGUE, re.MULTILINE) == list(GAPS_RU)
+    of_gaps = CATALOGUE[CATALOGUE.index("## Что осталось непроверенным") :]
+    assert re.findall(r"^\| `([A-Z_]+)` \|", of_gaps, re.MULTILINE) == list(GAPS_RU)
     schema = json.loads((ROOT / "schemas" / "evidence_bundle.schema.json").read_text(encoding="utf-8"))
     gap = schema["properties"]["audit"]["properties"]["not_checked"]["items"]["properties"]
     assert gap["kind"]["enum"] == list(GAPS_RU)

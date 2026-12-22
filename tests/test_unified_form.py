@@ -32,8 +32,8 @@ from provero.tabular_io import tabular_ks2_to_xml
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 FORM = EXAMPLES / "ks2_unified_form.csv"
-GRAND_SMETA_20 = (EXAMPLES / "grand_smeta_export.xml").read_text(encoding="utf-8")  # VatRate="20"
-GRAND_SMETA_22 = (EXAMPLES / "grand_smeta_2026_vat22.xml").read_text(encoding="utf-8")  # VatRate="22"
+ESTIMATE_VAT_20 = (EXAMPLES / "simple_estimate_sections.xml").read_text(encoding="utf-8")  # VatRate="20"
+ESTIMATE_VAT_22 = (EXAMPLES / "simple_estimate_vat22.xml").read_text(encoding="utf-8")  # VatRate="22"
 
 
 def _form_rows() -> list[list[str]]:
@@ -96,7 +96,7 @@ def test_the_form_as_a_workbook_reads_the_same(tmp_path: Path) -> None:
 
 
 def test_a_clean_form_passes_and_a_bad_one_is_stopped(tmp_path: Path) -> None:
-    clean = audit_construction_package(GRAND_SMETA_20, [tabular_ks2_to_xml(_cp1251_copy(tmp_path))])
+    clean = audit_construction_package(ESTIMATE_VAT_20, [tabular_ks2_to_xml(_cp1251_copy(tmp_path))])
     assert clean.verdict == "VERIFIED", [f.detail for f in clean.findings]
     assert clean.vat_rate_pct == Decimal("22")  # works of January 2026, although the estimate says 20 %
     assert clean.total_claimed_vat_rub == Decimal("943088.28")
@@ -109,7 +109,7 @@ def test_a_clean_form_passes_and_a_bad_one_is_stopped(tmp_path: Path) -> None:
             ";;Всего с НДС;;;;;5 229 853,18": ";;Всего с НДС;;;;;5 144 117,88",  # consistent with 20 %
         },
     )
-    bad = audit_construction_package(GRAND_SMETA_20, [tabular_ks2_to_xml(bad_csv)])
+    bad = audit_construction_package(ESTIMATE_VAT_20, [tabular_ks2_to_xml(bad_csv)])
     found = {(f.finding_type, f.line_no) for f in bad.findings}
     assert found == {("MATERIAL_SUBSTITUTION", 3), ("VAT_MISMATCH", 0)}
     vat = next(f for f in bad.findings if f.finding_type == "VAT_MISMATCH")
@@ -119,10 +119,10 @@ def test_a_clean_form_passes_and_a_bad_one_is_stopped(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("estimate", "day", "vat", "mismatch"),
     [
-        (GRAND_SMETA_22, "2025-12-20", "65000.00", False),  # works of 2025: 20 %, whatever the estimate says
-        (GRAND_SMETA_20, "15.01.2026", "71500.00", False),  # works of 2026: 22 %
-        (GRAND_SMETA_20, "2026-01-15", "65000.00", True),  # the old rate in 2026 is a mistake
-        (GRAND_SMETA_22, "2025-12-31", "71500.00", True),  # and the new rate in 2025 too
+        (ESTIMATE_VAT_22, "2025-12-20", "65000.00", False),  # works of 2025: 20 %, whatever the estimate says
+        (ESTIMATE_VAT_20, "15.01.2026", "71500.00", False),  # works of 2026: 22 %
+        (ESTIMATE_VAT_20, "2026-01-15", "65000.00", True),  # the old rate in 2026 is a mistake
+        (ESTIMATE_VAT_22, "2025-12-31", "71500.00", True),  # and the new rate in 2025 too
     ],
 )
 def test_vat_follows_the_date_of_the_works(estimate: str, day: str, vat: str, mismatch: bool) -> None:
@@ -137,14 +137,14 @@ def test_a_correction_keeps_the_rate_of_the_works_it_corrects() -> None:
         '<Line lineNo="1" section="1" code="ГЭСН 06-01-001-01" unit="м3" grade="B25" '
         'qty="-10" unitPrice="3250.00" total="-32500.00"/></KS2Act>'
     )
-    result = audit_construction_package(GRAND_SMETA_20, [first, storno])
+    result = audit_construction_package(ESTIMATE_VAT_20, [first, storno])
     assert not [f for f in result.findings if f.finding_type == "VAT_MISMATCH"], result.findings
     assert result.vat_rate_pct == Decimal("20")
 
 
 def test_acts_on_both_sides_of_the_new_year_have_no_single_rate() -> None:
     result = audit_construction_package(
-        GRAND_SMETA_20,
+        ESTIMATE_VAT_20,
         [_act("A-2025", "2025-12-20", 100, "65000.00"), _act("A-2026", "2026-01-20", 50, "35750.00")],
     )
     assert result.verdict == "VERIFIED", result.findings
@@ -163,11 +163,11 @@ def test_the_rate_rule_leaves_other_rates_and_undated_acts_alone() -> None:
 
 def test_a_bad_date_is_an_input_error_in_russian(tmp_path: Path, capsys: Any) -> None:
     xml_act = _act("A-1", "31.02.2026", 100, "71500.00")
-    result = audit_construction_package(GRAND_SMETA_20, [xml_act])
+    result = audit_construction_package(ESTIMATE_VAT_20, [xml_act])
     assert result.verdict == "BLOCKED_MALFORMED"
 
     csv_act = _cp1251_copy(tmp_path, {";;;7;31.01.2026;": ";;;7;32.13.2026;"})
-    code = cli_main(["audit", "--gge", str(EXAMPLES / "grand_smeta_export.xml"), "--ks2", str(csv_act)])
+    code = cli_main(["audit", "--gge", str(EXAMPLES / "simple_estimate_sections.xml"), "--ks2", str(csv_act)])
     answer = json.loads(capsys.readouterr().out)
     assert code == 1
     assert answer["error"] == "в файле act_7.csv не читается дата «32.13.2026»"
@@ -203,8 +203,8 @@ def test_the_anonymizer_keeps_the_form_and_the_vat_side(tmp_path: Path) -> None:
     original.write_text(FORM.read_text(encoding="utf-8"), encoding="utf-8")
     masked = tmp_path / "masked.csv"
     masked.write_text("\n".join(flat) + "\n", encoding="utf-8")
-    before = audit_construction_package(GRAND_SMETA_20, [tabular_ks2_to_xml(original)])
-    after = audit_construction_package(GRAND_SMETA_20, [tabular_ks2_to_xml(masked)])
+    before = audit_construction_package(ESTIMATE_VAT_20, [tabular_ks2_to_xml(original)])
+    after = audit_construction_package(ESTIMATE_VAT_20, [tabular_ks2_to_xml(masked)])
     assert before.verdict == after.verdict == "VERIFIED"
     assert before.vat_rate_pct == after.vat_rate_pct == Decimal("22")
 
@@ -291,7 +291,7 @@ def test_the_official_two_page_blank_reads_line_by_line(tmp_path: Path) -> None:
         ("2", "ГЭСН 06-01-001-01", "м3", Decimal("40")),
     ]  # the repeated header and the column numbers of page 2 are not work lines
 
-    result = audit_construction_package(GRAND_SMETA_20, [tabular_ks2_to_xml(path)])
+    result = audit_construction_package(ESTIMATE_VAT_20, [tabular_ks2_to_xml(path)])
     no_code = [f for f in result.findings if f.line_no == 2]
     assert [f.finding_type for f in no_code] == ["UNKNOWN_CODE"]
     assert no_code[0].detail == "KS-2 line has no rate code ('--') to match the approved estimate"
@@ -321,10 +321,10 @@ def test_a_blank_grade_the_act_states_is_still_checked() -> None:
         '<KS2Act actId="A-1"><Line lineNo="1" section="1" code="ГЭСН 06-01-019-01" unit="т" grade="" '
         'qty="45" unitPrice="38039.22" total="1711764.90"/></KS2Act>'
     )
-    found = audit_construction_package(GRAND_SMETA_20, [blank]).findings
+    found = audit_construction_package(ESTIMATE_VAT_20, [blank]).findings
     assert [f.finding_type for f in found] == ["MATERIAL_SUBSTITUTION"]
     no_field = blank.replace(' grade=""', ' name="Армирование А500С"')
-    assert audit_construction_package(GRAND_SMETA_20, [no_field]).verdict == "VERIFIED"
+    assert audit_construction_package(ESTIMATE_VAT_20, [no_field]).verdict == "VERIFIED"
 
 
 def test_a_vat_cell_without_an_amount_is_not_read(tmp_path: Path) -> None:

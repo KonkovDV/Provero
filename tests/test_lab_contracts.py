@@ -18,7 +18,9 @@ from typing import Any
 
 import pytest
 
-from provero.audit import AuditFinding, ConstructionAuditResult, audit_construction_package
+from provero import lot
+from provero.act import parse_ks2_act_full
+from provero.audit import AuditFinding, ConstructionAuditResult, NotChecked, audit_construction_package
 from provero.rules import RULES
 from reliability_lab import properties
 from reliability_lab.oracle import disagreements
@@ -54,7 +56,7 @@ def _act(number: str, qty: int, head: str = "", place: str = "") -> str:
 def _demo() -> ConstructionAuditResult:
     journal = json.loads((EXAMPLES / "ks6a_prior.json").read_text(encoding="utf-8"), parse_float=Decimal)
     return audit_construction_package(
-        (EXAMPLES / "moscow_minstroy_rim_301.gge.xml").read_text(encoding="utf-8"),
+        (EXAMPLES / "demo_estimate.gge").read_text(encoding="utf-8"),
         [(EXAMPLES / "ks2_07_overpayment.xml").read_text(encoding="utf-8")],
         prior_ks6a_cumulative={code: Decimal(qty) for code, qty in journal.items()},
     )
@@ -243,7 +245,11 @@ def test_the_reference_model_wants_r21_exactly_where_volume_has_no_position(
     assert disagreements(TWO_SECTIONS, acts, res, other) == (
         [f"the core reports {finding} without cause", "the documents bear out 1000.00, the core says 0.00"]
         if doubted
-        else [f"the core missed {finding}", "the documents bear out 0.00, the core says 1000.00"]
+        else [
+            f"the core missed {finding}",
+            "the documents bear out 0.00, the core says 1000.00",
+            "30 of 2::GESN-01 billed in all, not 10",
+        ]
     )
 
 
@@ -297,6 +303,39 @@ def test_relations_catch_a_core_that_depends_on_the_order_of_files(monkeypatch: 
     assert "the files in another order give BLOCKED_OVERPAYMENT instead of VERIFIED" in found
 
 
+def test_relations_catch_a_core_that_asks_for_no_date_or_asks_in_vain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def asks(*acts_asked: str) -> Any:
+        def core(gge: str, acts: list[str], **settings: Any) -> ConstructionAuditResult:
+            gaps = [NotChecked("NO_ACT_DATE", act_id, (1,)) for act_id in acts_asked]
+            return dataclasses.replace(audit_construction_package(gge, acts, **settings), not_checked=gaps)
+
+        return core
+
+    silent = "a date changes the findings, and the answer does not ask for it"
+    in_vain = "the answer asks for a date that changes nothing"
+    # 60 and 60 of 100: a date would turn the refusal to the first act.
+    acts = [_act("A-1", 60), _act("A-2", 60)]
+    assert silent in _relations(asks(), monkeypatch, acts)
+    assert _relations(asks("A-1", "A-2"), monkeypatch, acts) == []
+    # 60 and 40: there is enough for both, whatever their dates.
+    acts = [_act("A-1", 60), _act("A-2", 40)]
+    assert _relations(asks(), monkeypatch, acts) == []
+    assert _relations(asks("A-2"), monkeypatch, acts) == [in_vain]
+
+
+def test_relations_catch_a_core_that_names_the_act_by_its_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    def last_file_is_named(gge: str, acts: list[str], **settings: Any) -> ConstructionAuditResult:
+        res = audit_construction_package(gge, acts, **settings)
+        last = parse_ks2_act_full(acts[-1]).act_id
+        return dataclasses.replace(res, findings=[dataclasses.replace(f, act_id=last) for f in res.findings])
+
+    acts = [_act("A-1", 60, 'date="2026-02-01"'), _act("A-2", 60, 'date="2026-03-01"')]
+    found = _relations(last_file_is_named, monkeypatch, acts)
+    assert "the files in another order give another answer" in found
+
+
 def test_relations_catch_a_core_that_depends_on_the_host_program(monkeypatch: pytest.MonkeyPatch) -> None:
     def counts_as_the_host_does(gge: str, acts: list[str], **settings: Any) -> ConstructionAuditResult:
         res = audit_construction_package(gge, acts, **settings)
@@ -329,6 +368,33 @@ def test_relations_catch_a_core_that_likes_more_acts(monkeypatch: pytest.MonkeyP
     assert "a package in order is stopped once an act is taken out of it" in found
 
 
+def _lot(monkeypatch: pytest.MonkeyPatch, **wrong: Any) -> str:
+    """What the lab says of the lots of two acts when a function of provero/lot.py does another thing.
+    The penalty is small beside the acts, so both positions are nearly sure to be drawn."""
+    acts = [_act("A-1", 10, place='section="1"'), _act("A-2", 5, place='section="2"')]
+    res = audit_construction_package(TWO_SECTIONS, acts, prior_ks6a_cumulative={})
+    with monkeypatch.context() as patched:
+        for name, function in wrong.items():
+            patched.setattr(lot, name, function)
+        found = properties.lot_violations(TWO_SECTIONS, acts, res, random.Random(2), prior_ks6a_cumulative={})
+    return "; ".join(found)
+
+
+def test_a_lot_holds_on_the_core_and_a_wrong_one_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _lot(monkeypatch) == ""
+    assert "0 drawn" in _lot(monkeypatch, tournament=lambda chances, coin: [])
+    # A chance a millionth of a millionth lower, and the estimate's money a kopeck short.
+    lower = _lot(monkeypatch, chance=lambda u, limit: u * lot.WHOLE // (u + limit), tournament=_marked)
+    assert "ПозицииКОбмеру do not follow" in lower
+    assert "roubles on the word" in _lot(monkeypatch, _roubles=lambda kopecks: f"{kopecks // 100 - 1}.99")
+    assert "twice or never" in _lot(monkeypatch, _covered_by=lambda after, object_id: {})
+
+
+def _marked(chances: Any, coin: Any) -> list[int]:
+    """The last digit of the chances, as positions: any other chance gives another draw."""
+    return [sum(chances) % 10]
+
+
 def test_model_matches_change_only_what_the_code_did_not_find(monkeypatch: pytest.MonkeyPatch) -> None:
     acts = [_act("A-1", 10), _act("A-2", 5).replace("GESN-01", "OTHER-9")]
     res = audit_construction_package(ESTIMATE, acts)
@@ -352,7 +418,7 @@ def test_model_matches_change_only_what_the_code_did_not_find(monkeypatch: pytes
 
 
 def test_random_packages_agree_with_the_reference_model() -> None:
-    suite = run_reference_suite(random.Random(20261221), 400)
+    suite = run_reference_suite(random.Random(20261221), 600)
     assert suite["examples"] == [] and suite["packages_with_disagreements"] == 0
     assert suite["right_packages"] > 100 and suite["right_packages_stopped"] == 0
     # Every rule is met but two that stop a package before anything is counted (an unreadable journal,

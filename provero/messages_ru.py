@@ -30,6 +30,12 @@ _EXPAT = {
     "junk after document element": "лишние данные после корневого элемента",
     "undefined entity": "неизвестная сущность",
     "duplicate attribute": "повторяющийся атрибут",
+    "partial character": "документ оборван посреди знака",
+    "reference to invalid character number": "ссылка на знак, которого нет",
+    "unclosed CDATA section": "незакрытый раздел CDATA",
+    "unbound prefix": "префикс без своего пространства имён",
+    "XML declaration not well-formed": "первая строка с версией и кодировкой записана неверно",
+    "XML or text declaration not at start of entity": "строка с версией и кодировкой стоит не первой",
 }
 
 _MONTHS = (
@@ -56,11 +62,24 @@ _JSON = {
     "Unterminated string starting at": "незакрытая строка",
     "Extra data": "лишние данные после конца документа",
     "Invalid control character at": "недопустимый управляющий символ",
+    "Invalid \\escape": "после обратной черты стоит не тот знак",
+    "Invalid \\uXXXX escape": "после \\u нужны четыре шестнадцатеричные цифры",
     # Python 3.13 names a trailing comma itself; older versions report the missing value.
     "Illegal trailing comma before end of object": "лишняя запятая перед концом объекта",
     "Illegal trailing comma before end of array": "лишняя запятая перед концом списка",
 }
 
+
+# What a file turned out to be (tabular_io).
+_FILE_KINDS = {
+    "a PDF": "файл PDF",
+    "an old Office file (.xls, .doc)": "файл старого Office (.xls или .doc)",
+    "an Office file of another kind or an archive (.xlsm, .docx, .ods, .zip)": (
+        "файл Office другого вида или архив (.xlsm, .docx, .ods, .zip)"
+    ),
+    "an RTF document": "документ RTF",
+    "a picture": "картинка",
+}
 
 _AND_MORE = re.compile(r" and (\d+) more$")
 
@@ -138,6 +157,36 @@ _RULES: tuple[_Wording, ...] = tuple(
         (
             rf"^Work code (?P<code>{_Q}) is absent from approved estimate$",
             "Кода работ {code} нет в утверждённой смете",
+        ),
+        (
+            rf"^Work code (?P<code>{_Q}) is absent from approved estimate, which has no rate codes$",
+            "Кода работ {code} нет в смете: у её позиций нет шифров, а наименование строки ни с одной из них "
+            "не совпало. Если акт составлен по локальной смете, проверяйте его по ней",
+        ),
+        (
+            rf"^Work (?P<name>{_Q}) of estimate position '' is absent from approved estimate$",
+            "Работы {name} в смете нет, а номера позиции по смете в строке акта нет",
+        ),
+        (
+            rf"^Work '' of estimate position (?P<number>{_Q}) is absent from approved estimate$",
+            "Позиции с номером {number} в смете нет или таких позиций несколько, а наименования работы в "
+            "строке акта нет",
+        ),
+        (
+            rf"^Work (?P<name>{_Q}) of estimate position (?P<number>{_Q}) is absent from approved estimate$",
+            "Работы {name} в смете нет ни под номером {number}, ни под другим",
+        ),
+        (
+            rf"^Estimate position (?P<key>{_Q}) is (?P<approved>{_Q}), and KS-2 line cites it for "
+            rf"(?P<billed>{_Q})$",
+            "Позиция сметы {key} — это {approved}, а в строке акта с её номером стоит {billed}. Если работа "
+            "одна, наименование в акте должно быть таким же, как в смете",
+        ),
+        (
+            rf"^KS-2 line (?P<billed>{_Q}) fits several estimate positions, (?P<names>.+) among them; "
+            r"it must cite the number of one$",
+            "Строке акта {billed} подходит несколько позиций сметы, например {names}: в ней нужны раздел и "
+            "номер позиции из сметы",
         ),
         (
             rf"^KS-2 line has no rate code \((?P<code>{_Q})\) to match the approved estimate$",
@@ -248,6 +297,11 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Сторно {qty} {uq} к акту {ref} больше ранее предъявленного объёма {prev} {uq}",
         ),
         (
+            rf"^Storno adjustment (?P<qty>{_NUM}) (?P<unit>.*?) \(ref (?P<ref>.+?)\) has nothing to be held "
+            r"against: no KS-6a journal was given$",
+            "Сторно {qty} {uq} к акту {ref}: передайте журнал КС-6а, по нему видно, сколько было принято",
+        ),
+        (
             rf"^KS-6a volume (?P<volumes>.+) of work code (?P<code>{_Q}) matches no estimate position "
             r"of that code \((?P<names>.+)\)$",
             "В журнале КС-6а объём {volumes} по шифру {code} не относится ни к одной позиции сметы с этим "
@@ -255,9 +309,11 @@ _RULES: tuple[_Wording, ...] = tuple(
             "по разделам и номерам позиций сметы",
         ),
         (
-            r"^KS-6a volume (?P<volumes>.+) of rows without a rate code matches no estimate position$",
-            "В журнале КС-6а объём {volumes} записан строками без шифра, и номер позиции по смете у них не "
-            "указан или не найден: прошлый объём не учесть, повторное предъявление не проверить",
+            r"^KS-6a volume (?P<volumes>.+) of rows without a rate code of the estimate matches no "
+            r"estimate position$",
+            "В журнале КС-6а объём {volumes} записан строками без шифра из сметы, и по номеру позиции и "
+            "наименованию они в смете не найдены: прошлый объём не учесть, повторное предъявление не "
+            "проверить",
         ),
         (
             rf"^KS-6a volume (?P<volumes>.+) of estimate position (?P<key>{_Q}) does not convert to "
@@ -280,11 +336,15 @@ _RULES: tuple[_Wording, ...] = tuple(
         ),
         (
             r"^No KS-2 acts supplied; empty package cannot be marked VERIFIED$",
-            "Не передано ни одного акта КС-2: пустой пакет не может получить статус VERIFIED",
+            "Не передано ни одного акта КС-2",
         ),
-        (r"^Invalid KS-6a ledger value: (?P<error>.+)$", "Некорректное значение в журнале КС-6а: {error}"),
+        (r"^Invalid KS-6a ledger value: (?P<volume>.+)$", "Некорректное значение в журнале КС-6а: {volume}"),
         (r"^Invalid estimate XML: (?P<error>.+)$", "Некорректный XML сметы: {error}"),
         (r"^Invalid date of KS-2 act (?P<act>.+?): (?P<raw>.+)$", "неверная дата акта КС-2 {act}: {raw}"),
+        (
+            r"^Invalid date of (?P<name>\S+): (?P<raw>.+)$",
+            "{name}: дата {raw} не читается, нужен вид 31.01.2026 или 2026-01-31",
+        ),
         (r"^Unreadable date (?P<raw>.+) in (?P<name>.+)$", "в файле {name} не читается дата {raw}"),
         (r"^Invalid KS-2 XML: (?P<error>.+)$", "Некорректный XML акта КС-2: {error}"),
         # Input errors the command line reports before any check runs
@@ -316,15 +376,77 @@ _RULES: tuple[_Wording, ...] = tuple(
         ),
         (r"^Malformed JSON input: (?P<error>.+)$", "файл JSON повреждён: {error}"),
         (
+            rf"^Duplicate JSON object key rejected \(RFC 7493\): (?P<name>{_Q})$",
+            "в файле JSON поле {name} записано дважды: какое значение верное, неизвестно",
+        ),
+        (
+            r"^Non-finite (?:JSON constant|float) rejected \(RFC 7493\): (?P<raw>.+)$",
+            "в файле JSON недопустимое число: {raw}",
+        ),
+        (
+            rf"^Integer (?P<raw>{_NUM}) outside RFC 7493 safe range .+$",
+            "в файле JSON слишком большое целое число {raw}: запишите его в кавычках",
+        ),
+        (r"^(?:Raw lone|Lone) UTF-16 surrogate in .+$", "в файле JSON есть испорченный знак"),
+        (r"^Invalid UTF-8 in JSON payload: .+$", "файл JSON должен быть в кодировке UTF-8"),
+        (r"^Non-string JSON object key: .+$", "имя поля в JSON должно быть строкой"),
+        (r"^JSON nesting depth exceeds limit (?P<n>\d+)$", "вложенность JSON глубже допустимых {n} уровней"),
+        (rf"^JSON payload exceeds (?P<n>{_NUM}) byte limit$", "файл JSON больше допустимых {n} байт"),
+        (
             r"^(?P<jsonwhat>.+?): line (?P<line>\d+) column (?P<col>\d+) \(char \d+\)$",
             "{jsonwhat}, строка {line}, позиция {col}",
         ),
         (
-            r"^Malformed CSV file: (?P<why>.+)$",
-            "файл CSV повреждён и не читается: {why}",
+            r"^Malformed CSV file: field larger than field limit \((?P<n>\d+)\)$",
+            "в одной ячейке CSV больше {n} знаков: похоже, в файле не закрыта кавычка",
         ),
         (
-            rf"^Malformed XLSX (?P<what>column range|row number|merged range|cell reference)[^:]*: (?P<raw>{_Q})$",
+            r"^Malformed CSV file: .+$",
+            "файл CSV повреждён и не читается: откройте его в Excel и сохраните заново",
+        ),
+        (
+            rf"^CSV file names (?P<raw>{_Q}) as its separator$",
+            "в первой строке CSV разделителем назван знак {raw}: он не подходит, нужна точка с запятой",
+        ),
+        (
+            r"^Unable to decode CSV/TSV file as UTF-8 or Windows-1251$",
+            "таблица не читается ни в кодировке UTF-8, ни в Windows-1251: сохраните её в Excel как .xlsx",
+        ),
+        (rf"^CSV file exceeds row limit \((?P<n>{_NUM})\)$", "в таблице больше допустимых {n} строк"),
+        (
+            rf"^XLSX file exceeds size limit \((?P<n>{_NUM}) bytes\)$",
+            "книга Excel больше допустимых {n} байт",
+        ),
+        (
+            rf"^XLSX decompressed stream exceeded zip-bomb limit \((?P<n>{_NUM}) bytes\)$",
+            "книга Excel после распаковки больше допустимых {n} байт",
+        ),
+        (
+            rf"^XLSX archive exceeds entry count limit \((?P<n>{_NUM})\)$",
+            "в книге Excel больше {n} вложенных частей: сохраните нужный лист отдельной книгой",
+        ),
+        (
+            rf"^XLSX worksheet exceeds row limit \((?P<n>{_NUM})\)$",
+            "на листе Excel больше допустимых {n} строк",
+        ),
+        (
+            rf"^XLSX (?:cell reference {_Q}|column index \d+) exceeds (?:column )?safety limit "
+            rf"\((?P<n>{_NUM})\)$",
+            "на листе Excel данные стоят правее допустимых {n} столбцов",
+        ),
+        (r"^XLSX workbook has no visible worksheet$", "в книге Excel нет ни одного видимого листа"),
+        (r"^XLSX workbook contains no worksheet XML$", "в книге Excel нет ни одного листа с таблицей"),
+        (
+            r"^Disallowed DOCTYPE/ENTITY inside XLSX XML part$",
+            "внутри книги Excel есть объявления DOCTYPE или ENTITY: сам Excel их не пишет, а программа не "
+            "читает",
+        ),
+        (
+            r"^Malformed XML inside XLSX: .+$",
+            "книга Excel повреждена: откройте её в Excel и сохраните заново",
+        ),
+        (
+            rf"^Malformed XLSX [^:]+: (?P<raw>{_Q})$",
             "книга Excel повреждена: неверный адрес {raw}. Откройте её в Excel и сохраните заново",
         ),
         (
@@ -357,7 +479,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "в рублях, без НДС, не в базисных ценах и не нарастающим итогом ({column})",
         ),
         (
-            r"^(?:KS-2 table )?(?P<file>.+?) has several columns for the (?P<what>.+?): (?P<columns>.+)$",
+            r"^(?:KS-2 table |KS-6a journal |Estimate table )?(?P<file>.+?) has several columns for the .+?: "
+            r"(?P<columns>.+)$",
             "{file}: подходят сразу несколько граф ({columns}). Оставьте одну",
         ),
         (
@@ -372,8 +495,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "должны стоять цены договора, уже с коэффициентом",
         ),
         (
-            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) begins another (?:act|table): save each act as its own "
-            r"file$",
+            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) begins another act or table: save each act as its "
+            r"own file$",
             "{file}: со строки {row} начинается другой акт или другая таблица. Сохраните каждый акт отдельным "
             "файлом",
         ),
@@ -389,13 +512,113 @@ _RULES: tuple[_Wording, ...] = tuple(
             "{file}: в ячейках {cells} видно не то число, которое в них записано: так настроен формат. "
             "Сохраните лист как значения и загрузите снова",
         ),
+        # An estimate laid out as a table (provero/estimate_table.py)
         (
-            r"^KS-6a journal (?P<file>.+?) states only the volume of one period$",
-            "{file}: в журнале есть объём только за один период. Нужен объём с начала строительства",
+            r"^Could not locate the columns of an estimate \(work, volume, cost\) in (?P<file>.+)$",
+            "{file}: не найдена таблица сметы. Нужны графы с наименованием или шифром работ, объёмом и "
+            "стоимостью. Локальную смету выгрузите из сметной программы в файл .gge",
         ),
         (
-            r"^KS-6a journal (?P<file>.+?) has no column of the volume done$",
-            "{file}: в журнале нет графы с выполненным объёмом",
+            r"^(?P<file>.+) has (?P<n>\d+) sheets with an estimate: save the one in force on its own$",
+            "{file}: смета есть на нескольких листах ({n}). Сохраните отдельным файлом ту, которая действует",
+        ),
+        (
+            r"^Estimate table (?P<file>.+?) does not state the (?:volume|cost): (?P<columns>.+)$",
+            "{file}: в смете нет нужной графы. Программе нужны объём и стоимость каждой позиции: в рублях, без "
+            "НДС, не в базисных ценах и не по выполненным работам. В файле есть только {columns}",
+        ),
+        (
+            r"^(?P<file>.+) is a draft of a contract estimate: its prices are those before the purchase$",
+            "{file}: это проект сметы контракта, цены в нём до снижения на закупке. Нужна смета, "
+            "подписанная с контрактом",
+        ),
+        (
+            r"^(?P<file>.+) is a printed local estimate: the check reads one from its \.gge file$",
+            "{file}: это печатная форма локальной сметы. Выгрузите смету из сметной программы в файл .gge "
+            "или передайте смету контракта",
+        ),
+        (
+            r"^(?P<file>.+) is not an estimate: it calls itself (?P<what>.+)$",
+            "{file}: это не смета. Судя по заголовку, это другой документ: акт, справка КС-3 или журнал КС-6а",
+        ),
+        (
+            rf"^Estimate table (?P<file>.+?), row (?P<row>\d+): (?P<text>{_Q}) is no figure$",
+            "{file}, строка {row}: {text} не читается как число",
+        ),
+        (
+            r"^Estimate table (?P<file>.+?), row (?P<row>\d+) has a volume, a price or a cost below zero$",
+            "{file}, строка {row}: объём, цена или стоимость меньше нуля. Нужна смета, где исключённые работы "
+            "уже вычтены из объёмов",
+        ),
+        (
+            r"^Estimate table (?P<file>.+?), row (?P<row>\d+): (?P<qty>.+) by (?P<price>.+) is not (?P<cost>.+)$",
+            "{file}, строка {row}: объём {qty} на цену {price} не даёт стоимость {cost}",
+        ),
+        (
+            r"^Estimate table (?P<file>.+?), row (?P<row>\d+) has a cost of no named work$",
+            "{file}, строка {row}: стоимость есть, а работа не названа",
+        ),
+        (
+            r"^Estimate table (?P<file>.+?), row (?P<row>\d+) is not filled in: volume=.*$",
+            "{file}, строка {row}: заполнена не полностью. У позиции сметы нужны объём и стоимость",
+        ),
+        (
+            r"^Estimate table (?P<file>.+) has no position with a volume and a cost$",
+            "{file}: в смете нет ни одной позиции с объёмом и стоимостью",
+        ),
+        (
+            r"^Estimate table (?P<file>.+) states no total without VAT under its positions$",
+            "{file}: под позициями нет итога сметы без НДС. По нему программа проверяет, что прочитала каждую "
+            "строку один раз: добавьте строку «Итого»",
+        ),
+        (
+            rf"^Estimate table (?P<file>.+): the prices hold VAT, for the costs come to (?P<sum>{_NUM})$",
+            "{file}: цены в смете с НДС, стоимости позиций в сумме дают {sum} ₽ вместе с налогом. В актах "
+            "КС-2 цены без НДС: нужны графы цены и стоимости без НДС",
+        ),
+        (
+            rf"^Estimate table (?P<file>.+): the costs of the positions come to (?P<sum>{_NUM}), above its own "
+            rf"total (?P<total>{_NUM})$",
+            "{file}: стоимости позиций в сумме дают {sum} ₽, больше итога сметы {total} ₽. Либо строка стоит "
+            "дважды (например, заголовок с суммой и работы под ним), либо итог уменьшен коэффициентом, а цены "
+            "позиций нет",
+        ),
+        (
+            r"^Estimate cells (?P<cells>.+) in (?P<file>.+) show other digits than they hold \(a number "
+            r"format\): save the sheet as values and load it again$",
+            "{file}: в ячейках {cells} видно не то число, которое в них записано: так настроен формат. "
+            "Сохраните лист как значения и загрузите снова",
+        ),
+        (
+            r"^(?P<file>.+) is (?P<kind>.+), not a table \(\.xlsx, \.csv\) or XML$",
+            "{file}: это {kind}. Программа читает таблицы .xlsx и .csv и файлы XML: сохраните документ в одном "
+            "из этих форматов",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) states only the volume of one period: (?P<columns>.+)$",
+            "{file}: в журнале есть объём только за один период ({columns}). Нужен объём с начала "
+            "строительства",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) states only the quantity of the estimate, not the quantity done$",
+            "{file}: в журнале есть объём только по смете. Нужен выполненный объём с начала строительства",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) has no column of the volume done: (?P<columns>.+)$",
+            "{file}: в журнале нет графы с выполненным объёмом, есть только {columns}",
+        ),
+        (
+            r"^Could not locate KS-6a columns \(Код, Накопленный объём\) in (?P<file>.+)$",
+            "{file}: не найдена таблица журнала КС-6а. Нужны графа с шифром, номером позиции по смете или "
+            "наименованием работ и графа с выполненным объёмом",
+        ),
+        (
+            r"^Negative or non-finite KS-6a quantity for (?P<code>.+): (?P<value>.+)$",
+            "в журнале КС-6а объём для {code} меньше нуля или не число: {value}",
+        ),
+        (
+            r"^Value out of range for KS-6a quantity of (?P<code>.+): (?P<raw>.+)$",
+            "в журнале КС-6а объём для {code} больше десяти триллионов: {raw}",
         ),
         (
             r"^KS-6a journal (?P<file>.+) has hidden rows with volumes \((?P<rows>.+)\): show or delete them$",
@@ -407,6 +630,10 @@ _RULES: tuple[_Wording, ...] = tuple(
             "{file}, строка {row}: объём есть, а работа не названа",
         ),
         (
+            r"^(?:--price-scale must be a positive Decimal|price_scale must be a finite Decimal > 0)$",
+            "--price-scale: укажите число больше нуля",
+        ),
+        (
             r"^price_scale must have at most (?P<n>\d+) decimal places$",
             "--price-scale: не больше {n} знаков после запятой",
         ),
@@ -416,8 +643,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "возьмите другой множитель",
         ),
         (
-            r"^The copy would not get the answer of the original: (?P<what>.+)$",
-            "копия получила бы не тот ответ, что оригинал ({what}). Файлы не записаны. Повторите без --salt "
+            r"^The copy would not get the answer of the original: (?P<places>.+)$",
+            "копия получила бы не тот ответ, что оригинал ({places}). Файлы не записаны. Повторите без --salt "
             "или с другим --price-scale",
         ),
         (
@@ -457,7 +684,31 @@ _RULES: tuple[_Wording, ...] = tuple(
             "в акте {name} в ячейках {refs} формулы Excel. Excel пересчитывает их при открытии, "
             "и человек увидит другие числа, чем проверила программа. Сохраните лист как значения и загрузите снова",
         ),
-        (r"^\[Errno 2\] No such file or directory: (?P<path>.+)$", "файл не найден: {path}"),
+        (
+            r"^\[Errno \d+\] (?:No such file or directory|Not a directory): (?P<path>.+)$",
+            "файл не найден: {path}",
+        ),
+        (r"^\[Errno \d+\] Is a directory: (?P<path>.+)$", "это папка, а нужен файл: {path}"),
+        (
+            r"^\[Errno \d+\] Permission denied: (?P<path>.+)$",
+            "нет доступа к файлу {path}: возможно, он открыт в другой программе",
+        ),
+        (r"^'utf-8' codec can't decode .+$", "файл должен быть в кодировке UTF-8"),
+        (rf"^Missing field (?P<name>{_Q})$", "в файле нет поля {name}"),
+        (
+            rf"^Field (?P<name>{_Q}) must be a strict JSON boolean, got .+$",
+            "поле {name}: нужно true или false",
+        ),
+        (r"^--package JSON must be an object$", "--package: в файле JSON нужен объект с полями"),
+        (
+            r"^--proof-json must contain a JSON array of hex hash strings$",
+            "--proof-json: в файле JSON нужен список хешей строками",
+        ),
+        (r"^Signing key file (?P<path>.+) is empty$", "файл ключа подписи {path} пуст"),
+        (
+            r"^PROVERO_SIGNING_KEY environment variable is set but empty$",
+            "переменная окружения PROVERO_SIGNING_KEY задана, но пуста",
+        ),
         # Reasons a document could not be read (the text after "Invalid ... XML: ")
         (
             r"^Disallowed XML DOCTYPE/ENTITY declaration detected$",
@@ -478,8 +729,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "вложенность XML глубже допустимых {n} уровней",
         ),
         (
-            rf"^Negative value disallowed for (?P<field>.+?): (?P<value>{_NUM})$",
-            "отрицательное значение недопустимо: {field} = {value}",
+            rf"^Negative value disallowed for (?P<field>.+): (?P<value>{_NUM})$",
+            "{field} меньше нуля ({value})",
         ),
         (
             r"^Duplicate lineNo (?P<line>\S+) detected in KS-2 act (?P<act>.+)$",
@@ -498,8 +749,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "ставка НДС должна быть от 0 до 100 %, получено {value}",
         ),
         (
-            r"^Price index must be strictly positive for (?P<field>.+?), got (?P<value>.+)$",
-            "индекс пересчёта должен быть больше нуля: {field} = {value}",
+            rf"^Price index must be strictly positive for (?P<field>.+), got (?P<value>{_NUM})$",
+            "{field} не больше нуля ({value})",
         ),
         (
             r"^Estimate XML contains zero <Item>/<Position> records$",
@@ -518,27 +769,19 @@ _RULES: tuple[_Wording, ...] = tuple(
             "в сторно-акте КС-2 {act} строка {line} должна иметь отрицательные объём и сумму",
         ),
         (
-            r"^Invalid decimal value for (?P<field>.+?): (?P<raw>.+)$",
-            "некорректное число в поле {field}: {raw}",
-        ),
-        (
-            r"^Non-finite decimal value for (?P<field>.+?): (?P<raw>.+)$",
-            "недопустимое число в поле {field}: {raw}",
+            rf"^(?:Invalid|Non-finite) decimal value for (?P<field>.+?): (?P<raw>{_Q})$",
+            "{field}: вместо числа стоит {raw}",
         ),
         (
             r"^Value out of range for (?P<field>.+?): (?P<raw>.+)$",
-            "число в поле {field} больше десяти триллионов: {raw}",
+            "{field} больше десяти триллионов ({raw})",
         ),
         (
             r"^More than (?P<n>\d+) digits in (?P<field>.+)$",
-            "в числе поля {field} больше {n} цифр",
+            "{field} длиннее {n} цифр",
         ),
-        (
-            r"^Value out of range for KS-6a quantity of (?P<code>.+): (?P<raw>.+)$",
-            "в журнале КС-6а объём для {code} больше десяти триллионов: {raw}",
-        ),
-        (r"^Missing decimal value for (?P<field>.+)$", "не заполнено числовое поле {field}"),
-        (r"^Invalid decimal for (?P<field>.+?): (?P<raw>.+)$", "некорректное число в {field}: {raw}"),
+        (r"^Missing decimal value for (?P<field>.+)$", "{field}: число не указано"),
+        (r"^Invalid decimal for (?P<field>.+?): (?P<raw>.+)$", "{field}: вместо числа стоит {raw}"),
         (
             r"^--no-prior-acts and --ks6a exclude each other$",
             "укажите либо журнал КС-6а (--ks6a), либо что прошлых актов нет (--no-prior-acts)",
@@ -551,10 +794,29 @@ _RULES: tuple[_Wording, ...] = tuple(
             rf"^Duplicate estimate item code (?P<code>{_Q}) in section (?P<section>{_Q})$",
             "код позиции {code} повторяется в разделе {section}",
         ),
-        (r"^Estimate <(?P<tag>[^>]+)> missing required code / <Code>$", "у позиции сметы <{tag}> нет кода"),
+        (
+            rf"^Estimate item number (?P<number>{_Q}) missing required <Code>$",
+            "у позиции сметы с номером {number} нет шифра (элемента <Code>)",
+        ),
+        (
+            r"^Estimate <(?P<tag>[^>]+)> has neither a rate code nor a name$",
+            "у позиции сметы <{tag}> нет ни шифра, ни наименования",
+        ),
         (
             r"^Missing price or Cost for estimate item (?P<code>.+)$",
             "у позиции сметы {code} нет цены и стоимости",
+        ),
+        (
+            r"^No whole price in current prices for estimate item (?P<code>.+)$",
+            "у позиции сметы {code} нет полной цены в текущем уровне цен, с которой можно сверить акт. Так "
+            "бывает, когда индексы, накладные расходы или прибыль начислены только в итогах сметы. Выгрузите "
+            "смету с текущей стоимостью по каждой позиции",
+        ),
+        (
+            r"^The own format of an estimate program states no prices of positions$",
+            "это внутренний XML сметной программы, а не смета по схеме Минстроя: полных цен позиций в нём нет. "
+            "Сохраните смету в формате ГГЭ (.gge): в «ГРАНД-Смете» это кнопка «Экспорт в ГГЭ» на вкладке "
+            "«Данные»",
         ),
         (
             r"^Cannot derive unitPrice when quantity <= 0 for (?P<code>.+)$",
@@ -573,48 +835,65 @@ _RULES: tuple[_Wording, ...] = tuple(
             "множитель единицы {unit} меньше миллионной, больше миллиона или длиннее двадцати цифр",
         ),
         (
-            r"^(?P<what>[a-z][a-z ()-]+): line (?P<line>\d+), column (?P<col>\d+)$",
-            "ошибка синтаксиса XML ({what}): строка {line}, позиция {col}",
+            r"^(?P<expat>[A-Za-z][A-Za-z ()-]+): line (?P<line>\d+), column (?P<col>\d+)$",
+            "ошибка синтаксиса XML ({expat}): строка {line}, позиция {col}",
         ),
         # Policy decisions (provero/camel_guard.py)
         (
+            r"^OWASP ASI01 blocked: privileged action 'approve_payment' refused untrusted argument 'iban' "
+            r"from source 'contractor_pdf'\.$",
+            "расчётный счёт получателя взят из документа подрядчика. Платить можно только на счёт из "
+            "справочника 1С: сверьте реквизиты с договором",
+        ),
+        (
+            r"^OWASP ASI01 blocked: privileged action 'approve_payment' refused untrusted argument 'iban' "
+            rf"from source (?P<src>{_Q})\.$",
+            "расчётный счёт получателя взят из источника {src}, которому платёж не доверяет. Платить можно "
+            "только на счёт из справочника 1С: сверьте реквизиты с договором",
+        ),
+        (
             rf"^OWASP ASI01 blocked: privileged action (?P<action>{_Q}) refused untrusted argument "
             rf"(?P<arg>{_Q}) from source (?P<src>{_Q})\.$",
-            "OWASP ASI01: привилегированное действие {action} отклонено, аргумент {arg} "
-            "пришёл из недоверенного источника {src}",
+            "действие {action} отклонено: значение {arg} пришло из недоверенного источника {src}",
         ),
         (
             rf"^OWASP ASI01 blocked: adversarial directive (?P<directive>{_Q}) detected in untrusted "
             r"document payload\.$",
-            "OWASP ASI01: в недоверенном документе найдена инструкция-подмена {directive}, действие заблокировано",
+            "в тексте подрядчика есть команда для программы: {directive}. Текст документа не может "
+            "распоряжаться оплатой: выясните, кто и зачем её вписал",
         ),
         (
             rf"^Privileged action (?P<action>{_Q}) is never permitted autonomously under level "
             r"(?P<level>\S+); human approval required\.$",
-            "Привилегированное действие {action} не выполняется автоматически на уровне {level}: "
-            "нужно решение человека",
+            "действие {action} на уровне {level} программа сама не выполняет: решает человек",
         ),
         (
             rf"^Amount (?P<amount>{_NUM}) RUB exceeds hard ruin boundary (?P<limit>{_NUM}) RUB; "
             r"mandatory human sign-off required\.$",
-            "Сумма {amount} ₽ выше жёсткого лимита {limit} ₽: обязательна подпись ответственного лица",
+            "сумма {amount} ₽ выше лимита {limit} ₽: платёж подписывает ответственное лицо",
         ),
         (
             rf"^Amount (?P<amount>{_NUM}) RUB exceeds autonomy level (?P<level>\S+) ceiling "
             rf"\((?P<ceiling>{_NUM}) RUB\); escalated to Evidence-Diff HITL\.$",
-            "Сумма {amount} ₽ выше потолка уровня {level} ({ceiling} ₽): передано на проверку человеку",
+            "сумма {amount} ₽ выше {ceiling} ₽, которые программа пропускает без подписи на уровне {level}: "
+            "решает человек",
+        ),
+        (
+            r"^Action 'approve_payment' authorized under (?P<level>\S+)\.$",
+            "данные платежа из доверенных источников, известных команд в тексте подрядчика нет, сумма в "
+            "пределах уровня {level}",
         ),
         (
             rf"^Action (?P<action>{_Q}) authorized under (?P<level>\S+)\.$",
-            "Действие {action} разрешено на уровне {level}",
+            "действие {action} разрешено на уровне {level}",
         ),
         (
             rf"^Action (?P<action>{_Q}) is not registered in policy allowlist\.$",
-            "Действия {action} нет в списке разрешённых",
+            "действия {action} нет в списке разрешённых",
         ),
         (
             rf"^Role (?P<role>{_Q}) is not in allowed_roles for privileged action (?P<action>{_Q})\.$",
-            "Роли {role} не разрешено привилегированное действие {action}",
+            "роли {role} не разрешено действие {action}",
         ),
         (
             r"^Quarantined LLM has empty capability set and cannot invoke tools\.$",
@@ -625,6 +904,22 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Журнал проверок {path} не проходит собственную проверку ({reason}). Новую запись программа в "
             "него не добавит: восстановите журнал из копии",
         ),
+        (r"^Unreadable row (?P<row>\d+)$", "строка {row} не читается"),
+        (r"^Index mismatch at position (?P<row>\d+)$", "запись {row} стоит не на своём месте"),
+        (r"^Broken hash chain at index (?P<row>\d+)$", "запись {row} не продолжает предыдущую"),
+        (r"^Payload tampered at index (?P<row>\d+) \(hash mismatch\)$", "запись {row} изменена"),
+        (
+            r"^Entries truncated below anchored size (?P<size>\d+)$",
+            "записей меньше, чем было заверено: {size}",
+        ),
+        (
+            r"^Anchored Merkle root mismatch at size (?P<size>\d+)$",
+            "записи не те, что были заверены ({size})",
+        ),
+        (
+            r"^Anchored root HMAC verification failed at size (?P<size>\d+)$",
+            "подпись под заверенными записями ({size}) не сходится",
+        ),
         (
             r"^Evidence ledger (?P<path>.+) changed on disk since it was opened$",
             "Журнал проверок {path} изменился, пока шла проверка: другая проверка записала в него. "
@@ -634,6 +929,143 @@ _RULES: tuple[_Wording, ...] = tuple(
             r"^Evidence ledger is append-only; deletion is forbidden\.$",
             "Журнал доказательств только дополняется: удаление записей запрещено",
         ),
+        # The lot of what to measure (provero/lot.py) and its check (provero/notary.py)
+        (
+            r"^A lot needs the KS-6a journal: --ks6a, or --no-prior-acts when nothing was billed$",
+            "для жребия нужен журнал КС-6а (--ks6a) или отметка, что прошлых актов не было (--no-prior-acts)",
+        ),
+        (
+            r"^--after and --prior-accepted exclude each other$",
+            "укажите либо прошлый жребий (--after), либо что прошлые объёмы приняты без жребия "
+            "(--prior-accepted)",
+        ),
+        (
+            r"^The check found (?P<n>\d+) discrepancies: a lot is for acts fine to pay$",
+            "в жребий идут акты, которые можно оплатить, а проверка нашла расхождения ({n}). Сначала "
+            "разберите отчёт команды audit",
+        ),
+        (
+            r"^The acts leave no new money on the contractor's word: there is nothing to draw$",
+            "новых денег на слове подрядчика в этих актах нет: их объёмы уже прошли жребий или приняты без "
+            "него",
+        ),
+        (
+            r"^More than 100 trillion roubles on the contractor's word: check the estimate$",
+            "на слове подрядчика больше ста триллионов рублей: проверьте цены и объёмы сметы",
+        ),
+        (
+            r"^KS-6a journal has volumes the lot cannot place in the estimate: (?P<names>.+)$",
+            "в журнале КС-6а есть объёмы, которые не относятся ни к одной позиции сметы: {names}. Их деньги "
+            "прошли бы мимо жребия. Уточните журнал или примите прошлые объёмы без жребия (--prior-accepted)",
+        ),
+        (
+            r"^The earlier lot has not been drawn yet$",
+            "прошлый жребий ещё не брошен: сначала выполните для него команду draw",
+        ),
+        (
+            rf"^The earlier lot is of object (?P<earlier>{_Q}), not (?P<object>{_Q})$",
+            "прошлый жребий составлен по объекту {earlier}, а смета — по объекту {object}",
+        ),
+        (
+            r"^State one of the two: --loss-limit or --measurements$",
+            "укажите одно из двух: предел потерь в рублях (--loss-limit) или сколько обмеров в среднем вы "
+            "готовы сделать (--measurements)",
+        ),
+        (r"^--measurements must be a whole number from 1$", "--measurements: укажите целое число от 1"),
+        (
+            r"^--loss-limit must be a positive amount of roubles in whole kopecks$",
+            "--loss-limit: укажите сумму в рублях больше нуля, не мельче копейки",
+        ),
+        (
+            r"^The list of the lot is larger than the (?P<n>\d+) MiB the program reads back$",
+            "в списке слишком много позиций: файл вышел бы больше {n} МиБ, которые программа прочитает обратно",
+        ),
+        (r"^The file is not a lot \((?P<format>.+)\)$", "это не файл жребия (формат {format})"),
+        (
+            r"^The lot does not pass its own check: (?P<reason>.+)$",
+            "файл жребия не проходит проверку: {reason}",
+        ),
+        (
+            r"^The lot has been drawn already: verify-lot checks it$",
+            "жребий уже брошен: проверить его можно командой verify-lot",
+        ),
+        (
+            r"^The rates in force from (?P<rates_day>\S+) may have been known on (?P<list_day>\S+), the day of the "
+            r"list: the lot takes the first ones in force from (?P<first_day>\S+) or later$",
+            "курсы, действующие с {rates_day}, могли быть известны {list_day}, в день списка. Жребий бросают по "
+            "первым курсам, действующим с {first_day} или позже",
+        ),
+        (
+            r"^The rates in force from (?P<rates_day>\S+) are too late for the list of (?P<list_day>\S+): the lot "
+            r"takes the first ones in force from (?P<first_day>\S+) or later$",
+            "курсы, действующие с {rates_day}, для списка от {list_day} слишком поздние. Жребий бросают по первым "
+            "курсам, действующим с {first_day} или позже",
+        ),
+        (
+            r"^The file is not the official rates of the Bank of Russia for a day \(XML_daily\.asp\)$",
+            "это не файл курсов Банка России на день (XML_daily.asp)",
+        ),
+        (r"^The rate of (?P<name>\S+) must be above zero$", "курс {name} должен быть больше нуля"),
+        (r"^The file of rates has no (?P<names>.+)$", "в файле курсов нет: {names}"),
+        (
+            r"^The file has a field missing, extra or of another type$",
+            "в файле не хватает поля, есть лишнее или поле другого вида",
+        ),
+        (
+            r"^The list has a field missing, extra or of another type$",
+            "в списке не хватает поля, есть лишнее или поле другого вида",
+        ),
+        (
+            r"^The draw has a field missing, extra or of another type$",
+            "в жребии не хватает поля, есть лишнее или поле другого вида",
+        ),
+        (
+            rf"^(?P<name>\S+) is no date: (?P<raw>{_Q})$",
+            "{name}: вместо даты вида 2026-12-22 стоит {raw}",
+        ),
+        (r"^(?P<name>\S+) is not a SHA-256$", "{name}: это не SHA-256"),
+        (r"^(?P<name>\S+) must be texts$", "{name}: нужен список текстов"),
+        (
+            r"^Every act of the list needs its НомерАкта, ДатаАкта and КонтрольнаяСуммаАктаSHA256$",
+            "у каждого акта списка нужны НомерАкта, ДатаАкта и КонтрольнаяСуммаАктаSHA256",
+        ),
+        (
+            rf"^ПределПотерьРуб must be a sum above zero: (?P<raw>{_Q})$",
+            "ПределПотерьРуб: нужна сумма больше нуля вида 1000000.00, а стоит {raw}",
+        ),
+        (r"^Position (?P<n>\d+) of the list is damaged$", "позиция {n} списка записана неверно"),
+        (
+            rf"^ИтогоНаСловеРуб (?P<raw>{_Q}) is not the sum of the positions, (?P<sum>{_NUM})$",
+            "ИтогоНаСловеРуб {raw} не равно сумме позиций, {sum} ₽",
+        ),
+        (r"^КурсыРуб must name the rates of USD, EUR and CNY$", "КурсыРуб: нужны курсы USD, EUR и CNY"),
+        (
+            r"^Rates in force from (?P<rates_day>\S+) cannot decide a list of (?P<list_day>\S+): the first ones set "
+            r"after that day do$",
+            "курсы, действующие с {rates_day}, не подходят списку от {list_day}: жребий бросают по первым курсам, "
+            "установленным после этого дня",
+        ),
+        (
+            r"^БудниБезКурсов must name the weekdays without rates: (?P<days>.+)$",
+            "БудниБезКурсов: здесь должны стоять будни без курсов ({days})",
+        ),
+        (
+            r"^ПозицииКОбмеру do not follow from the list and the rates: they are \[(?P<drawn>.*)\]$",
+            "ПозицииКОбмеру не следуют из списка и курсов: по расчёту это [{drawn}]",
+        ),
+        (
+            r"^The rates of the draw are not those of the file, in force from (?P<rates_day>\S+)$",
+            "курсы в жребии не те, что в файле Банка России: он действует с {rates_day}",
+        ),
+        (
+            r"^The lot has not been drawn yet: there are no rates to compare$",
+            "жребий ещё не брошен: сверять курсы не с чем",
+        ),
+        (
+            r"^The list does not match its SHA-256: it was changed after it was sealed$",
+            "список не сходится со своим отпечатком SHA-256: его изменили после составления",
+        ),
+        (r"^Strict I-JSON check failed: (?P<error>.+)$", "файл JSON не принят: {error}"),
         # Positions a model proposed (provero/model_matches.py)
         (
             r"^Model matches file was made for another estimate$",
@@ -652,7 +1084,7 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Файл сопоставлений модели: формат должен быть {format}",
         ),
         (
-            rf"^Model matches file: confirmed position (?P<key>{_Q}|None) is not in the estimate$",
+            r"^Model matches file: confirmed position (?P<key>.+) is not in the estimate$",
             "Файл сопоставлений модели: подтверждённой позиции {key} нет в смете",
         ),
         (
@@ -673,23 +1105,112 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Файл сопоставлений модели не подходит к этому акту и смете",
         ),
         (
-            r"^Model matches file: (?P<what>.+)$",
-            "Файл сопоставлений модели: {what}",
+            r"^Model matches file: larger than the (?P<n>\d+) MiB the program reads$",
+            "Файл сопоставлений модели больше {n} МиБ",
+        ),
+        (
+            r"^Model matches file: too many rows or a row that is not an object$",
+            "Файл сопоставлений модели: строк больше, чем читает программа, или строка записана неверно",
+        ),
+        (
+            r"^Model matches file: (?P<field>\S+) must be .+$",
+            "Файл сопоставлений модели: поле {field} заполнено неверно",
         ),
     )
 )
 
 
+_QUOTED = re.compile(_Q)
+
+# How the core names a figure of a document, «KS2-07:3.qty», and what a person calls it.
+_FIGURES = {
+    "qty": "объём",
+    "unitPrice": "цена",
+    "total": "сумма",
+    "vatTotal": "НДС",
+    "actTotal": "итог",
+    "actTotalWithVat": "всего с НДС",
+    "basePrice": "базисная цена",
+    "Cost": "стоимость",
+    "Totals.Current": "стоимость",
+    "PerUnit.Current": "цена",
+    "index": "индекс",
+    "Value": "курс",
+    "Nominal": "номинал",
+}
+_OF_ESTIMATE = {"vatRate": "ставка НДС в смете", "EstimatePrice.Total": "итог сметы"}
+_PLACES = tuple(
+    (re.compile(pattern, re.DOTALL), words)
+    for pattern, words in (
+        (r"^ks6a:(?P<line>\d+)\.(?P<name>qty)$", "журнал КС-6а, строка {line}, {name}"),
+        (r"^ks6a\.(?P<work>.+)$", "журнал КС-6а, {work}, объём"),
+        (r"^(?P<act>.+):(?P<line>\d+)\.(?P<name>qty|unitPrice|total)$", "акт {act}, строка {line}, {name}"),
+        (r"^(?P<act>.+)\.(?P<name>vatTotal|actTotal|actTotalWithVat)$", "акт {act}, {name}"),
+        (r"^(?P<of>USD|EUR|CNY) (?P<name>Value|Nominal)$", "{name} {of}"),
+        (
+            r"^(?P<work>.+)\.(?P<name>qty|unitPrice|basePrice|Cost|Totals\.Current|PerUnit\.Current|index)$",
+            "позиция сметы {work}, {name}",
+        ),
+        (r"^(?P<index>\w*[Ii]nde[xk]\w*)$", "индекс сметы {index}"),
+    )
+)
+_IN_ACT = re.compile(r"^\w+ in act (\d+|None), line (.*)$")
+# Why a column of an act will not do (act_table._unfit).
+_UNFIT = {
+    "with VAT": "с НДС",
+    "not in roubles": "не в рублях",
+    "in base prices": "в базисных ценах",
+    "not of this act": "не за этот акт",
+}
+
+
+def _place(field: str) -> str:
+    """The figure of a document in the words of a person; the name of an option stays as it is."""
+    for pattern, words in _PLACES:
+        found = pattern.match(field)
+        if found is not None:
+            said = found.groupdict()
+            if "name" in said:
+                said["name"] = _FIGURES[said["name"]]
+            return words.format(**said)
+    return _OF_ESTIMATE.get(field, field)
+
+
+def _of_an_act(found: re.Match[str]) -> str:
+    act, lines = found.groups()
+    if act == "None":
+        return "журнал и смета"
+    # A finding about the whole act stands at line 0.
+    return f"акт {act}" if lines in {"", "0"} else f"акт {act}, строка {lines}"
+
+
 def _fields(groups: dict[str, str], figures: tuple[str, ...]) -> dict[str, str]:
     fields = {key: _figure(value) if key in figures else _unquote(value) for key, value in groups.items()}
-    if "error" in fields:
-        fields["error"] = detail_ru(groups["error"])
-    if "what" in fields:
-        fields["what"] = _EXPAT.get(groups["what"], groups["what"])
-    if "day" in fields:
-        # 2026-01-31 -> «31 января 2026 года»
-        year, month, day = groups["day"].split("-")
-        fields["day"] = f"{int(day)} {_MONTHS[int(month) - 1]} {year} года"
+    for of_another_message in ("error", "reason"):
+        if of_another_message in fields:
+            fields[of_another_message] = detail_ru(groups[of_another_message])
+    if "volume" in fields:  # of the journal, which the message has named already
+        fields["volume"] = detail_ru(groups["volume"]).removeprefix("журнал КС-6а, ")
+    for captions in ("column", "columns"):
+        if captions in fields:
+            fields[captions] = _QUOTED.sub(lambda m: _unquote(m.group(0)), groups[captions])
+    if "column" in fields:
+        for english, russian in _UNFIT.items():
+            fields["column"] = fields["column"].replace(f"» is {english}", f"» {russian}")
+    if "expat" in fields:
+        fields["expat"] = _EXPAT.get(groups["expat"], "нарушена структура XML")
+    if "field" in fields:
+        fields["field"] = _place(groups["field"])
+    if "places" in fields:
+        # «DOUBLE_BILLING in act 1, line 2; …» as the anonymizer says it: a place may be told twice.
+        found = (_IN_ACT.sub(_of_an_act, place) for place in groups["places"].split("; "))
+        fields["places"] = "; ".join(dict.fromkeys(found))
+    if "kind" in fields:
+        fields["kind"] = _FILE_KINDS.get(groups["kind"], groups["kind"])
+    for name in fields:
+        if name.endswith("day"):  # 2026-01-31 -> «31 января 2026 года»
+            year, month, day = groups[name].split("-")
+            fields[name] = f"{int(day)} {_MONTHS[int(month) - 1]} {year} года"
     if "names" in fields:
         # «1, 2, 5 and 3 more» as gge_parser.listed writes it.
         fields["names"] = _AND_MORE.sub(r" и ещё \1", groups["names"]).replace("(no section)", "вне разделов")
@@ -697,13 +1218,13 @@ def _fields(groups: dict[str, str], figures: tuple[str, ...]) -> dict[str, str]:
         fields["jsonwhat"] = _JSON.get(groups["jsonwhat"], groups["jsonwhat"])
     if "unit" in fields:
         # "7 100 м3" in a scaled unit means 7 x 100 м3: the sign keeps it from reading as 7100 м3.
-        unit = _measure(groups["unit"])
+        unit = measure(groups["unit"])
         fields["uq"] = f"× {unit}" if unit[:1].isdigit() else unit
         # A position without a unit: its price is «за единицу», and a quantity goes without one.
         fields["unit"] = unit or "единицу"
     if "volumes" in fields:
         # «120.5 м3, 3 × 100 м3»: the core's own list of figures with their units.
-        fields["volumes"] = _VOLUME.sub(lambda m: _figure(m.group(0)), _measure(groups["volumes"]))
+        fields["volumes"] = _VOLUME.sub(lambda m: _figure(m.group(0)), measure(groups["volumes"]))
     return fields
 
 
@@ -721,7 +1242,7 @@ def _figure(number: str) -> str:
     return ("-" if number.startswith("-") else "") + whole + (f",{fraction}" if fraction else "")
 
 
-def _measure(unit: str) -> str:
+def measure(unit: str) -> str:
     """м3 -> м³"""
     return _SQUARE_CUBE.sub(lambda m: "м²" if m.group(1) == "2" else "м³", unit)
 

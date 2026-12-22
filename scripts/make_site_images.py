@@ -95,12 +95,16 @@ def main() -> int:
         page = browser.new_page(viewport={"width": 980, "height": 600}, device_scale_factor=2)
         page.set_content(html)
         page.screenshot(path=str(ROOT / "docs" / "assets" / "demo-report.png"), full_page=True)
-        # The deck picture: the top of the same report, the verdict, the sums and the findings.
+        # The deck picture: the top of the same report in a narrow window, so that its text stays readable
+        # when the slide shows it at half the width.
+        page.set_viewport_size({"width": 600, "height": 900})
+        below_sums = page.get_by_text("Проверено актов КС-2").first.bounding_box()
+        assert below_sums, "the report no longer says how many acts it checked"
         page.screenshot(
             path=str(ASSETS / "demo-report-slide.jpg"),
-            clip={"x": 30, "y": 30, "width": 920, "height": 238},
+            clip={"x": 9, "y": 9, "width": 582, "height": below_sums["y"] - 12},
             type="jpeg",
-            quality=86,
+            quality=88,
         )
         browser.close()
     print(

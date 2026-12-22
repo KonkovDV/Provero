@@ -203,7 +203,7 @@ def test_the_year_column_wins_over_the_months(tmp_path: Path) -> None:
 
 def test_a_simple_table_cannot_pass_the_estimate_quantity_as_work_done(tmp_path: Path) -> None:
     rows = [["Шифр", "Количество работ по смете"], ["ГЭСН 06-01-001-01", "600"]]
-    with pytest.raises(ValueError, match="estimate quantity"):
+    with pytest.raises(ValueError, match="only the quantity of the estimate"):
         load_tabular_ks6a(_write(tmp_path, rows))
 
 
@@ -221,6 +221,45 @@ def test_gesn_units_with_words_after_them(billed: str, approved: str, factor: De
     from provero.unit_normalizer import conversion_factor
 
     assert conversion_factor(billed, approved) == factor
+
+
+# Each line has one unit in the ways people write it, and its size in the base unit of the measure.
+SPELLINGS: list[tuple[int | str, str]] = [
+    (1, "м3; м³; ㎥; m3; М 3; куб.м; куб. м.; м куб.; кубический метр; кубических метров; кубометр"),
+    (1000, "1000 м3; 1 000 м3 грунта; тыс. м3; тыс.м3; 1 тысяча кубических метров"),
+    ("0.001", "л; литр; 0,001 м3"),
+    (1, "м2; м²; m2; кв.м; кв. м общей площади; м кв.; Квадратный метр; квадратных метров"),
+    (10000, "га; гектар; 10 тыс. м2"),
+    (1, "м; m; п.м.; м. п.; пог. м; м пог.; погонный метр; метров"),
+    (1000, "км; km; километр"),
+    (1, "т; тн; t; тонна; тонн; 1 т конструкций; 1000 кг"),
+    ("0.001", "кг; kg; килограмм"),
+    (1, "шт; шт.; штука; штук; ед.; единица; pcs"),
+    (1000, "1000 шт.; тыс. шт; 1 тысяча штук"),
+    (1, "компл.; комплект; к-т; set"),
+    (1, "чел.-ч; чел-час; чел. ч; человеко-час"),
+    (1, "маш.-ч; машино-часов"),
+    (1, "мес.; месяц"),
+    (1, "м3/сут; м3 / сут"),
+    (1, "м3-км"),
+    (1, "комплекс"),
+    (1, "этап"),
+    (1, "-"),
+]
+
+
+def test_one_unit_in_all_its_spellings_and_two_units_in_none() -> None:
+    from provero.unit_normalizer import parse_unit
+
+    lines: dict[str, list[int]] = {}
+    for n, (size, texts) in enumerate(SPELLINGS):
+        units = [parse_unit(text) for text in texts.split("; ")]
+        assert {(unit.dimension, unit.scale_to_base) for unit in units} == {
+            (units[0].dimension, Decimal(size))
+        }, texts
+        lines.setdefault(units[0].dimension, []).append(n)
+    # A length is no area, a kit is no piece, and a flow of water is no volume of it.
+    assert [same for same in lines.values() if len(same) > 1] == [[0, 1, 2], [3, 4], [5, 6], [7, 8], [9, 10]]
 
 
 def test_without_the_journal_the_program_does_not_say_fine_to_pay(tmp_path: Path, capsys: Any) -> None:

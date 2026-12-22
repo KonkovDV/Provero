@@ -1,4 +1,4 @@
-"""Which estimate position a line of an act bills: by its rate code, section and position number."""
+"""Which estimate position a line of an act bills: by its rate code, section, position number and name."""
 
 from __future__ import annotations
 
@@ -7,16 +7,26 @@ from collections.abc import Iterable, Mapping
 
 from provero.act import KS2Line
 from provero.estimate import EstimateItem
-from provero.keys import code_key, has_no_rate_code, is_rate_code, position_key
+from provero.keys import (
+    code_key,
+    has_no_rate_code,
+    is_rate_code,
+    name_key,
+    names_agree,
+    position_key,
+)
+
+MAX_NAME_SHOWN = 120
 
 
 class EstimateIndex:
     """The estimate as an act line finds its position in it.
 
     The rate code decides, within the section the line names; a section the estimate does not have
-    says nothing. The position number the line cites tells apart positions of one rate, and is the only
-    link of a line without a rate code. Each lookup reads dicts: a scan of the estimate would cost
-    O(lines x positions), minutes for a crafted act of 50 000 lines.
+    says nothing. The position number the line cites tells apart positions of one rate, and links a line
+    without a rate code. A position without a code, as every one of a contract estimate is, has a name
+    beside its number, and the two must not speak of different works. Each lookup reads dicts: a scan of
+    the estimate would cost O(lines x positions), minutes for a crafted act of 50 000 lines.
     """
 
     def __init__(self, items: Mapping[str, EstimateItem]) -> None:
@@ -25,9 +35,9 @@ class EstimateIndex:
         self.by_code: dict[str, list[EstimateItem]] = {}
         self.in_section: dict[tuple[str, str], list[EstimateItem]] = {}
         for item in items.values():
-            key = code_key(item.code)
-            self.by_code.setdefault(key, []).append(item)
-            self.in_section.setdefault((key, item.section), []).append(item)
+            if key := code_key(item.code):
+                self.by_code.setdefault(key, []).append(item)
+                self.in_section.setdefault((key, item.section), []).append(item)
 
     @functools.cached_property
     def _sections(self) -> frozenset[str]:
@@ -35,8 +45,8 @@ class EstimateIndex:
 
     @functools.cached_property
     def _numbered(self) -> dict[tuple[str | None, str | None, str], list[EstimateItem]]:
-        """Positions by (code, section, number); None stands for any code or any section. Two of
-        each are enough to know that a number does not name one position."""
+        """Positions by (code, section, number); None stands for any code or any section, and "" for no
+        code. Two of each are enough to know that a number does not name one position."""
         found: dict[tuple[str | None, str | None, str], list[EstimateItem]] = {}
         for item in self.items.values():
             for number in item.numbers:
@@ -47,46 +57,90 @@ class EstimateIndex:
                             same.append(item)
         return found
 
-    def _by_number(self, section: str, number: str) -> list[EstimateItem]:
-        """The positions with this number in the section and outside any section; none has the number ""."""
-        if section in self._sections and section:
-            return self._numbered.get((None, section, number), []) + self._numbered.get(
-                (None, "", number), []
-            )
-        return self._numbered.get((None, None, number), [])
+    @functools.cached_property
+    def _named(self) -> dict[tuple[str | None, str, str], list[EstimateItem]]:
+        """The positions without a code by (section, number, words of the name); None stands for any
+        section and "" for any number. Two of each, as above."""
+        found: dict[tuple[str | None, str, str], list[EstimateItem]] = {}
+        for item in self.items.values():
+            for number in ("", *item.numbers) if not item.code else ():
+                for section in (item.section, None):
+                    same = found.setdefault((section, number, item.words), [])
+                    if len(same) < 2:
+                        same.append(item)
+        return found
 
-    def find(self, code: str, section: str = "", position: str = "") -> EstimateItem | None:
-        """The one position that this code, section and position number name together, or None."""
-        number = position_key(position)
-        if has_no_rate_code(code):
-            return _only(self._by_number(section, number))
-        key = code_key(code)
+    def _places(self, section: str) -> tuple[str | None, ...]:
+        """Where a line that names this section looks for a number or a name: in the section and outside
+        any section, or, when the estimate has no such section, everywhere."""
+        return (section, "") if section and section in self._sections else (None,)
+
+    def _by_number(self, section: str, number: str, code: str | None = None) -> list[EstimateItem]:
+        """The positions with this number; none has the number ""."""
+        return [
+            item for place in self._places(section) for item in self._numbered.get((code, place, number), ())
+        ]
+
+    def _by_name(self, section: str, number: str, words: str) -> list[EstimateItem]:
+        """The positions without a code that have this very name; of several, those with this number."""
+        alike, numbered = (
+            [item for place in self._places(section) for item in self._named.get((place, given, words), ())]
+            for given in ("", number)
+        )
+        return numbered if len(alike) > 1 and number and numbered else alike
+
+    def find(self, code: str, section: str = "", position: str = "", name: str = "") -> EstimateItem | None:
+        """The one position that this code, section, position number and name mean together, or None."""
+        number, key = position_key(position), code_key(code)
         in_section = self.in_section.get((key, section))
         here = in_section or self.by_code.get(key, [])
+        if not here:
+            found, _ = self._without_a_code(code, section, number, name)
+            return _only(found)
         if len(here) == 1 and (is_rate_code(code) or not number):
             return here[0]
         cited = _only(self._numbered.get((key, section if in_section else None, number), []))
         if cited is not None or is_rate_code(code):
             return cited
         # «дог. цена» in the code column: the number is the better witness, but never against the code.
-        others = self._by_number(section, number)
-        if not here:
-            return _only(others)
-        return here[0] if len(here) == 1 and not others else None
+        return here[0] if len(here) == 1 and not self._by_number(section, number) else None
+
+    def _without_a_code(
+        self, code: str, section: str, number: str, name: str
+    ) -> tuple[list[EstimateItem], EstimateItem | None]:
+        """The positions that a line may mean by its number and its name, when it has no code of this
+        estimate, and the one of its number that has another name.
+
+        The number points at the only position that has it, unless that one has no code and another name.
+        The name points at the positions without a code that have it word for word. A rate the estimate
+        does not have is no position with a code, and for one without it takes a name: the number may
+        belong to the estimate the rate is from.
+        """
+        words, foreign = name_key(name) if self.without_code else "", is_rate_code(code)
+        if foreign and not words:
+            return [], None
+        cited = _only(self._by_number(section, number, "" if foreign else None))
+        found = self._by_name(section, number, words) if words else []
+        if cited is None or any(item is cited for item in found):
+            return found, None
+        if not cited.code and not names_agree(cited.words, words):
+            return found, cited
+        return [cited, *found], None
+
+    @functools.cached_property
+    def without_code(self) -> bool:
+        """Whether any position has no rate code."""
+        return any(not item.code for item in self.items.values())
 
     def find_line(self, line: KS2Line) -> EstimateItem | None:
-        """The estimate position an act line links to by its own code, section or cited position."""
-        return self.find(line.code, line.section, line.estimate_position)
+        """The estimate position an act line links to by what it says of its work."""
+        return self.find(line.code, line.section, line.estimate_position, line.name)
 
     def why_not_found(self, line: KS2Line) -> tuple[str, str]:
         """The finding type and its detail for a line `find_line` gives no position for."""
-        code = line.code
-        if has_no_rate_code(code):
-            # A hand-made act writes «--» where the rate code should be: nothing to match by.
-            return "UNKNOWN_CODE", f"KS-2 line has no rate code ({code!r}) to match the approved estimate"
-        key = code_key(code)
+        code, key = line.code, code_key(line.code)
         if key not in self.by_code:
-            return "UNKNOWN_CODE", f"Work code {code!r} is absent from approved estimate"
+            return self._why_without_a_code(line)
         apart_by, names = self._told_apart(
             (key, line.section if (key, line.section) in self.in_section else None)
         )
@@ -111,6 +165,34 @@ class EstimateIndex:
             why = f"and position number {line.estimate_position!r} name two different estimate positions"
         return "AMBIGUOUS_SECTION_CODE", f"Work code {code!r} {why}"
 
+    def _why_without_a_code(self, line: KS2Line) -> tuple[str, str]:
+        """The same for a line that has no code of this estimate."""
+        code, number = line.code, position_key(line.estimate_position)
+        found, other = self._without_a_code(code, line.section, number, line.name)
+        name = shortened(line.name)
+        if len(found) > 1:
+            # There may be more of them: `_named` keeps two of a name.
+            at = listed(f"{item.key} «{shortened(item.name)}»" for item in found)
+            return "AMBIGUOUS_SECTION_CODE", (
+                f"KS-2 line {name!r} fits several estimate positions, {at} among them; "
+                f"it must cite the number of one"
+            )
+        # An act drawn up by rates numbers its works by another estimate: the number says nothing here.
+        if other is not None and not is_rate_code(code):
+            return "UNKNOWN_CODE", (
+                f"Estimate position {other.key!r} is {shortened(other.name)!r}, "
+                f"and KS-2 line cites it for {name!r}"
+            )
+        if not has_no_rate_code(code):
+            whole = "" if self.by_code else ", which has no rate codes"
+            return "UNKNOWN_CODE", f"Work code {code!r} is absent from approved estimate{whole}"
+        if self.without_code and (number or name):
+            return "UNKNOWN_CODE", (
+                f"Work {name!r} of estimate position {number!r} is absent from approved estimate"
+            )
+        # A hand-made act writes «--» where the rate code should be: nothing to match by.
+        return "UNKNOWN_CODE", f"KS-2 line has no rate code ({code!r}) to match the approved estimate"
+
     def _told_apart(self, place: tuple[str, str | None]) -> tuple[str, str]:
         """What tells apart the positions of a code, in one section or in all of them, and its values
         for a message: the «section», the position «number», «nothing», or "" for a single position.
@@ -133,6 +215,13 @@ class EstimateIndex:
 
 def _only(found: list[EstimateItem]) -> EstimateItem | None:
     return found[0] if len(found) == 1 else None
+
+
+def shortened(name: str) -> str:
+    """A work's name for a message: an estimate of ten megabytes may hold one name, and an act may
+    cite it on every line."""
+    words = " ".join(name[: 4 * MAX_NAME_SHOWN].split())
+    return words if len(words) <= MAX_NAME_SHOWN else f"{words[:MAX_NAME_SHOWN].rstrip()}…"
 
 
 def listed(names: Iterable[str], limit: int = 8) -> str:

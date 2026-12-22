@@ -95,7 +95,7 @@ def run_core(tree: Path, estimate: Path, acts: list[Path]) -> dict:
     out = subprocess.run(  # nosec B603
         [sys.executable, "-S", "-c", _CORE, str(tree), str(CORE_RUNS), str(estimate), *map(str, acts)],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     ).stdout
     return dict(json.loads(out))
@@ -143,7 +143,7 @@ def run_probe(binary: Path, estimate: Path, acts: list[Path]) -> dict:
     out = subprocess.run(  # nosec B603
         [str(binary), str(CORE_RUNS), str(estimate), *map(str, acts)],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     ).stdout
     raw = json.loads(out.replace("(", "[").replace(")", "]"))

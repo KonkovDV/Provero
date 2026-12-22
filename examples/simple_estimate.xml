@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Простой XML с ценами позиций: такой файл пишет учётная система, если сметы по схеме Минстроя нет.
+     Имена полей описаны в docs/FORMATS.md. Данные вымышлены. -->
+<GgeEstimate objectId="MOSCOW-ZHK-214FZ-014">
+  <Item code="ГЭСН06-01-001-01" name="Бетон В25 (монолит перекрытий)" unit="м3" grade="B25" qty="1140" unitPrice="3250.00"/>
+  <Item code="ГЭСН06-01-019-01" name="Арматура стальная" unit="т" grade="A500C" qty="85" unitPrice="38039.22"/>
+  <Item code="ГЭСН08-02-001-01" name="Кладка перегородок из газобетона" unit="м3" grade="D500" qty="620" unitPrice="4100.00"/>
+</GgeEstimate>

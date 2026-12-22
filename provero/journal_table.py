@@ -100,11 +100,17 @@ class Volumes:
     def of(self, volumes: Mapping[int, Decimal]) -> Decimal:
         """The volume of a row out of its cells; an empty cell is not in the mapping."""
 
-        def total(columns: Iterable[int]) -> Decimal:
-            return sum((volumes[k] for k in columns if k in volumes), ZERO)
+        def total(columns: Iterable[int]) -> Decimal | None:
+            stated = [volumes[k] for k in columns if k in volumes]
+            return sum(stated, ZERO) if stated else None
 
-        periods = total(self.parts) + sum((max(map(total, year.values())) for year in self.years), ZERO)
-        return max((periods, *(volumes[k] for k in self.whole if k in volumes)))
+        def largest(totals: Iterable[Decimal | None]) -> Decimal | None:
+            return max((t for t in totals if t is not None), default=None)
+
+        years = (largest(map(total, year.values())) for year in self.years)
+        periods = [t for t in (total(self.parts), *years) if t is not None]
+        since_the_start = (volumes.get(k) for k in self.whole)
+        return largest((sum(periods, ZERO) if periods else None, *since_the_start)) or ZERO
 
     @functools.cached_property
     def columns(self) -> list[int]:
@@ -116,7 +122,9 @@ def _volume_columns(header: Header, hidden: frozenset[int], file: str) -> Volume
     """What each volume column of the journal is of, and how they add up."""
     captions = header.captions
     if all(is_of_the_estimate(captions[k]) for k in header.columns("qty")):
-        raise ValueError("KS-6a column of the estimate quantity («по смете») is not the quantity done")
+        raise ValueError(
+            f"KS-6a journal {file} states only the quantity of the estimate, not the quantity done"
+        )
     by_span: dict[str, list[int]] = {}
     for k, (caption, kind) in enumerate(zip(captions, header.kinds, strict=True)):
         span = _span(caption, kind)
@@ -128,10 +136,11 @@ def _volume_columns(header: Header, hidden: frozenset[int], file: str) -> Volume
     def of(*spans: str) -> list[int]:
         return sorted(k for span in spans for k in by_span.get(span, ()))
 
-    def refuse(what: str, columns: Sequence[int]) -> ValueError:
-        return ValueError(
-            f"KS-6a journal {file} {what}: {', '.join(repr(captions[k].shown) for k in columns)}"
-        )
+    def shown(columns: Sequence[int]) -> str:
+        return ", ".join(repr(captions[k].shown) for k in columns)
+
+    def several(columns: Sequence[int]) -> ValueError:
+        return ValueError(f"KS-6a journal {file} has several columns for the volume done: {shown(columns)}")
 
     months = of("month", "quarter", "year")
     timed = sorted(months + of("year to date"))
@@ -141,17 +150,19 @@ def _volume_columns(header: Header, hidden: frozenset[int], file: str) -> Volume
     whole = [*of("whole"), *done]
     if not whole and not timed and not before and len(single) < 2:
         if single and single == of("period"):
-            raise refuse("states only the volume of one period", single)
+            raise ValueError(f"KS-6a journal {file} states only the volume of one period: {shown(single)}")
         whole, single = single or plain, []
         if not whole:
-            raise refuse("has no column of the volume done", header.columns("qty"))
+            raise ValueError(
+                f"KS-6a journal {file} has no column of the volume done: {shown(header.columns('qty'))}"
+            )
         if len(whole) > 1:
-            raise refuse("has several columns for the volume done", whole)
+            raise several(whole)
         return Volumes(whole, (), ())
     if not whole and (unsure := sorted(plain + (single if months else []))):
-        raise refuse("has several columns for the volume done", sorted({*unsure, *timed, *before, *single}))
+        raise several(sorted({*unsure, *timed, *before, *single}))
     if len(done) > 1 and len(done) == len(whole) and not timed and not before and not single:
-        raise refuse("has several columns for the volume done", done)
+        raise several(done)
     return Volumes(whole, _years(header, by_span), before + ([] if timed else single))
 
 

@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Document Caption="ЛСР-2026-НДС22 (ЖК Москва, переходный договор 425-ФЗ)" Code="MSK-2026-425FZ-01" VatRate="22">
+<!-- Простой XML с разделами, ставка НДС 22 % с 2026 года. Данные вымышлены. -->
+<Estimate Caption="ЛСР-2026-НДС22 (ЖК Москва, переходный договор 425-ФЗ)" Code="MSK-2026-425FZ-01" VatRate="22">
   <Chapters>
     <Chapter Number="1" Caption="Монолитные работы (закрытие 2026, НДС 22% по 425-ФЗ)">
       <Position Code="ГЭСН 06-01-001-01" Caption="Устройство бетонных перекрытий В25" Units="100 м3" MaterialGrade="B25" Quantity="5.00" PriceCurr="325000.00"/>
       <Position Code="ГЭСН 06-01-019-01" Caption="Установка арматуры A500C" Units="т" MaterialGrade="A500C" Quantity="40.00" PriceCurr="38500.00"/>
     </Chapter>
   </Chapters>
-</Document>
+</Estimate>

@@ -1,7 +1,7 @@
 name: Deploy Provero GitHub Pages
 
 # The site is built from the templates in site/ by scripts/build_site.py: every number comes from
-# evidence.json, the demo report and the 1C protocol from the kernel of this commit. Each change is
+# evidence.json, and the demo page runs the program of this commit in the visitor's browser. Each change is
 # then opened in a browser (scripts/check_site.py) before anything is published, so the github-pages
 # artifact of a run is the site exactly as it would go out. Only main is deployed.
 # In the repository settings, Pages must take its source from GitHub Actions.
@@ -34,7 +34,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Standard library only: the kernel is imported from the checkout, nothing is installed.
+      # Python for the visitor's browser: the package is pinned by its hash, and none of its scripts run.
+      - name: Install Pyodide (scripts/package-lock.json)
+        run: npm ci --prefix scripts --omit=dev --ignore-scripts --no-audit --no-fund
+
+      # The rest is the standard library: the kernel is imported from the checkout.
       - name: Build the site
         run: python scripts/build_site.py --out _site
 
@@ -85,7 +89,8 @@ jobs:
           npm ci --prefix scripts --ignore-scripts --no-audit --no-fund
 
       # 8 widths from 280 px and both themes, axe WCAG 2.2 AA, the payback calculator against its model,
-      # the theme switch, a real 404 under /Provero/, and the in-browser demo against build.json.
+      # the theme switch, a real 404 under /Provero/, and the demo page: every package and a visitor's own
+      # files, each answer compared with the one this checkout gives, then with the network switched off.
       - name: Check the site in a browser
         run: python scripts/check_site.py _site
 

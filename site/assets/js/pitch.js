@@ -6,84 +6,52 @@
       const btnMode = document.getElementById("btn-mode");
       const btnFs = document.getElementById("btn-fs");
       const btnPdf = document.getElementById("btn-pdf");
-      const selTarget = document.getElementById("deck-target");
 
-      const TARGETS = {
-        mik: {
-          kicker: "Что просим у Академии",
-          title: "Просим трекера по продажам, выход на партнёров Академии и пилотные площадки в Москве",
-          c1t: "1. Трекер по продажам",
-          c1p: "Каждую неделю разбирать воронку: два первых аудита по 200 тыс. ₽, один-два по 400–500 тыс. ₽ и первый годовой контракт.",
-          c2t: "2. Пилотные площадки Москвы",
-          c2p: "Выйти на партнёров Академии — застройщика «Самолёт», Газпромбанк и компании с капитальным строительством: РЖД, «Газпром нефть», ТМК — и проверить программу на их архивах.",
-          c3t: "3. Партнёр и Демо-день",
-          c3p: "Найти в сообществе Академии партнёра с опытом продаж застройщикам, зарегистрировать ООО и программу и прийти на Демо-день с результатом настоящего аудита.",
-          foot: "Проверо.Строй · Академия инноваторов, 11-й поток"
-        },
+      // What we ask for, on the last slide, and the name on the cover. Its Academy text stands in pitch.html; the other
+      // programmes get theirs through ?target= when the PDF is printed (scripts/export_pitch_pdf.py).
+      const ASKS = {
         universal: {
-          kicker: "План на 2027 год",
+          cover: "Декабрь 2026 года",
+          part: "План на 2027 год",
           title: "В 2027 году — 3–4 платных аудита, 1–2 пилота и первые годовые контракты",
-          c1t: "1. Аудит архива за 48 часов",
-          c1p: "3–4 платные проверки обезличенных архивов: смета, акты КС-2, КС-6а. Дальше — годовая подписка за 3,0–7,8 млн ₽.",
-          c2t: "2. Архивы заказчиков и следующая версия",
-          c2p: "1–2 пилота у застройщиков или банков 214-ФЗ, расширение для 1С, распознавание сканов и регистрация программы в Роспатенте.",
-          c3t: "3. Команда",
-          c3p: "Партнёр по продажам и отраслевой эксперт, чтобы к концу 2027 года выйти на 3–5 годовых контрактов.",
-          foot: "Проверо.Строй · пилоты у заказчиков"
+          asks: [
+            ["Аудит архива за 48 часов", "Проверяем обезличенные смету, акты КС-2 и журнал КС-6а одного объекта. Если заказчику подошло, дальше годовая подписка за 3,0–7,8 млн ₽."],
+            ["Пилоты", "Один-два: у застройщика или в банке. После них делаем расширение для 1С и чтение сканов."],
+            ["Команда", "Ищем партнёра по продажам и сметчика, чтобы к концу года вести 3–5 годовых контрактов."]
+          ]
         },
         buildup: {
-          kicker: "Build UP · Сколково и ДОМ.РФ · 2027",
-          title: "Проверим акты КС-2 до выдачи транша: 48 часов, без подключения к 1С",
-          c1t: "1. Пробная проверка архива за 48 часов",
-          c1p: "Смета в XML Минстроя или из «Гранд-Сметы» и акты из Excel проверяются на компьютере заказчика без сети. Отчёт отдельно показывает переплату по расчёту и риск.",
-          c2t: "2. Контроль траншей",
-          c2p: "Сверка КС-2 со сметой и КС-6а до выдачи транша: эскроу покрывает 65 % долга, и каждая лишняя выплата подрядчику — риск банка.",
-          c3t: "3. От пилота к подписке",
-          c3p: "После пилота — годовая подписка за 3,0–7,8 млн ₽ в зависимости от числа актов.",
-          foot: "Проверо.Строй · Build UP, ДОМ.РФ и застройщики"
+          cover: "Build UP, Сколково и ДОМ.РФ",
+          part: "Что предлагаем",
+          title: "Проверим акты КС-2 до выдачи транша: 48 часов, и подключать к 1С ничего не нужно",
+          asks: [
+            ["Пробная проверка архива", "Смета в XML и акты из Excel проверяются на компьютере заказчика. Через 48 часов он видит, где переплатил и сколько."],
+            ["Контроль траншей", "Банк сверяет акт со сметой и прошлыми оплатами, прежде чем выдать деньги. Эскроу покрывает 65 % долга, остальное — его риск."],
+            ["Подписка после пилота", "От 3,0 до 7,8 млн ₽ в год, цена зависит от числа актов."]
+          ]
         },
         corp: {
-          kicker: "Корпоративные акселераторы: МТС StartUp Hub, ФРИИ, Sber500",
-          title: "Проверим архив капстроя за 48 часов, ничего не меняя в корпоративной ERP и 1С",
-          c1t: "1. Пилот капстроя за 48 часов",
-          c1p: "Программа без сети и без сторонних пакетов проверяет архив смет и актов КС-2 и выдаёт отчёт финансовому директору и протокол для 1С.",
-          c2t: "2. Продажи крупным заказчикам",
-          c2p: "Выход на службы капстроя и внутреннего контроля, 3–5 годовых контрактов (15–25 млн ₽ в год) в 2027 году.",
-          c3t: "3. Требования службы безопасности",
-          c3p: "Данные остаются у заказчика, права на код у автора, распознавание сканов в следующей версии тоже работает у заказчика.",
-          foot: "Проверо.Строй · корпоративные пилоты"
+          cover: "МТС StartUp Hub",
+          part: "Что предлагаем",
+          title: "Проверим архив вашей стройки за 48 часов. В ERP и 1С ничего менять не нужно",
+          asks: [
+            ["Пилот на вашем архиве", "Обезличенные смета и акты КС-2 одного объекта. Финансовый директор получит отчёт, 1С — протокол: платить или остановить."],
+            ["Выход на службы капстроя", "Познакомьте нас с теми, кто принимает работы и платит за них. Цель на 2027 год — 3–5 годовых контрактов на 15–25 млн ₽ в год."],
+            ["Ваша служба безопасности", "Программа работает без интернета, данные остаются у вас. Исходный код открыт для оценки."]
+          ]
         }
       };
 
-      // Only the Academy deck has the request slide; the deck for «1С / AI StartUP Challenge»
-      // (pitch-1c.html) shares the slide machinery below and has no request to swap.
-      const hasRequest = Boolean(document.getElementById("s12-kicker"));
-
-      function applyTarget(key) {
-        if (!hasRequest) {
-          return;
-        }
-        const cfg = TARGETS[key] || TARGETS.mik;
-        document.getElementById("s12-kicker").textContent = cfg.kicker;
-        document.getElementById("s12-title").textContent = cfg.title;
-        document.getElementById("s12-c1-t").textContent = cfg.c1t;
-        document.getElementById("s12-c1-p").textContent = cfg.c1p;
-        document.getElementById("s12-c2-t").textContent = cfg.c2t;
-        document.getElementById("s12-c2-p").textContent = cfg.c2p;
-        document.getElementById("s12-c3-t").textContent = cfg.c3t;
-        document.getElementById("s12-c3-p").textContent = cfg.c3p;
-        document.getElementById("s12-foot").textContent = cfg.foot;
+      const target = ASKS[new URLSearchParams(window.location.search).get("target")];
+      if (target && document.getElementById("ask-title")) {
+        document.getElementById("cover-part").textContent = target.cover;
+        document.getElementById("ask-part").textContent = target.part;
+        document.getElementById("ask-title").textContent = target.title;
+        target.asks.forEach(function (ask, i) {
+          document.getElementById("ask-" + (i + 1) + "-title").textContent = ask[0];
+          document.getElementById("ask-" + (i + 1) + "-text").textContent = ask[1];
+        });
       }
-
-      // The public deck shows the Academy request; other programs get theirs through ?target= when the
-      // PDFs are printed (scripts/export_pitch_pdf.py), so the menu is optional.
-      const initialTarget = new URLSearchParams(window.location.search).get("target");
-      const startTarget = initialTarget && TARGETS[initialTarget] ? initialTarget : "mik";
-      if (selTarget) {
-        selTarget.value = startTarget;
-        selTarget.addEventListener("change", function () { applyTarget(selTarget.value); });
-      }
-      applyTarget(startTarget);
 
       let current = 0;
 
@@ -98,9 +66,13 @@
       btnPrev.addEventListener("click", function () { show(current - 1); });
       btnNext.addEventListener("click", function () { show(current + 1); });
 
+      function showAll(all) {
+        document.body.classList.toggle("mode-all", all);
+        document.getElementById("mode-name").textContent = all ? "По 1 слайду" : "Все слайды";
+      }
+
       btnMode.addEventListener("click", function () {
-        document.body.classList.toggle("mode-all");
-        btnMode.textContent = document.body.classList.contains("mode-all") ? "По 1 слайду (G)" : "Все слайды (G)";
+        showAll(!document.body.classList.contains("mode-all"));
       });
 
       btnFs.addEventListener("click", function () {
@@ -138,4 +110,6 @@
       });
 
       show(0);
+      // On a phone the deck is a page to scroll: the slides stand one under another.
+      if (window.matchMedia("screen and (max-width: 600px)").matches) { showAll(true); }
     })();

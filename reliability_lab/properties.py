@@ -1,10 +1,11 @@
 """What must hold for any package, whatever is in it: the promises of docs/FORMAL_MODEL.md as checks.
 
 `contract_violations`, `line_money_violations` and `tolerance_violations` look at one answer.
-`relation_violations` asks the core again in a way that must not matter: the files in another order,
-a host program with decimal settings of its own, the acts month by month instead of all at once, and
-`copy_violations` asks it about the anonymized copy of the package. Such a question needs no expected
-answer, so it holds the core to account where nobody has worked one out.
+`estimate_violations` changes a figure of the estimate and sees who notices. `relation_violations` asks the core again in a way that must not matter: the files in another order,
+a host program with decimal settings of its own, the acts month by month instead of all at once, dates
+for the acts that have none. `copy_violations` asks it about the anonymized copy of the package. Such a
+question needs no expected answer, so it holds the core to account where nobody has worked one out.
+`lot_violations` draws what to measure of a package that is fine to pay, and has the notary repeat it.
 
 `run_reference_suite` puts random packages (reliability_lab/packages.py) through all of this and
 through the reference model (reliability_lab/oracle.py). Run it on its own for a longer check:
@@ -16,16 +17,19 @@ from __future__ import annotations
 
 import argparse
 import decimal
+import json
 import random
 import re
 import sys
+import xml.etree.ElementTree as ET  # nosec B405
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
-from provero.act import ActEntry, ParsedKS2Act, in_order_of_events, parse_ks2_act_full
+from provero.act import ParsedKS2Act, parse_ks2_act_full
 from provero.anonymizer import ConstructionAnonymizer
 from provero.audit import ConstructionAuditResult, audit_construction_package
 from provero.estimate import parse_estimate_full
@@ -33,8 +37,11 @@ from provero.grades import grade_key
 from provero.journal import JournalRow, rows_of_mapping
 from provero.keys import act_key
 from provero.linking import EstimateIndex
-from provero.strict_xml import text_sha256
-from provero.unit_normalizer import common_base
+from provero.lot import CURRENCIES, WHOLE, Rates, chances_of, draw, make_list
+from provero.notary import verify_lot_independently
+from provero.order import ActEntry, in_order_of_events
+from provero.strict_xml import parse_xml, text_sha256
+from provero.unit_normalizer import common_base, parse_unit
 from reliability_lab.oracle import disagreements
 from reliability_lab.packages import random_package
 
@@ -45,9 +52,12 @@ _GRADE_FINDINGS = {"MATERIAL_SUBSTITUTION", "STORNO_MATERIAL_MISMATCH", "GRADE_A
 _ON_TOP = {"VAT_MISMATCH", "ACT_TOTAL_MISMATCH"}
 _CENT = Decimal("0.01")
 _ZERO = Decimal("0")
+# The figures of an estimate that are labels and no part of a price.
+_LABELS = {"number", "objectId", "code"}
 # How a customer may multiply the prices and move the dates of a copy.
 _PRICE_SCALES = tuple(map(Decimal, ("0.2", "0.5", "0.8", "1", "1.07", "1.5", "3")))
 _DAYS = (0, 30, 90)
+_FIRST_DAY = date(2025, 11, 1)  # of the acts that get a date to see what it changes
 # A host program that rounds up to six digits and lets nothing be rounded in silence.
 _HOST = decimal.Context(prec=6, rounding=decimal.ROUND_UP, traps=[decimal.Inexact, decimal.FloatOperation])
 
@@ -211,6 +221,33 @@ def tolerance_violations(gge: str, acts: Sequence[str], res: ConstructionAuditRe
     return found
 
 
+def estimate_violations(gge: str, rng: random.Random) -> list[str]:
+    """A figure of a plain estimate that could be any other, and nobody would be told (theorem 3).
+
+    The figure gets another value. Then the volume or the price is another one, or the estimate is
+    refused, or the figure is among those named as unread."""
+    root = parse_xml(gge)
+    places = [
+        (element, name) for element in root.iter() for name, value in element.attrib.items()
+        if re.fullmatch(r"\d+(\.\d+)? ?%?", value) and float(value.strip(" %")) not in (0, 1)
+        # A base price beside the current one is of another level of prices: they do not compare.
+        and name not in _LABELS and not (name == "basePrice" and "unitPrice" in element.attrib)
+    ]  # fmt: skip
+    if not places:
+        return []
+    element, name = rng.choice(places)
+    before = parse_estimate_full(gge)
+    named = {*before.unread, *(figure for item in before.items.values() for figure in item.unread)}
+    if name in {figure.rpartition(".")[2] for figure in named}:
+        return []
+    element.set(name, str(2 * Decimal(element.attrib[name].strip(" %")) + 3))
+    try:
+        after = parse_estimate_full(ET.tostring(root, encoding="unicode"))
+    except ValueError:
+        return []
+    return [f"the figure {name} of the estimate decides nothing and is not named"] if after == before else []
+
+
 # --- one question asked in several ways ---------------------------------------------------------------
 
 
@@ -231,19 +268,18 @@ def relation_violations(
         if answer_of(audit_construction_package(gge, list(acts), **settings)) != answer_of(res):
             found.append("the answer depends on the decimal settings of the host program")
 
-    # The order of files: the verdict never depends on it, and between dated acts nothing does.
+    # The order of files decides nothing: what the acts say of themselves does.
     order = list(acts)
     while order == list(acts) and len(set(acts)) > 1:
         rng.shuffle(order)
     other = audit_construction_package(gge, order, **settings)
-    # Of two acts with one number the first is checked, so another order checks another of the two.
-    all_checked = not any(f.finding_type == "DUPLICATE_ACT_ID" for f in res.findings)
     if other.verdict != res.verdict:
         found.append(f"the files in another order give {other.verdict} instead of {res.verdict}")
-    elif all_checked and Counter(other.not_checked) != Counter(res.not_checked):
-        found.append("the files in another order leave other things unchecked")
-    elif all(act.act_date is not None for act in read) and _named(other) != _named(res):
-        found.append("the files of dated acts in another order give other findings")
+    elif wherever_the_files_stand(other) != wherever_the_files_stand(res):
+        found.append("the files in another order give another answer")
+    # Of two acts with one number the first is checked, and a date may make another one the first.
+    if not any(f.finding_type == "DUPLICATE_ACT_ID" for f in res.findings):
+        found += _date_violations(gge, entries, res, rng, settings)
 
     corrected = {act_key(act.ref_act_id) for act in read if act.is_storno}
     spare = [
@@ -261,13 +297,63 @@ def relation_violations(
     return found
 
 
-def _named(res: ConstructionAuditResult) -> Counter[tuple[object, ...]]:
-    """The findings as a set; a file that is no act is named by its place, and the place has moved."""
-    return Counter(
-        ("" if f.finding_type == "MALFORMED_XML" else f.act_id, f.line_no, f.finding_type, f.overpayment_rub,
-         f.detail)
-        for f in res.findings
-    )  # fmt: skip
+def wherever_the_files_stand(res: ConstructionAuditResult) -> dict[str, Any]:
+    """The whole answer, except that a file that is no act is named by its place among the files."""
+    out = answer_of(res)
+    unread = [f for f in out["findings"] if f["finding_type"] == "MALFORMED_XML"]
+    out["findings"] = [f for f in out["findings"] if f not in unread]
+    return out | {"unread": sorted(f["detail"] for f in unread)}
+
+
+def _date_violations(
+    gge: str,
+    entries: list[ActEntry],
+    res: ConstructionAuditResult,
+    rng: random.Random,
+    settings: Mapping[str, Any],
+) -> list[str]:
+    """Where a date would change the findings and the answer does not ask for it, or asks in vain.
+
+    The VAT rate follows the date by law, so the VAT row and the total with VAT are left aside.
+    """
+    in_turn = [(text, act) for _, text, act in in_order_of_events(entries) if isinstance(act, ParsedKS2Act)]
+    asked = {gap.act_id for gap in res.not_checked if gap.kind == "NO_ACT_DATE"}
+
+    def findings_on(days: Sequence[date | None]) -> ConstructionAuditResult:
+        texts = [_on_day(text, day) for (text, _), day in zip(in_turn, days, strict=True)]
+        return audit_construction_package(gge, texts, **settings)
+
+    def of_the_lines(answer: ConstructionAuditResult) -> Counter[tuple[str, int, str, Decimal]]:
+        return Counter(
+            (f.act_id, f.line_no, f.finding_type, f.overpayment_rub)
+            for f in answer.findings if f.gge_code not in ("ACT-VAT", "ACT-GROSS", "N/A")
+        )  # fmt: skip
+
+    if not asked and any(act.act_date is None for _, act in in_turn):
+        days = [act.act_date or _FIRST_DAY + timedelta(rng.randint(0, 120)) for _, act in in_turn]
+        if of_the_lines(findings_on(days)) != of_the_lines(res):
+            return ["a date changes the findings, and the answer does not ask for it"]
+    ordinary = [act for _, act in in_turn if act.act_id in asked and not act.is_storno]
+    if not ordinary:
+        return []
+    # The first of the acts takes what the estimate has left, and the last one what the others leave.
+    one, excess = rng.choice(ordinary), []
+    for end in (0, len(in_turn) + 1):
+        turns = [end if act is one else turn for turn, (_, act) in enumerate(in_turn, start=1)]
+        answer = findings_on([_FIRST_DAY + timedelta(turn) for turn in turns])
+        excess.append({
+            (f.line_no, f.detail.partition(" by +")[2])
+            for f in answer.findings if f.act_id == one.act_id and f.finding_type == "DOUBLE_BILLING"
+        })  # fmt: skip
+    return ["the answer asks for a date that changes nothing"] if excess[0] == excess[1] else []
+
+
+def _on_day(text: str, day: date | None) -> str:
+    """The same XML act drawn up on this day, or without a day."""
+    before, tag, rest = text.partition("<KS2Act")
+    root, end, lines = rest.partition(">")
+    root = re.sub(' date="[^"]*"', "", root)
+    return before + tag + (f' date="{day}"' if day is not None else "") + root + end + lines
 
 
 def _month_by_month(
@@ -296,7 +382,7 @@ def _month_by_month(
         if month.verdict != "VERIFIED":
             break  # it is not accepted, and the package counts its volume
         rows += [
-            JournalRow(line.code, line.billed_qty, line.section, line.estimate_position, unit=line.unit)
+            JournalRow(line.code, line.billed_qty, line.section, line.estimate_position, line.name, line.unit)
             for line in act.lines
         ]
         accepted.add(act.act_id)
@@ -319,9 +405,10 @@ def copy_violations(
     if "known_prior_act_ids" in settings and settings["known_prior_act_ids"] is not None:
         settings["known_prior_act_ids"] = set(known)
     copy = audit_construction_package(estimate, copies, **settings)
-    # The rate and the day of acceptance that only 1C knows are not in the copy: the VAT row of an act
-    # of a few roubles may then get another answer.
-    aside = {"VAT_MISMATCH"} if settings.get("vat_rate_pct") or settings.get("accepted_on") else set()
+    # The rate and the day of acceptance that only 1C knows are not in the copy: the VAT row and the total
+    # with VAT of an act of a few roubles may then get another answer.
+    known_to_1c = settings.get("vat_rate_pct") or settings.get("accepted_on")
+    aside = {"ACT-VAT", "ACT-GROSS"} if known_to_1c else set()
     number = {text_sha256(text): str(place) for place, text in enumerate(acts)}
     number |= {text_sha256(text): str(place) for place, text in enumerate(copies)}
     ids = {act_key(str(a["act_id"])): number[str(a["sha256"])] for r in (res, copy) for a in r.checked_acts}
@@ -329,7 +416,7 @@ def copy_violations(
     def shape(answer: ConstructionAuditResult) -> Counter[tuple[str, str, int, str]]:
         return Counter(
             (f.finding_type, ids.get(act_key(f.act_id), ""), f.line_no, f.gge_code)
-            for f in answer.findings if f.finding_type not in aside
+            for f in answer.findings if f.gge_code not in aside
         )  # fmt: skip
 
     lost, new = shape(res) - shape(copy), shape(copy) - shape(res)
@@ -383,6 +470,99 @@ def model_match_violations(
     return found + [f"with confirmed matches: {problem}" for problem in problems]
 
 
+def lot_violations(
+    gge: str, acts: Sequence[str], res: ConstructionAuditResult, rng: random.Random, **settings: Any
+) -> list[str]:
+    """Where a lot of the package breaks what theorems 11-13 rest on.
+
+    1. Only a package that is fine to pay, with its journal, goes to a lot.
+    2. The money on the contractor's word is that of the volumes billed since the start of the works.
+    3. The notary draws the same positions by code of its own, and as many of them as the chances give.
+    4. Acts billed one after another, with a lot for each, put every volume on the word once.
+    """
+    journal = settings.pop("prior_ks6a_cumulative")
+    limit = Decimal(rng.choice((1, 50, 1_000, 100_000)))
+    terms: dict[str, Any] = {"registered": _FIRST_DAY, "limit_rub": limit}
+    try:
+        lot = make_list(gge, list(acts), journal, **terms, **settings)
+    except ValueError as refusal:
+        lots = "journal has volumes the lot cannot place", "leave no new money"
+        fit = res.verdict == "VERIFIED" and journal is not None
+        return [f"no lot of a package fine to pay: {refusal}"] if fit and not any(
+            words in str(refusal) for words in lots
+        ) else []  # fmt: skip
+    if res.verdict != "VERIFIED" or journal is None:
+        return ["a lot of a package that is not fine to pay"]
+    found: list[str] = []
+    items = parse_estimate_full(gge).items
+    worth = sum(
+        Fraction(volume)
+        / Fraction(parse_unit(items[key].unit).scale_to_base)
+        * Fraction(items[key].unit_price)
+        for key, volume in res.volumes.items()
+    )
+    rows = lot["Список"]["Позиции"]
+    if not 0 <= Fraction(lot["Список"]["ИтогоНаСловеРуб"]) - worth < Fraction(len(rows), 100):
+        found.append(f"{lot['Список']['ИтогоНаСловеРуб']} roubles on the word, and billed {float(worth):.4f}")
+    found += _draw_violations(lot, rng)
+    entries = [(place, text, parse_ks2_act_full(text)) for place, text in enumerate(acts, start=1)]
+    if not found and not any(act.is_storno for _, _, act in entries):
+        found += _lot_by_lot(gge, entries, journal, terms, settings, rng)
+    return found
+
+
+def _draw_violations(lot: dict[str, Any], rng: random.Random) -> list[str]:
+    """The lot drawn by rates made up here: what the notary has against it."""
+    rub = {name: f"{rng.randrange(10**4, 2 * 10**6) / 10**4:.4f}" for name in CURRENCIES}
+    drawn = draw(lot, Rates(_FIRST_DAY + timedelta(days=rng.randint(2, 12)), rub))
+    answer = verify_lot_independently(json.dumps(drawn, ensure_ascii=False))
+    mean = Fraction(sum(chances_of(lot["Список"])), WHOLE)
+    taken = len(drawn["Жребий"]["ПозицииКОбмеру"])
+    found = [f"the notary against a lot: {problem}" for problem in answer.violations]
+    return found if abs(taken - mean) < 1 else [*found, f"{taken} drawn, {float(mean):.3f} on average"]
+
+
+def _lot_by_lot(
+    gge: str,
+    entries: Sequence[tuple[int, str, ParsedKS2Act]],
+    journal: Any,
+    terms: Mapping[str, Any],
+    settings: Mapping[str, Any],
+    rng: random.Random,
+) -> list[str]:
+    """Each act with a lot of its own, after the lot of the act before it."""
+    if isinstance(journal, Mapping):
+        journal = rows_of_mapping(journal, EstimateIndex(parse_estimate_full(gge).items))
+    rows, accepted = list(journal), set(settings.get("known_prior_act_ids") or ())
+    lot: dict[str, Any] | None = None
+    on_word: Counter[str] = Counter()
+    for _, text, act in in_order_of_events(list(entries)):
+        assert isinstance(act, ParsedKS2Act)
+        now = {**settings, "known_prior_act_ids": accepted}
+        try:
+            this = make_list(gge, [text], rows, after=lot, **terms, **now)
+        except ValueError as refusal:
+            if "leave no new money" not in str(refusal):
+                return [f"no lot of act {act.act_id} in its month: {refusal}"]
+        else:
+            for row in this["Список"]["Позиции"]:
+                on_word[row["КодСметы"]] += Fraction(row["ОбъемНаСлове"])  # type: ignore[assignment]
+            lot = draw(this, Rates(_FIRST_DAY + timedelta(days=2), dict.fromkeys(CURRENCIES, "1.0000")))
+        rows += [
+            JournalRow(line.code, line.billed_qty, line.section, line.estimate_position, line.name, line.unit)
+            for line in act.lines
+        ]
+        accepted.add(act.act_id)
+    billed = {} if lot is None else {
+        row["КодСметы"]: Fraction(row["ОбъемСНачала"]) for row in lot["Список"]["Позиции"]
+    }  # fmt: skip
+    return (
+        []
+        if on_word == billed
+        else ["the lots of the acts one by one put a volume on the word twice or never"]
+    )
+
+
 def run_reference_suite(rng: random.Random, packages: int) -> dict[str, Any]:
     """Random packages through the core, the reference model and every promise above."""
     right = right_stopped = findings = broken = 0
@@ -397,10 +577,12 @@ def run_reference_suite(rng: random.Random, packages: int) -> dict[str, Any]:
             contract_violations(res, rerun, len(acts))
             + line_money_violations(acts, res)
             + tolerance_violations(gge, acts, res)
+            + estimate_violations(gge, rng)
             + disagreements(gge, acts, res, **settings)
             + relation_violations(gge, acts, res, rng, **settings)
             + copy_violations(gge, acts, res, rng, **settings)
             + model_match_violations(gge, acts, res, **settings)
+            + lot_violations(gge, acts, res, rng, **settings)
         )
         if package.right and res.findings:
             right_stopped += 1
@@ -428,13 +610,19 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     suite = run_reference_suite(random.Random(args.seed), args.packages)
     print(
-        f"{suite['packages']} random packages, {suite['right_packages']} of them right; "
+        f"{suite['packages']} random packages of seed {args.seed}, {suite['right_packages']} of them right; "
         f"{suite['findings_compared']} findings of {len(suite['packages_by_finding_type'])} types compared; "
         f"packages with a disagreement: {suite['packages_with_disagreements']}"
     )
     for example in suite["examples"]:
         print("  ", example)
-    return 1 if suite["packages_with_disagreements"] else 0
+    if suite["packages_with_disagreements"]:
+        print(
+            "The same packages again: "
+            f"python -m reliability_lab.properties --packages {args.packages} --seed {args.seed}"
+        )
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

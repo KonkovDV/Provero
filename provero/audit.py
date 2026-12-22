@@ -5,14 +5,15 @@ position has been billed so far, what the corrections have returned, and the sum
 a line breaks a rule is decided by the pure functions of provero/rules.py.
 
 Volume is counted over the whole package. The corrections come first: a correction gives volume back,
-and an act that bills it again is in order wherever the two files stand in the archive. So the answer
-«is the approved volume exceeded» does not depend on the order of the files, only which act is named
-does, and there the dates of the acts decide.
+and an act that bills it again is in order wherever the two files stand in the archive. Which act goes
+above the estimate is decided by their dates (provero/order.py); where a date is missing and could
+change that, the answer asks for it.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -20,12 +21,13 @@ from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
-from provero.act import ActEntry, KS2Line, ParsedKS2Act, in_order_of_events, parse_ks2_act_full
+from provero.act import KS2Line, ParsedKS2Act, parse_ks2_act_full
 from provero.estimate import EstimateItem, ParsedEstimate, parse_estimate_full
 from provero.figures import ZERO, ZERO_RUB, exact, to_kopeck
 from provero.journal import Journal, checked_journal, read_journal, volumes_text
 from provero.keys import act_key, code_key, is_rate_code
 from provero.linking import EstimateIndex
+from provero.order import ActEntry, in_order_of_events
 from provero.rules import (
     ABOVE_THE_LINES,
     GENERAL_VAT_RATES,
@@ -83,6 +85,7 @@ class NotChecked:
     kind: str
     act_id: str = ""
     lines: tuple[int, ...] = ()
+    names: tuple[str, ...] = ()  # of the figures of a document the program does not know
 
 
 @dataclass
@@ -121,6 +124,9 @@ class ConstructionAuditResult:
     # SHA-256 of the estimate text, and for every act checked its number, date, sums and SHA-256.
     estimate_sha256: str = ""
     checked_acts: list[dict[str, object]] = field(default_factory=list)
+    # What every position has been billed since the start of the works, the journal and these acts
+    # together, by its key and in base units. For provero/lot.py; the answer does not print it.
+    volumes: dict[str, Decimal] = field(default_factory=dict)
     llm_calls: int = 0
     elapsed_ms: float = 0.0
 
@@ -140,7 +146,13 @@ class ConstructionAuditResult:
             "prior_volumes_known": self.prior_volumes_known,
             "ks6a_not_in_estimate": list(self.ks6a_not_in_estimate),
             "not_checked": [
-                {"kind": gap.kind, "act_id": gap.act_id, "lines": list(gap.lines)} for gap in self.not_checked
+                {
+                    "kind": gap.kind,
+                    "act_id": gap.act_id,
+                    "lines": list(gap.lines),
+                    "names": list(gap.names),
+                }
+                for gap in self.not_checked
             ],
             "model_matches": list(self.model_matches),
             "estimate_sha256": self.estimate_sha256,
@@ -193,24 +205,43 @@ class _Reading(NamedTuple):
 
 class _Billed:
     """What an act that a correction of this package names bills of one position, and what has gone back.
-    Volumes are in base units."""
+    Volumes are in base units, and the two ledgers by the price of a base unit."""
 
     def __init__(self, lines: Sequence[tuple[Price, Decimal]] = ()) -> None:
         self.volume = sum((volume for _, volume in lines), ZERO)
         self.returned = ZERO
-        self._highest = dearest(price for price, _ in lines) if lines else None
-        self._left: dict[Decimal, Decimal] = {}  # not returned yet, by the price of a base unit
+        self.prices = [price for price, _ in lines]
+        self.at_price: dict[Decimal, Decimal] = {}
+        self._returned_at: dict[Decimal, Decimal] = {}
         for price, volume in lines:
-            self._left[price.each] = self._left.get(price.each, ZERO) + volume
+            self.at_price[price.each] = self.at_price.get(price.each, ZERO) + volume
+
+    @functools.cached_property
+    def highest(self) -> Price:
+        """The highest price of the position in the act, which has one if it bills the position."""
+        return dearest(self.prices)
 
     def paid(self, price: Price) -> Paid | None:
         """What a correction at this price is held to; None for a position the act does not bill."""
-        return self._highest and Paid(self._highest, self._left.get(price.each))
+        if not self.prices:
+            return None
+        if (billed := self.at_price.get(price.each)) is None:
+            return Paid(self.highest)
+        return Paid(self.highest, max(billed - self._returned_at.get(price.each, ZERO), ZERO))
 
     def give_back(self, price: Price, volume: Decimal) -> None:
+        """Count a correction's volume, a negative one, as returned."""
         self.returned -= volume
-        if (left := self._left.get(price.each)) is not None:
-            self._left[price.each] = max(left + volume, ZERO)
+        self._returned_at[price.each] = self._returned_at.get(price.each, ZERO) - volume
+
+
+class _Draw(NamedTuple):
+    """A line that draws on a volume other acts of the package may draw on too."""
+
+    work: _ActInWork
+    line_no: int
+    price: Price
+    volume: Decimal  # in base units, and never negative: a correction draws what it returns
 
 
 @dataclass
@@ -241,6 +272,10 @@ class _ActInWork(_File):
     model_matches: list[dict[str, object]] = field(default_factory=list)
     # The lines that do not name the grade of a material the estimate names it of.
     without_grade: list[int] = field(default_factory=list)
+    # The lines of the positions whose price is taken without some figures of the estimate, with these.
+    unread: dict[int, tuple[str, ...]] = field(default_factory=dict)
+    # The lines of an act without a date whose findings its date could change.
+    without_date: set[int] = field(default_factory=set)
 
 
 class _PackageAudit:
@@ -255,10 +290,12 @@ class _PackageAudit:
         accepted_acts: Iterable[str],
         matches: Mapping[str, Mapping[int, tuple[int, str]]],
         accepted_on: date | None,
+        journal_given: bool,
     ) -> None:
         self.estimate = estimate
         self.index = EstimateIndex(estimate.items)
         self.journal = read_journal(journal, self.index)
+        self.journal_given = journal_given
         self.risk_ratio = risk_ratio
         self.matches = matches
         self.accepted_on = accepted_on
@@ -285,6 +322,7 @@ class _PackageAudit:
                 self._check_line(work, at, line)
         for work in works:
             self._check_sums(work)
+        self._ask_for_dates(works)
         return self._result(files, works)
 
     def _add(
@@ -385,15 +423,15 @@ class _PackageAudit:
             work.model_matches.append(_match_record(line, item))
         if item is None:
             finding_type, detail = self.index.why_not_found(line)
-            self._add(work, Breach(finding_type, detail, max(asked, ZERO_RUB)), line.code, line.line_no)
+            self._add(work, Breach(finding_type, detail, max(asked, ZERO_RUB)), line.work, line.line_no)
             return
         worth = to_kopeck(line.billed_qty * line.unit_price)
         wrong_sum = line_arithmetic(line, worth)
         sizes = common_base(line.unit, item.unit)
         if sizes is None:
-            self._add(work, wrong_sum, line.code, line.line_no)
+            self._add(work, wrong_sum, line.work, line.line_no)
             left = asked if wrong_sum is None else asked - wrong_sum.rub
-            self._add(work, units_do_not_convert(line, item, left), line.code, line.line_no)
+            self._add(work, units_do_not_convert(line, item, left), line.work, line.line_no)
             return
         reading = _Reading(
             line,
@@ -406,6 +444,8 @@ class _PackageAudit:
         )
         if reading.grade is None and item.material_grade:
             work.without_grade.append(line.line_no)
+        if item.unread:
+            work.unread[line.line_no] = item.unread
         if work.act.is_storno:
             self._check_correction(work, reading)
         else:
@@ -414,7 +454,7 @@ class _PackageAudit:
     def _check_billed(self, work: _ActInWork, reading: _Reading) -> None:
         """A line of an ordinary act: price, volume and grade, each on what the rules before it left."""
         line, position, price, volume, worth, wrong_sum, grade = reading
-        approved, code, line_no = position.approved, line.code, line.line_no
+        approved, code, line_no = position.approved, line.work, line.line_no
         owed = line.claimed_total if wrong_sum is None else line.claimed_total - wrong_sum.rub
         dear = price_above(approved, price, volume, owed)
         if dear is not None:
@@ -437,7 +477,7 @@ class _PackageAudit:
     def _check_correction(self, work: _ActInWork, reading: _Reading) -> None:
         """A line of a correction: it returns volume only when its price, grade and volume hold."""
         line, position, price, volume, worth, wrong_sum, grade = reading
-        act, corrected, code, line_no = work.act, work.corrected, line.code, line.line_no
+        act, corrected, code, line_no = work.act, work.corrected, line.work, line.line_no
         approved, key = position.approved, position.approved.item.key
         billed = _Billed() if corrected is None else self._bill(corrected).setdefault(key, _Billed())
         paid = billed.paid(price)
@@ -457,9 +497,10 @@ class _PackageAudit:
         if self._add(work, correction_grade(grade, approved.item), code, line_no):
             return
         if corrected is None:
-            if self._add(
-                work, correction_within_volume(act, approved, volume, position.prior), code, line_no
-            ):
+            too_much = correction_within_volume(
+                act, approved, volume, position.prior, journal_given=self.journal_given
+            )
+            if self._add(work, too_much, code, line_no):
                 return
             position.prior += volume
         else:
@@ -492,15 +533,19 @@ class _PackageAudit:
         """What an act of this package bills, by position: read once, for the first correction of it."""
         if work.bill is None:
             lines: dict[str, list[tuple[Price, Decimal]]] = {}
-            for at, line in enumerate(work.act.lines, start=1):
-                item = self.index.find_line(line) or self._confirmed(work, at, line)
-                sizes = common_base(line.unit, item.unit) if item is not None else None
-                if item is None or sizes is None:
-                    continue
-                billed = Price(line.unit_price, sizes[0]), line.billed_qty * sizes[0]
-                lines.setdefault(item.key, []).append(billed)
+            for line, item, size in self._placed(work):
+                lines.setdefault(item.key, []).append((Price(line.unit_price, size), line.billed_qty * size))
             work.bill = {key: _Billed(of_position) for key, of_position in lines.items()}
         return work.bill
+
+    def _placed(self, work: _ActInWork) -> Iterator[tuple[KS2Line, EstimateItem, Decimal]]:
+        """The lines of an act that can be compared with the estimate: each with its position and the
+        size of its unit in base units."""
+        for at, line in enumerate(work.act.lines, start=1):
+            item = self.index.find_line(line) or self._confirmed(work, at, line)
+            sizes = common_base(line.unit, item.unit) if item is not None else None
+            if item is not None and sizes is not None:
+                yield line, item, sizes[0]
 
     def _doubt_journal(self, work: _ActInWork, line: KS2Line, position: _Position) -> bool:
         """R-21: the journal states a volume for the work this line bills, and it could not be counted.
@@ -517,8 +562,8 @@ class _PackageAudit:
             if item.key in journal.other_unit:
                 breach = journal_unit_does_not_convert(item, volumes_text(journal.other_unit[item.key]))
                 self._add(work, breach, item.code, act_id="KS6A")
-        # Journal rows without a code that no position takes may be this very work.
-        nameless = bool(journal.nameless) and not is_rate_code(line.code)
+        # Journal rows that no position takes may be this very work, unless rate codes tell them apart.
+        nameless = bool(journal.nameless) and not (is_rate_code(line.code) and item.code)
         if nameless and not self._doubted_nameless:
             self._doubted_nameless = True
             self._add(work, journal_volume_nameless(volumes_text(journal.nameless)), "--", act_id="KS6A")
@@ -542,6 +587,45 @@ class _PackageAudit:
             else:  # no VAT row: the total holds no VAT, or the VAT at the act's rate
                 sums = [base] if rate is None else [base, base + vat_of(base, rate)]
             self._add(work, act_gross(act.printed_gross, sums), "ACT-GROSS")
+
+    # --- acts without a date ---
+
+    def _ask_for_dates(self, works: Sequence[_ActInWork]) -> None:
+        """Name the lines of undated acts whose findings a date could change.
+
+        Acts of a package share volumes: the ordinary ones what the estimate has left of a position,
+        the corrections what the act they name bills of it, or what the journal holds of it for an
+        earlier act. While there is enough for all, their order decides nothing. When there is not, the
+        later act goes without, and an undated one may be the later or the earlier (theorem 5 of
+        docs/FORMAL_MODEL.md).
+        """
+        if all(work.act.act_date is not None for work in works):
+            return
+        # By position, and by the act whose volume the lines move: an ordinary act its own («»), a
+        # correction that of the act it names.
+        draws: dict[tuple[str, bool, str], list[_Draw]] = {}
+        for work in works:
+            of = "" if work.corrected is None else work.corrected.act_id
+            for line, item, size in self._placed(work):
+                volume = (line.billed_qty * size).copy_abs()
+                draw = _Draw(work, line.line_no, Price(line.unit_price, size), volume)
+                draws.setdefault((item.key, work.act.is_storno, of), []).append(draw)
+        for (key, returns, _), asking in draws.items():
+            position, corrected = self._positions[key], asking[0].work.corrected
+            if not returns:
+                before = position.volume - _volume_of(asking)
+                _share(max(position.approved.limit, position.prior) - before, asking)
+            elif corrected is None:
+                _share(self.journal.volumes.get(key, ZERO), asking)
+            else:
+                billed = self._bill(corrected)[key]
+                _share(billed.volume, asking)
+                # At a price of its own the act has only so much, and the rest is held to the highest.
+                for price, there in billed.at_price.items():
+                    alike = [draw for draw in asking if draw.price.each == price]
+                    rest = _volume_of(alike) - there
+                    if any(draw.price.differs_from(billed.highest, rest) for draw in alike):
+                        _share(there, alike)
 
     # --- the result ---
 
@@ -575,7 +659,21 @@ class _PackageAudit:
             not_checked=[gap for work in works for gap in _not_checked(work)],
             model_matches=[match for work in works for match in work.model_matches],
             checked_acts=[_act_record(work) for work in works],
+            volumes=self.journal.volumes | {key: place.volume for key, place in self._positions.items()},
         )
+
+
+def _volume_of(draws: Iterable[_Draw]) -> Decimal:
+    return sum((draw.volume for draw in draws), ZERO)
+
+
+def _share(there: Decimal, asking: Sequence[_Draw]) -> None:
+    """Mark the undated acts among those that ask together for more of a volume than there is."""
+    drawing = [draw for draw in asking if draw.volume]
+    if len({draw.work.act_id for draw in drawing}) > 1 and ZERO < there < _volume_of(drawing):
+        for work, line_no, *_ in drawing:
+            if work.act.act_date is None:
+                work.without_date.add(line_no)
 
 
 def _match_record(line: KS2Line, item: EstimateItem) -> dict[str, object]:
@@ -592,6 +690,11 @@ def _match_record(line: KS2Line, item: EstimateItem) -> dict[str, object]:
 def _not_checked(work: _ActInWork) -> Iterator[NotChecked]:
     """What an act does not say, and so the rule that would have looked at it."""
     act, rate = work.act, work.vat_rate
+    if work.without_date:
+        yield NotChecked("NO_ACT_DATE", act.act_id, tuple(sorted(work.without_date)))
+    if work.unread:
+        names = dict.fromkeys(name for of_line in work.unread.values() for name in of_line)
+        yield NotChecked("FIGURE_NOT_READ", act.act_id, tuple(work.unread), tuple(names))
     if work.without_grade:
         yield NotChecked("GRADE_NOT_STATED", act.act_id, tuple(work.without_grade))
     if act.printed_total is None and act.printed_gross is None:
@@ -686,14 +789,26 @@ def _checked(
         accepted_acts=accepted_acts or (),
         matches=matches,
         accepted_on=accepted_on,
+        journal_given=journal is not None,
     ).run(entries)
     result.prior_volumes_known = journal is not None
+    result.not_checked[:0] = _not_checked_in_any(estimate, journal, accepted_acts)
+    return result
+
+
+def _not_checked_in_any(
+    estimate: ParsedEstimate, journal: Journal | None, accepted_acts: Iterable[str] | None
+) -> Iterator[NotChecked]:
+    """What the documents of the package leave unsaid for all its acts."""
+    if journal is None:
+        yield NotChecked("NO_JOURNAL")
     if accepted_acts is None and (journal is None or len(journal)):
         # An empty journal says that there were no earlier acts, and then there is no list to ask for.
-        result.not_checked.insert(0, NotChecked("NO_ACCEPTED_ACTS"))
-    if journal is None:
-        result.not_checked.insert(0, NotChecked("NO_JOURNAL"))
-    return result
+        yield NotChecked("NO_ACCEPTED_ACTS")
+    if estimate.total_apart:
+        yield NotChecked("ESTIMATE_TOTAL_APART")
+    if estimate.unread:
+        yield NotChecked("FIGURE_NOT_READ", names=estimate.unread)
 
 
 @exact
