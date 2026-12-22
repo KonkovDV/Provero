@@ -14,14 +14,14 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import MAX_EMAX, MIN_EMIN, Context, Decimal
 from functools import lru_cache
 from importlib import resources
 
 from provero.gge_parser import EstimateItem
-from provero.unit_normalizer import conversion_factor, parse_unit
+from provero.unit_normalizer import common_base, parse_unit
 
 Vector = tuple[float, ...]
 Scorer = Callable[[Sequence[str], Sequence[str]], list[list[float]]]
@@ -96,7 +96,7 @@ def load_policy(method: str) -> Policy | None:
     return Policy(**rule) if rule else None
 
 
-def candidates_from(items: dict[str, EstimateItem]) -> list[Candidate]:
+def candidates_from(items: Mapping[str, EstimateItem]) -> list[Candidate]:
     return [
         Candidate(key=i.key, code=i.code, name=i.name, unit=i.unit, section=i.section, position=i.position)
         for i in items.values()
@@ -125,7 +125,7 @@ def unit_compatible(act_unit: str, estimate_unit: str) -> bool:
             return True
     except ValueError:  # «0 м3», a multiplier beyond a million: the unit is not read
         return True
-    return conversion_factor(act_unit, estimate_unit) is not None
+    return common_base(act_unit, estimate_unit) is not None
 
 
 def trigram_scorer(queries: Sequence[str], names: Sequence[str]) -> list[list[float]]:

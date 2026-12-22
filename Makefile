@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: astra-check scale speed differential install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
+.PHONY: astra-check scale speed differential mutation install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
 	site site-check examples deck submission docker-smoke hooks clean
 
 # Tools only from hash-pinned locks, the package itself on top without dependencies (requirements/README.md).
@@ -22,7 +22,7 @@ lint:
 	$(PYTHON) -m ruff format --check provero provero_ai reliability_lab tests scripts
 
 types:
-	$(PYTHON) -m mypy provero provero_ai
+	$(PYTHON) -m mypy provero provero_ai reliability_lab
 
 security:
 	$(PYTHON) -m bandit -r provero provero_ai -ll -q
@@ -45,9 +45,16 @@ speed:
 
 # Every result and error of this tree against an earlier revision, on one corpus of inputs:
 # reliability_lab/reports/differential/<base>..<head>.md. Usage: make differential BASE=<revision>
-# [HEAD=<revision>] [EXPECT="<finding types a change adds, space-separated>"].
+# [HEAD=<revision>] [EXPECT="<finding types a change adds, space-separated>"] [NEW="<result fields it adds>"]
+# [MODEL=1]: every changed answer is held to the reference model of the later revision.
 differential:
-	$(PYTHON) -m reliability_lab.differential --base $(BASE) $(if $(HEAD),--head $(HEAD)) $(foreach t,$(EXPECT),--expect $(t))
+	$(PYTHON) -m reliability_lab.differential --base $(BASE) $(if $(HEAD),--head $(HEAD)) $(foreach t,$(EXPECT),--expect $(t)) \
+		$(foreach f,$(NEW),--new-field $(f)) $(if $(MODEL),--reference-model)
+
+# Every small mistake in the core made in turn, and who notices it (a few minutes in four processes):
+# reliability_lab/reports/MUTATION_REPORT.md.
+mutation:
+	$(PYTHON) -m reliability_lab.mutation --out-dir reliability_lab/reports
 
 # Rewrites reliability_lab/reports/: the p95 the texts quote changes with it (make evidence shows where).
 lab-report:

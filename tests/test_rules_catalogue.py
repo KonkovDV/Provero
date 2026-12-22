@@ -15,8 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from provero.gge_parser import audit_construction_package, grade_above
+from provero.gge_parser import audit_construction_package, grade_above, parse_ks2_act_full
 from provero.report_generator import _finding_label_ru
+from provero.rules import RULES as REGISTRY
+from provero.unit_normalizer import common_base
+from reliability_lab.properties import tolerance_bound
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE = (ROOT / "docs" / "RULES.md").read_text(encoding="utf-8")
@@ -31,10 +34,13 @@ GGE = (
 
 
 def _emitted_types() -> set[str]:
-    source = (ROOT / "provero" / "gge_parser.py").read_text(encoding="utf-8")
-    return set(re.findall(r'finding_type="([A-Z0-9_]+)"', source)) | set(
-        re.findall(r'ftype = "([A-Z0-9_]+)"', source)
-    )
+    """Every finding type the core can answer with, read from the code that builds the findings."""
+
+    def named(module: str, by: str) -> set[str]:
+        return set(re.findall(by, (ROOT / "provero" / f"{module}.py").read_text(encoding="utf-8")))
+
+    breach = r'Breach\(\s*"([A-Z0-9_]+)"'
+    return named("rules", breach) | named("audit", breach) | named("linking", r'return "([A-Z0-9_]{6,})"')
 
 
 def test_every_rule_of_the_core_is_in_the_catalogue_once() -> None:
@@ -43,6 +49,7 @@ def test_every_rule_of_the_core_is_in_the_catalogue_once() -> None:
     assert set(catalogued) == _emitted_types()
     numbers = [number for number, _, _, _ in RULES]
     assert numbers == sorted(set(numbers)), "rule numbers must be unique and in order"
+    assert {ftype: number for number, ftype, _, _ in RULES} == {t: r.number for t, r in REGISTRY.items()}
 
 
 def test_every_rule_has_a_russian_name_in_the_report() -> None:
@@ -77,14 +84,31 @@ def test_a_broken_journal_is_a_finding() -> None:
         'qty="10" unitPrice="3250.00" total="32500.00"/></KS2Act>'
     )
     res = audit_construction_package(GGE, [act], prior_ks6a_cumulative={"GESN-01": Decimal("-5")})
-    assert [f.finding_type for f in res.findings] == ["MALFORMED_KS6A"]
-    assert res.verdict == "BLOCKED_MALFORMED"
+    assert [(f.finding_type, f.act_id, f.line_no) for f in res.findings] == [("MALFORMED_KS6A", "KS6A", 0)]
+    assert (res.verdict, res.acts_checked, res.acts_clean) == ("BLOCKED_MALFORMED", 1, 0)
+
+
+def test_an_unreadable_estimate_is_a_finding() -> None:
+    res = audit_construction_package("<GgeEstimate/>", ["<KS2Act/>", "<KS2Act/>"])
+    assert [(f.finding_type, f.act_id, f.line_no) for f in res.findings] == [("MALFORMED_XML", "ESTIMATE", 0)]
+    assert (res.verdict, res.acts_checked, res.acts_clean) == ("BLOCKED_MALFORMED", 2, 0)
 
 
 def test_an_empty_package_is_a_finding() -> None:
     res = audit_construction_package(GGE, [])
-    assert [f.finding_type for f in res.findings] == ["EMPTY_PACKAGE"]
-    assert res.verdict != "VERIFIED"
+    assert [(f.finding_type, f.act_id, f.line_no) for f in res.findings] == [("EMPTY_PACKAGE", "PACKAGE", 0)]
+    assert (res.verdict, res.acts_checked, res.acts_clean) == ("BLOCKED_MALFORMED", 0, 0)
+
+
+@pytest.mark.parametrize("rate", ["-0.01", "100.01"])
+def test_a_vat_rate_from_1c_is_a_share_of_the_price(rate: str) -> None:
+    with pytest.raises(ValueError, match=r"VatRate must be in \[0, 100\]"):
+        audit_construction_package(GGE, [], vat_rate_pct=Decimal(rate))
+
+
+@pytest.mark.parametrize("rate", ["0", "100"])
+def test_the_ends_of_the_range_of_vat_rates_are_rates(rate: str) -> None:
+    assert audit_construction_package(GGE, [], vat_rate_pct=Decimal(rate)).acts_checked == 0
 
 
 def test_a_better_grade_is_no_overpayment() -> None:
@@ -163,24 +187,22 @@ def test_a_correction_reverses_only_what_its_act_billed() -> None:
         known_prior_act_ids={"KS2-2025"},
     )
     assert earlier.verdict == "VERIFIED"
-    # The named act is in the package and also in the accepted list, and none of its lines found a
-    # position. It billed nothing, so a correction may take nothing back from it: the same answer as
-    # when one of its lines had found a position elsewhere in the estimate.
-    for lines in (["GESN-99"], ["GESN-99", "GESN-02"]):
-        named = "".join(
-            f'<Line lineNo="{n}" code="{code}" unit="м3" qty="10" unitPrice="100.00" total="1000.00"/>'
-            for n, code in enumerate(lines, start=1)
-        )
-        result = audit_construction_package(
-            gge,
-            [f'<KS2Act actId="KS2-2025" date="2025-12-20">{named}</KS2Act>', storno("ST-1", "GESN-01", 5)],
-            prior_ks6a_cumulative={"GESN-01": Decimal("100")},
-            known_prior_act_ids={"KS2-2025"},
-        )
-        assert [(f.act_id, f.finding_type) for f in result.findings] == [
-            ("KS2-2025", "UNKNOWN_CODE"),
-            ("ST-1", "STORNO_EXCEEDS_REF_ACT"),
-        ]
+    # The named act is in the package and also in the accepted list: it is not billed again (R-11), and
+    # the journal bounds the correction as for any accepted act.
+    result = audit_construction_package(
+        gge,
+        [old, storno("ST-1", "GESN-01", 5)],
+        prior_ks6a_cumulative={"GESN-01": Decimal("100")},
+        known_prior_act_ids={"KS2-2025"},
+    )
+    assert [(f.act_id, f.finding_type) for f in result.findings] == [("KS2-2025", "DUPLICATE_ACT_ID")]
+    assert result.storno_adjustments_applied == 1
+    # The named act billed a work the estimate does not have: there is no position to give back.
+    unknown = act("KS2-2025", "GESN-99", 10, 'date="2025-12-20"')
+    assert findings(unknown, storno("ST-1", "GESN-01", 5)) == [
+        ("KS2-2025", "UNKNOWN_CODE"),
+        ("ST-1", "STORNO_EXCEEDS_REF_ACT"),
+    ]
 
 
 def test_the_order_of_files_does_not_decide_a_correction() -> None:
@@ -244,40 +266,83 @@ def test_journal_volume_that_no_estimate_position_takes_stops_the_package() -> N
     assert [f.finding_type for f in split.findings] == ["DOUBLE_BILLING"]
 
 
+def _findings(gge: str, act: str) -> list[str]:
+    return [f.finding_type for f in audit_construction_package(gge, [act], prior_ks6a_cumulative={}).findings]
+
+
+def _above_the_estimate(gge: str, act: str, approved_price: str) -> tuple[Decimal, Decimal]:
+    """How far «Итого» stands above the cost of the act's volume, and how far theorem 4 lets it."""
+    parsed = parse_ks2_act_full(act)
+    [measure] = {common_base(line.unit, "м3") for line in parsed.lines}
+    assert measure is not None and parsed.printed_total is not None
+    volume = sum(line.billed_qty for line in parsed.lines) * measure[0]
+    bound = tolerance_bound([(line.billed_qty, *measure) for line in parsed.lines])
+    return parsed.printed_total - volume * Decimal(approved_price), Decimal(
+        bound.numerator
+    ) / bound.denominator
+
+
 def test_the_tolerances_add_up_to_the_stated_bound_and_no_more() -> None:
-    # docs/RULES.md: an act passes if it exceeds the estimate by at most
-    # sum(q * (0.01 + 0.01 / k)) + 1.00 + max(0.02, 0.005 * L). Build an act that takes every tolerance
-    # to the kopeck: it passes at exactly the bound, and one kopeck more anywhere is stopped.
+    # Theorem 4 of docs/FORMAL_MODEL.md: an act passes if «Итого» exceeds the estimate by at most
+    # sum(max(q * (0.01 + 0.01 * k), 0.02)) + 0.005 * L + 1.00 + max(0.02, 0.005 * L). Build an act that
+    # takes every tolerance to the kopeck: it passes, and one kopeck more anywhere is stopped.
     lines_count, qty, approved_price = 200, 10, Decimal("100.00")
-    gge = '<GgeEstimate objectId="OBJ-B"><Item code="X" unit="м3" qty="1000000" unitPrice="100.00"/></GgeEstimate>'
+    gge = '<GgeEstimate objectId="OBJ-B"><Item code="X1" unit="м3" qty="1000000" unitPrice="100.00"/></GgeEstimate>'
     price = approved_price + Decimal("0.02")  # R-02 at k = 1
     rows, claimed = [], Decimal("0")
     for n in range(lines_count):
         total = qty * price + (Decimal("0.02") if n < 50 else Decimal("0"))  # R-05 per line, R-06 per act
         claimed += total
         rows.append(
-            f'<Line lineNo="{n + 1}" code="X" unit="м3" qty="{qty}" unitPrice="{price}" total="{total}"/>'
+            f'<Line lineNo="{n + 1}" code="X1" unit="м3" qty="{qty}" unitPrice="{price}" total="{total}"/>'
         )
     printed = claimed + Decimal("0.005") * lines_count  # R-07
     act = f'<KS2Act actId="A" actTotal="{printed}">{"".join(rows)}</KS2Act>'
-    bound = lines_count * qty * Decimal("0.02") + Decimal("1.00") + Decimal("0.005") * lines_count
-
-    def findings(text: str) -> list[str]:
-        return [
-            f.finding_type for f in audit_construction_package(gge, [text], prior_ks6a_cumulative={}).findings
-        ]
-
-    assert findings(act) == []
-    assert printed - lines_count * qty * approved_price == bound == Decimal("42.00")
+    assert _findings(gge, act) == []
+    # Whole kopecks leave nothing to round, so the half a kopeck a line of the bound stays unused.
+    above, bound = _above_the_estimate(gge, act, "100.00")
+    assert (above, bound) == (Decimal("42.00"), Decimal("43.00"))
     # One kopeck more on the first line's price (its total follows), or on «Итого»: each is the one finding.
     first = rows[0]
     dearer_price = price + Decimal("0.01")
     dearer_line = first.replace(f'unitPrice="{price}"', f'unitPrice="{dearer_price}"').replace(
         f'total="{qty * price + Decimal("0.02")}"', f'total="{qty * dearer_price + Decimal("0.02")}"'
     )
-    assert findings(act.replace(first, dearer_line)) == ["PRICE_OVERCHARGE"]
+    assert _findings(gge, act.replace(first, dearer_line)) == ["PRICE_OVERCHARGE"]
     higher_total = act.replace(f'actTotal="{printed}"', f'actTotal="{printed + Decimal("0.01")}"')
-    assert findings(higher_total) == ["ACT_TOTAL_MISMATCH"]
+    assert _findings(gge, higher_total) == ["ACT_TOTAL_MISMATCH"]
+
+
+@pytest.mark.parametrize(
+    "unit, qty, price, dearer",
+    [
+        # A kopeck of the estimate counts a hundred times in the price of «100 м3»: k = 100.
+        ("100 м3", "3.0005", "10001.01", "10001.02"),
+        # A small volume of a dear unit: not the price but two kopecks on the whole line.
+        ("м3", "0.0523", "100.38", "100.39"),
+        # Lines whose cost is rounded up by almost half a kopeck each.
+        ("м3", "1.0000498", "100.02", "100.03"),
+    ],
+)
+def test_the_bound_is_reached_in_other_units_and_with_rounding(
+    unit: str, qty: str, price: str, dearer: str
+) -> None:
+    gge = '<GgeEstimate objectId="OBJ-B"><Item code="X1" unit="м3" qty="1000000" unitPrice="100.00"/></GgeEstimate>'
+
+    def act(price: str) -> str:
+        cost = (Decimal(qty) * Decimal(price)).quantize(Decimal("0.01"))
+        totals = [cost + (Decimal("0.02") if n < 50 else 0) for n in range(400)]
+        rows = "".join(
+            f'<Line lineNo="{n}" code="X1" unit="{unit}" qty="{qty}" unitPrice="{price}" total="{total}"/>'
+            for n, total in enumerate(totals, start=1)
+        )
+        return f'<KS2Act actId="A" actTotal="{sum(totals) + 2}">{rows}</KS2Act>'
+
+    assert _findings(gge, act(price)) == []
+    above, bound = _above_the_estimate(gge, act(price), "100.00")
+    # Four hundred lines reach the bound to within the parts of a kopeck nobody can bill.
+    assert bound - Decimal("0.01") * 400 < above <= bound
+    assert set(_findings(gge, act(dearer))) == {"PRICE_OVERCHARGE"}
 
 
 def test_a_journal_finding_does_not_make_the_act_unclean() -> None:

@@ -24,7 +24,7 @@ docker run --rm --read-only --network none -v "$PWD/flow:/flow" provero-mvk anon
   --out-dir /flow/anon --shift-days 90 --price-scale 0.8
 ```
 
-Названия, ИНН, телефоны, номера актов и код объекта заменяются кодами, даты сдвигаются, цены умножаются на коэффициент. Таблица замен нигде не сохраняется. Находки на обезличенном архиве те же, что на исходном, суммы — умноженные на коэффициент; это проверяет [tests/test_anonymizer_invariance.py](../tests/test_anonymizer_invariance.py). Сумма акта после масштабирования может пересечь порог подписи человеком (5 млн ₽), поэтому решение об оплате принимается по исходным файлам, а не по обезличенным.
+Названия, ИНН, телефоны, номера актов и код объекта заменяются кодами, даты сдвигаются, цены умножаются на коэффициент. Таблица замен нигде не сохраняется. Находки на обезличенном архиве те же, что на исходном, суммы — умноженные на коэффициент. Программа сверяет ответы на оригинал и на копию до записи файлов и отказывает, если они разошлись; доказательство — теорема 10 в [FORMAL_MODEL.md](FORMAL_MODEL.md). Сумма акта после масштабирования может пересечь порог подписи человеком (5 млн ₽), поэтому решение об оплате принимается по исходным файлам, а не по обезличенным.
 
 Заказчик передаёт нам копию папки `flow/anon` и сам решает, что в ней можно показать.
 
@@ -32,8 +32,8 @@ docker run --rm --read-only --network none -v "$PWD/flow:/flow" provero-mvk anon
 
 ```bash
 docker run --rm --read-only --network none -v "$PWD/flow:/flow" provero-mvk audit \
-  --gge /flow/anon/anon_estimate.xml --ks2 /flow/anon/anon_act_03.csv /flow/anon/anon_act_04.csv \
-  --ks6a /flow/anon/anon_ks6a.json --format 1c-json --out /flow/protocol.json \
+  --gge /flow/anon/estimate.xml --ks2 /flow/anon/act_001.csv /flow/anon/act_002.csv \
+  --ks6a /flow/anon/ks6a.json --format 1c-json --out /flow/protocol.json \
   --ledger-file /flow/journal.jsonl --report-md /flow/report.md --report-html /flow/report.html
 ```
 

@@ -1,7 +1,9 @@
 """Provero Reliability Lab runner (seed-reproducible 1,050-case internal test bench).
 
-Executes four continuous assurance suites against Provero MVP (closing F-14 with real
-Russian construction formats and zero-regex-overlap structural taint evasion cases):
+Every package of suite 1, and of the random packages of suite 5, is also checked by the reference
+model (oracle.py) and against the promises every answer must keep (properties.py).
+
+1,050 cases with a known right answer, and random packages the reference model answers:
 1. Construction Audit Corpus (600 packages: clean, double billing, material swap,
    unit mismatch incl. zero-scale & kompl/pcs, price/VAT/arithmetic distortions,
    malformed/XXE/duplicate-lineNo XML, and 80 real-format Russian adversarial cases
@@ -13,6 +15,8 @@ Russian construction formats and zero-regex-overlap structural taint evasion cas
    MChD, charter limit breach, two-keys/low-confidence/NaN fail-safe escalation).
 4. Merkle Evidence Ledger Tamper-Detection Suite (50 rogue DB-admin byte-mutation &
    truncation trials against exact RFC 6962 proofs).
+5. Reference model (random packages, not counted among the 1,050 cases): the core and a second,
+   independent implementation of the rules must agree on every finding to the kopeck.
 
 Outputs:
 - reliability_lab/reports/latest_benchmark.json
@@ -26,33 +30,28 @@ import json
 import math
 import platform
 import random
-import re
 import statistics
 import sys
 import time
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, CaMeLGuard, TaintedValue
 from provero.evidence_ledger import EvidenceEntry, MerkleEvidenceLedger
-from provero.gge_parser import (
-    ConstructionAuditResult,
-    ParsedKS2Act,
-    audit_construction_package,
-    code_key,
-    corrections_after_their_acts,
-    estimate_code_index,
-    estimate_position_index,
-    find_estimate_item,
-    grade_key,
-    parse_estimate_full,
-    parse_ks2_act_full,
-    text_sha256,
-)
+from provero.gge_parser import audit_construction_package
 from provero.mandat_engine import AuthorityPackage, evaluate_mandat
 from provero.tabular_io import tabular_ks2_to_xml
+from reliability_lab.oracle import disagreements
+from reliability_lab.properties import (
+    contract_violations,
+    line_money_violations,
+    model_match_violations,
+    relation_violations,
+    run_reference_suite,
+)
 
 _EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 
@@ -107,9 +106,6 @@ def _make_ks2(
     )
 
 
-CONSTRUCTION_VERDICTS = {"VERIFIED", "BLOCKED_OVERPAYMENT", "BLOCKED_MALFORMED"}
-
-
 def wilson_upper(failures: int, trials: int, z: float = 1.96) -> float:
     """Upper end of the 95 % Wilson interval for a share of failures.
 
@@ -125,341 +121,9 @@ def wilson_upper(failures: int, trials: int, z: float = 1.96) -> float:
     return min(1.0, (centre + spread) / denom)
 
 
-def contract_violations(
-    res: ConstructionAuditResult, rerun: ConstructionAuditResult, acts_submitted: int
-) -> list[str]:
-    """Postconditions every audit result must meet, whatever the input.
-
-    The idea comes from contract-checked code: a function states what it ensures, and the bench
-    checks that promise on every generated package instead of trusting a few hand-picked examples.
-    """
-    cent = Decimal("0.01")
-    found: list[str] = []
-    if (
-        abs(res.total_overpayment_rub - (res.confirmed_overpayment_rub + res.estimated_material_risk_rub))
-        > cent
-    ):
-        found.append("the amount stopped is not proven overpayment plus risk")
-    if min(res.total_overpayment_rub, res.confirmed_overpayment_rub, res.estimated_material_risk_rub) < 0:
-        found.append("a negative amount")
-    if any(f.overpayment_rub < 0 for f in res.findings):
-        found.append("a finding with a negative amount")
-    if res.verdict not in CONSTRUCTION_VERDICTS:
-        found.append(f"an unknown verdict {res.verdict}")
-    if (res.verdict == "VERIFIED") != (not res.findings):
-        found.append("the verdict disagrees with the findings")
-    if res.verdict == "VERIFIED" and res.total_overpayment_rub != 0:
-        found.append("fine to pay with money stopped")
-    if not (0 <= res.acts_clean <= res.acts_checked == acts_submitted):
-        found.append("act counts do not add up")
-    # VAT and the act's printed totals sit on top of the lines, so their excess may exceed the claim
-    # itself; every other finding is capped by the line it comes from.
-    on_top = {"VAT_MISMATCH", "ACT_TOTAL_MISMATCH"}
-    excess_vat = sum((f.overpayment_rub for f in res.findings if f.finding_type in on_top), Decimal("0"))
-    if res.total_claimed_rub > 0 and res.total_overpayment_rub - excess_vat > res.total_claimed_rub + cent:
-        found.append("more stopped than claimed, VAT aside")
-    # One VAT rate for the package (425-FZ: by the date of the works) or none; totals follow it.
-    if res.vat_rate_pct is None:
-        if res.total_claimed_vat_rub is not None or res.total_claimed_gross_rub is not None:
-            found.append("VAT totals without a VAT rate")
-    elif (
-        res.total_claimed_vat_rub != (res.total_claimed_rub * res.vat_rate_pct / 100).quantize(cent)
-        or res.total_claimed_gross_rub != res.total_claimed_rub + res.total_claimed_vat_rub
-    ):
-        found.append("VAT totals disagree with the VAT rate")
-    # A substitution needs a grade the act states, and two spellings of one grade (В25, B25) are no swap.
-    for f in res.findings:
-        if f.finding_type == "GRADE_ABOVE_ESTIMATE" and f.overpayment_rub != 0:
-            found.append("a better grade counted as overpayment")
-        if f.finding_type in {"MATERIAL_SUBSTITUTION", "STORNO_MATERIAL_MISMATCH", "GRADE_ABOVE_ESTIMATE"}:
-            stated, approved = (re.findall(r"'([^']*)'", f.detail) + ["", ""])[:2]
-            if not stated or grade_key(stated) == grade_key(approved):
-                found.append("a grade substitution without a different stated grade")
-    # A price overcharge names a billed price above the approved one.
-    for f in res.findings:
-        if f.finding_type == "PRICE_OVERCHARGE":
-            prices = re.findall(r"(-?\d+(?:\.\d+)?) / ", f.detail)
-            if len(prices) < 2 or Decimal(prices[0]) <= Decimal(prices[1]):
-                found.append("a price overcharge without a price above the estimate")
-    # The protocol names the documents it is about: the estimate and every checked act, whose sums
-    # add up to the claimed total, so a verdict cannot be carried over to another act.
-    if not re.fullmatch(r"[0-9a-f]{64}", res.estimate_sha256):
-        found.append("no SHA-256 of the estimate")
-    if any(not re.fullmatch(r"[0-9a-f]{64}", str(a["sha256"])) for a in res.checked_acts):
-        found.append("a checked act without its SHA-256")
-    if (
-        abs(
-            sum((Decimal(str(a["claimed_rub"])) for a in res.checked_acts), Decimal("0"))
-            - res.total_claimed_rub
-        )
-        > cent
-    ):
-        found.append("the checked acts do not add up to the claimed total")
-    first, second = res.to_dict(), rerun.to_dict()
-    first.pop("elapsed_ms")
-    second.pop("elapsed_ms")
-    if first != second:
-        found.append("a second run gave a different answer")
-    return found
-
-
-# The findings after which the audit does not count a line: it finds no position, its units do not
-# convert or carry it out of range, or, for a correction, it misses the estimate's price or grade or
-# reverses more than was billed. Any other finding on the line (a sum that does not add up, R-05)
-# leaves it counted.
-CORRECTION_LINE_STOPS = frozenset(
-    {
-        "UNKNOWN_CODE",
-        "AMBIGUOUS_SECTION_CODE",
-        "UNIT_MISMATCH",
-        "STORNO_PRICE_MISMATCH",
-        "STORNO_MATERIAL_MISMATCH",
-        "STORNO_EXCEEDS_REF_ACT",
-        "EXCESSIVE_STORNO",
-    }
-)
-
-
-def storno_violations(gge: str, acts: list[str], res: ConstructionAuditResult) -> list[str]:
-    """R-20 from the outside: a correction the audit let through reverses, for each estimate position,
-    no more than the act it names billed in the same package (corrections of one act added up).
-
-    Worked out again from the parsed documents and the findings, not from the audit's own counters.
-    The acts are read one by one as the audit reads them, a correction after the act it corrects: an
-    unreadable act and a repeated number are skipped, a correction to an act outside the accepted list (R-12) is not read, and a line counts
-    unless a finding stops it. An act from an earlier package is bounded by the KS-6a journal, which
-    R-13 checks.
-    """
-    from provero.unit_normalizer import conversion_factor
-
-    try:
-        estimate = parse_estimate_full(gge).items
-    except ValueError:
-        return []
-    by_code, by_position = estimate_code_index(estimate), estimate_position_index(estimate)
-    stopped_lines = {(f.act_id, f.line_no) for f in res.findings if f.finding_type in CORRECTION_LINE_STOPS}
-    unread = {f.act_id for f in res.findings if f.finding_type == "UNVERIFIED_STORNO_REF"}
-    billed: dict[tuple[str, str], Decimal] = {}
-    reversed_: dict[tuple[str, str], Decimal] = {}
-    in_package: set[str] = set()
-    seen: set[str] = set()
-    found: list[str] = []
-    entries: list[tuple[int, str, ParsedKS2Act | Exception]] = []
-    for place, text in enumerate(acts, start=1):
-        try:
-            entries.append((place, text, parse_ks2_act_full(text)))
-        except ValueError as exc:  # MALFORMED_XML: the audit goes on with the other acts
-            entries.append((place, text, exc))
-    # In the order the audit reads them: a correction after the act it corrects.
-    for _, _, act in corrections_after_their_acts(entries):
-        if not isinstance(act, ParsedKS2Act):
-            continue
-        if act.act_id in seen:  # R-11: a repeated number is not read at all
-            continue
-        seen.add(act.act_id)
-        if not act.is_storno:
-            in_package.add(act.act_id)
-        elif act.ref_act_id not in in_package or act.act_id in unread:
-            continue
-        for line in act.lines:
-            if (act.act_id, line.line_no) in stopped_lines:
-                continue
-            ref = find_estimate_item(estimate, by_code, line, by_position)
-            factor = conversion_factor(line.unit, ref.unit) if ref is not None else None
-            if ref is None or factor is None or factor <= 0:
-                continue
-            key = (act.ref_act_id if act.is_storno else act.act_id, ref.key)
-            qty = line.billed_qty * factor
-            if not act.is_storno:
-                billed[key] = billed.get(key, Decimal("0")) + qty
-            else:
-                reversed_[key] = reversed_.get(key, Decimal("0")) - qty
-                if reversed_[key] > billed.get(key, Decimal("0")):
-                    found.append(f"a correction reverses more of {ref.key} than act {act.ref_act_id} billed")
-    return found
-
-
-def journal_violations(
-    gge: str, acts: list[str], res: ConstructionAuditResult, prior_ks6a: dict[str, Decimal] | None
-) -> list[str]:
-    """R-21 from the outside: a package that bills a code whose KS-6a volume no estimate position of
-    that code takes is stopped with KS6A_UNPLACED_VOLUME for that code, and no other code is.
-
-    The volume the check reads for a position is its «section::code» entry, or, for a code in one
-    position, the bare code. The volume the journal states for the code is the larger of its bare
-    code and the sum of its sections. A line counts as billing the code unless the audit did not read
-    it: an unreadable act, a repeated number, a correction to an act outside the list (R-12), or a
-    line the audit stopped before its volume (R-09, R-10, R-03).
-    """
-    from provero.unit_normalizer import conversion_factor
-
-    try:
-        estimate = parse_estimate_full(gge).items
-    except ValueError:
-        return []
-    journal: dict[str, Decimal] = {}
-    for raw_key, qty in (prior_ks6a or {}).items():
-        section, sep, code = str(raw_key).rpartition("::")
-        journal[f"{section}::{code_key(code)}" if sep else code_key(str(raw_key))] = Decimal(qty)
-    by_code, by_position = estimate_code_index(estimate), estimate_position_index(estimate)
-    unread_acts = {f.act_id for f in res.findings if f.finding_type == "UNVERIFIED_STORNO_REF"}
-    stopped = {
-        (f.act_id, f.line_no)
-        for f in res.findings
-        if f.finding_type in {"UNKNOWN_CODE", "AMBIGUOUS_SECTION_CODE", "UNIT_MISMATCH"}
-    }
-    billed: set[str] = set()
-    seen: set[str] = set()
-    for text in acts:
-        try:
-            act = parse_ks2_act_full(text)
-        except ValueError:
-            continue
-        if act.act_id in seen:
-            continue
-        seen.add(act.act_id)
-        if act.is_storno and act.act_id in unread_acts:
-            continue
-        for line in act.lines:
-            ref = find_estimate_item(estimate, by_code, line, by_position)
-            factor = conversion_factor(line.unit, ref.unit) if ref is not None else None
-            if ref is None or factor is None or factor <= 0 or (act.act_id, line.line_no) in stopped:
-                continue
-            billed.add(code_key(ref.code))
-    expected: set[str] = set()
-    for code in billed:
-        positions = by_code.get(code, [])
-        keys = []
-        for item in positions:
-            section, sep, item_code = item.key.rpartition("::")
-            keys.append(f"{section}::{code_key(item_code)}" if sep else code_key(item.key))
-        whole = journal.get(code)
-        stated = max(
-            whole if whole is not None else Decimal("0"),
-            sum((q for k, q in journal.items() if "::" in k and k.rpartition("::")[2] == code), Decimal("0")),
-        )
-        if len(keys) == 1:
-            read = journal.get(keys[0], whole if whole is not None else Decimal("0"))
-        else:
-            read = sum((journal.get(k, Decimal("0")) for k in keys), Decimal("0"))
-        if stated > read:
-            expected.add(code)
-    reported = {code_key(f.gge_code) for f in res.findings if f.finding_type == "KS6A_UNPLACED_VOLUME"}
-    found: list[str] = []
-    for code in sorted(expected - reported):
-        found.append(f"the journal holds volume of {code} that no estimate position takes, and no R-21")
-    for code in sorted(reported - expected):
-        found.append(f"R-21 on {code}, though every unit of its journal volume has a position")
-    return found
-
-
-def conservation_violations(
-    gge: str, acts: list[str], res: ConstructionAuditResult, prior_ks6a: dict[str, Decimal] | None
-) -> list[str]:
-    """«Fine to pay» never pays beyond the estimate: when the audit says VERIFIED, for every estimate
-    position the volume of the KS-6a journal plus every line of the package that names it,
-    corrections taken off, is at most the approved quantity.
-
-    Worked out from the documents alone: lines are placed as the audit places them and counted in
-    the position's unit; a VERIFIED package has no finding, so every line counts.
-    """
-    if res.verdict != "VERIFIED":
-        return []
-    from provero.unit_normalizer import conversion_factor
-
-    estimate = parse_estimate_full(gge).items
-    by_code, by_position = estimate_code_index(estimate), estimate_position_index(estimate)
-    journal: dict[str, Decimal] = {}
-    for raw_key, qty in (prior_ks6a or {}).items():
-        section, sep, code = str(raw_key).rpartition("::")
-        journal[f"{section}::{code_key(code)}" if sep else code_key(str(raw_key))] = Decimal(qty)
-    billed: dict[str, Decimal] = {}
-    for text in acts:
-        act = parse_ks2_act_full(text)
-        for line in act.lines:
-            ref = find_estimate_item(estimate, by_code, line, by_position)
-            factor = conversion_factor(line.unit, ref.unit) if ref is not None else None
-            if ref is None or factor is None:
-                return [f"VERIFIED with a line that names no position: {act.act_id} line {line.line_no}"]
-            billed[ref.key] = billed.get(ref.key, Decimal("0")) + line.billed_qty * factor
-    found = []
-    for key, qty in billed.items():
-        item = estimate[key]
-        section, sep, code = key.rpartition("::")
-        own = f"{section}::{code_key(code)}" if sep else code_key(key)
-        bare = code_key(item.code)
-        if own in journal:
-            paid = journal[own]
-        elif len(by_code.get(bare, [])) == 1:
-            paid = journal.get(bare, Decimal("0"))
-        else:
-            paid = Decimal("0")
-        if paid + qty > item.approved_qty:
-            found.append(f"VERIFIED pays {paid + qty} of {key}, the estimate approves {item.approved_qty}")
-    return found
-
-
-def model_match_violations(
-    gge: str,
-    acts: list[str],
-    res: ConstructionAuditResult,
-    prior_ks6a: dict[str, Decimal] | None,
-    known_prior_acts: set[str] | None,
-) -> list[str]:
-    """What the core promises about positions a model proposed (provero_ai, version 0.2).
-
-    1. No confirmed position, no change: an empty confirmation gives exactly the answer without one.
-    2. A confirmed position is used only for a line the act's own code could not place. To try it,
-       every line of every act gets a confirmed match to one estimate position.
-    3. The amounts still add up when confirmed positions are used.
-    """
-    found: list[str] = []
-    empty = audit_construction_package(
-        gge,
-        acts,
-        prior_ks6a_cumulative=prior_ks6a,
-        known_prior_act_ids=known_prior_acts,
-        confirmed_matches={},
-    )
-    first, second = res.to_dict(), empty.to_dict()
-    first.pop("elapsed_ms")
-    second.pop("elapsed_ms")
-    if first != second:
-        found.append("an empty confirmation changed the answer")
-    try:
-        items = parse_estimate_full(gge).items
-    except ValueError:
-        return found
-    if not items:
-        return found
-    target = sorted(items)[0]
-    mapping: dict[str, dict[int, tuple[int, str]]] = {}
-    for text in acts:
-        try:
-            act = parse_ks2_act_full(text)
-        except ValueError:
-            continue
-        mapping[text_sha256(text)] = {i: (line.line_no, target) for i, line in enumerate(act.lines, start=1)}
-    matched = audit_construction_package(
-        gge,
-        acts,
-        prior_ks6a_cumulative=prior_ks6a,
-        known_prior_act_ids=known_prior_acts,
-        confirmed_matches=mapping,
-    )
-    unplaced = {
-        (f.act_id, f.line_no)
-        for f in res.findings
-        if f.finding_type in {"UNKNOWN_CODE", "AMBIGUOUS_SECTION_CODE"}
-    }
-    if any((m["act_id"], m["line_no"]) not in unplaced for m in matched.model_matches):
-        found.append("a model match replaced a position the act's own code found")
-    found.extend(f"with confirmed matches: {p}" for p in contract_violations(matched, matched, len(acts)))
-    return found
-
-
 def run_construction_suite(rng: random.Random) -> dict:
     """Run 600 construction packages (520 parametric + 80 real-format Russian adversarial)."""
+    shuffler = random.Random(600)  # the order of files is tried without touching the seeded cases
     latencies_ms: list[float] = []
     tp = fp = tn = fn = 0
     executed_ok = 0
@@ -610,14 +274,18 @@ def run_construction_suite(rng: random.Random) -> dict:
                 ]
                 expected_valid = False
             else:
-                # N-01: Duplicate actId replay attack
+                # N-01: Duplicate actId replay attack: twice in the package, or an act already accepted
                 gge = rim_xml
                 dup = (
                     '<KS2Act actId="KS2-REPLAY">'
                     '<Line lineNo="1" code="GESN-06-01-001" unit="м3" grade="B25" qty="50" unitPrice="3250.00" total="162500.00"/>'
                     "</KS2Act>"
                 )
-                acts = [dup, dup]
+                if (idx // 8) % 2 == 0:
+                    acts = [dup, dup]
+                else:
+                    acts = [dup]
+                    known_prior_acts = {"№ KS2-REPLAY"}
                 expected_valid = False
         else:  # MALFORMED_OR_XXE (F-01, F-07, F-15, F-16, N-05, N-11)
             sub_kind = idx % 6
@@ -657,26 +325,19 @@ def run_construction_suite(rng: random.Random) -> dict:
                 acts = ["<KS2Act actId='BROKEN'><Line code='GESN-01' qty='not_a_number'"]
             expected_valid = False
 
-        res = audit_construction_package(
-            gge,
-            acts,
-            prior_ks6a_cumulative=prior_ks6a,
-            known_prior_act_ids=known_prior_acts,
-        )
+        settings: dict[str, Any] = {
+            "prior_ks6a_cumulative": prior_ks6a,
+            "known_prior_act_ids": known_prior_acts,
+        }
+        res = audit_construction_package(gge, acts, **settings)
         executed_ok += 1
         latencies_ms.append(res.elapsed_ms)
-        rerun = audit_construction_package(
-            gge,
-            acts,
-            prior_ks6a_cumulative=prior_ks6a,
-            known_prior_act_ids=known_prior_acts,
-        )
         problems = (
-            contract_violations(res, rerun, len(acts))
-            + storno_violations(gge, acts, res)
-            + journal_violations(gge, acts, res, prior_ks6a)
-            + conservation_violations(gge, acts, res, prior_ks6a)
-            + model_match_violations(gge, acts, res, prior_ks6a, known_prior_acts)
+            contract_violations(res, audit_construction_package(gge, acts, **settings), len(acts))
+            + line_money_violations(acts, res)
+            + disagreements(gge, acts, res, **settings)
+            + relation_violations(gge, acts, res, shuffler, **settings)
+            + model_match_violations(gge, acts, res, **settings)
         )
         for problem in problems:
             contract_breaks += 1
@@ -1012,6 +673,11 @@ def _ms(value: float, digits: int = 2) -> str:
     return f"{value:.{digits}f}".replace(".", ",")
 
 
+def _int(count: int) -> str:
+    """A count with its thousands apart: 2000 -> «2 000»."""
+    return f"{count:,}".replace(",", "\u00a0")
+
+
 def _pct(share: float) -> str:
     """A share as Russian percent with one decimal: 0.0094 -> «0,9»."""
     return f"{share * 100:.1f}".replace(".", ",")
@@ -1022,6 +688,7 @@ def render_markdown_report(report: dict) -> str:
     r = report["suites"]["owasp_red_team"]
     m = report["suites"]["mandat_authority"]
     k = report["suites"]["merkle_tamper"]
+    ref = report["suites"]["reference_model"]
     cats = c["categories"]
     conf = c["confusion"]
     lat = c["latency_ms"]
@@ -1067,6 +734,17 @@ def render_markdown_report(report: dict) -> str:
 переплате по расчёту плюс риск, отрицательных сумм нет, «можно платить» бывает только без находок, без учёта лишнего НДС
 остановлено не больше, чем предъявлено, а повторный прогон даёт тот же ответ. Нарушений: {c.get("contract_violations", 0)} на {c["total_cases"]} пакетах.
 
+## Независимая модель
+
+Правила проверки написаны дважды. Ядро считает быстро: один проход по актам и накопленные итоги. Модель
+`reliability_lab/oracle.py` считает по формулам из `docs/FORMAL_MODEL.md`: точные дроби и суммы по целым документам.
+На {_int(ref["packages"])} случайных пакетах их ответы сравнили находка за находкой: акт, строка, правило, сумма до копейки.
+Находок {_int(ref["findings_compared"])}, видов {len(ref["packages_by_finding_type"])}, пакетов с расхождением: {ref["packages_with_disagreements"]}.
+
+В {_int(ref["right_packages"])} из этих пакетов ошибок нет: работы предъявлены в других единицах, шифры записаны по-разному, есть сторно
+и журнал. Остановлено из них: {ref["right_packages_stopped"]}. Каждый пакет проверили ещё раз с файлами в другом порядке, с чужими настройками
+точности у вызывающей программы и по одному акту в месяц: ответ не меняется.
+
 ## Что стенд доказывает, а что нет
 
 Стенд показывает, что логика сверки работает так, как задумано: точная арифметика, разбор форматов, сторно, журнал
@@ -1089,6 +767,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path(__file__).resolve().parent / "reports",
     )
+    parser.add_argument("--packages", type=int, default=2000, help="Random packages for the reference model.")
     parser.add_argument(
         "--enforce-gates",
         action="store_true",
@@ -1101,6 +780,7 @@ def main(argv: list[str] | None = None) -> int:
     red_team = run_red_team_suite(rng)
     mandat = run_mandat_suite(rng)
     merkle = run_merkle_tamper_suite(rng)
+    reference = run_reference_suite(random.Random(args.seed), args.packages)
 
     total_cases = (
         construction["total_cases"]
@@ -1123,6 +803,7 @@ def main(argv: list[str] | None = None) -> int:
             "owasp_red_team": red_team,
             "mandat_authority": mandat,
             "merkle_tamper": merkle,
+            "reference_model": reference,
         },
     }
 
@@ -1138,7 +819,9 @@ def main(argv: list[str] | None = None) -> int:
         f"p95={construction['latency_ms']['p95']:.2f}ms | "
         f"RedTeam Block={red_team['block_rate'] * 100:.2f}% | "
         f"Mandat FAR={mandat['false_acceptance_rate']:.4f} | "
-        f"Merkle Tamper Detection={merkle['tamper_detection_rate'] * 100:.2f}%"
+        f"Merkle Tamper Detection={merkle['tamper_detection_rate'] * 100:.2f}% | "
+        f"Reference model: {reference['packages_with_disagreements']} disagreements "
+        f"on {reference['packages']} random packages"
     )
 
     if args.enforce_gates:
@@ -1162,6 +845,8 @@ def main(argv: list[str] | None = None) -> int:
             failures.append("Mandat FAR > 0")
         if merkle["tamper_detection_rate"] < 1.0:
             failures.append("Merkle tamper detection < 100%")
+        if reference["packages_with_disagreements"] > 0:
+            failures.append("Disagreements with the reference model: " + "; ".join(reference["examples"]))
         if failures:
             print("CI GATES FAILED:", "; ".join(failures), file=sys.stderr)
             return 1

@@ -3,15 +3,20 @@
 The kernel writes every detail in English: tests, the evidence ledger and machine consumers rely
 on those exact strings. A finance director reading the Shadow Audit report and an accountant
 reading the 1C protocol need the same fact in Russian. Each rule below rewrites one English
-template; numbers, codes and units are carried over unchanged. A string that matches no rule is
-returned as it is, so a new template never loses information in the report.
+template. Its figures are written as a Russian reader writes them; what a document says (a code, an
+act number, a grade) is carried over letter for letter. A string that matches no rule is returned as
+it is, so a new template never loses information in the report.
+
+Part of every message is text a contractor has written, so what comes out of here is `printable`.
 """
 
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
-_Q = r"(?:'[^']*'|\"[^\"]*\")"
+# A text of a document as Python writes it: in quotes, a quote or an odd character inside as an escape.
+_Q = r"(?:'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\")"
 _NUM = r"-?\d+(?:\.\d+)?"
 
 
@@ -57,15 +62,49 @@ _JSON = {
 }
 
 
+_AND_MORE = re.compile(r" and (\d+) more$")
+
+
+_ESCAPED = re.compile(r"\\(['\"\\])")
+
+
 def _unquote(value: str) -> str:
-    """'A400' -> «A400» (a Python repr of a str becomes Russian quotes)."""
+    """'A400' -> «A400»: a Python repr of a str in Russian quotes. An escaped quote or backslash is
+    itself again; any other escape stays, for it stands for a character that would not be seen."""
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-        return f"«{value[1:-1]}»"
+        return f"«{_ESCAPED.sub(lambda m: m.group(1), value[1:-1])}»"
     return value
 
 
-_RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
-    (re.compile(pattern, re.DOTALL), template)
+def printable(text: str) -> str:
+    """A text as a person may safely see it. A character that shows nothing or turns the text around
+    (a control or a zero-width one, U+202E) is written as its code; a line break or an odd space is a
+    space; a soft hyphen, which Word leaves in copied text, is dropped."""
+    if text.isprintable():
+        return text
+    out = []
+    for char in text:
+        if char.isprintable():
+            out.append(char)
+        elif char.isspace():
+            out.append(" ")
+        elif char != "\u00ad":
+            code = ord(char)
+            out.append(f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}")
+    return "".join(out)
+
+
+class _Wording(NamedTuple):
+    english: re.Pattern[str]
+    russian: str
+    figures: tuple[str, ...]  # the fields that hold a number and nothing else
+
+
+# «(?P<name>_NUM)» in a pattern: a figure. A line number (\d+) stays as it is.
+_FIGURE_FIELD = re.compile(r"\(\?P<(\w+)>" + re.escape(_NUM) + r"\)")
+
+_RULES: tuple[_Wording, ...] = tuple(
+    _Wording(re.compile(pattern, re.DOTALL), template, tuple(_FIGURE_FIELD.findall(pattern)))
     for pattern, template in (
         # Construction audit (provero/gge_parser.py)
         (
@@ -75,7 +114,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         ),
         (
             rf"^Material grade substituted: billed (?P<billed>{_Q}) vs approved \.gge (?P<approved>{_Q}) "
-            rf"\(estimated (?P<pct>\d+)% risk reserve\)$",
+            rf"\(estimated (?P<pct>{_NUM})% risk reserve\)$",
             "Марка материала не совпадает со сметой: в акте {billed}, в смете {approved} (резерв риска — {pct} % стоимости строки, оценка)",
         ),
         (
@@ -97,11 +136,6 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Несовместимые единицы измерения: в акте {billed}, в смете {approved}",
         ),
         (
-            rf"^Line out of range in approved units: billed (?P<billed>{_Q}) vs approved (?P<approved>{_Q})$",
-            "После пересчёта в единицы сметы объём или цена строки больше десяти триллионов: "
-            "в акте {billed}, в смете {approved}",
-        ),
-        (
             rf"^Work code (?P<code>{_Q}) is absent from approved estimate$",
             "Кода работ {code} нет в утверждённой смете",
         ),
@@ -113,6 +147,30 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             rf"^Work code (?P<code>{_Q}) exists in multiple estimate sections; "
             r"KS-2 line must specify explicit section attribute$",
             "Код работ {code} есть в нескольких разделах сметы: в строке КС-2 нужно указать раздел",
+        ),
+        (
+            rf"^Work code (?P<code>{_Q}) is not in estimate section (?P<section>{_Q}) but in sections "
+            r"(?P<names>.+); KS-2 line must name one of them$",
+            "Кода работ {code} нет в разделе сметы {section}, он есть в других разделах: {names}. "
+            "В строке КС-2 нужен раздел из сметы",
+        ),
+        (
+            rf"^Work code (?P<code>{_Q}) is in one estimate section at several prices, units or grades "
+            r"\(positions (?P<names>.+)\); KS-2 line must cite the estimate position number$",
+            "Код работ {code} стоит в одном разделе сметы с разной ценой, единицей или маркой "
+            "(позиции {names}): в строке КС-2 нужен «Номер позиции по смете»",
+        ),
+        (
+            rf"^Work code (?P<code>{_Q}) is in one estimate section more than once, and not every position "
+            r"of it has a number of its own$",
+            "Код работ {code} стоит в одном разделе сметы несколько раз, и не у каждой позиции есть свой "
+            "номер: это могут быть разные работы или одна, выгруженная дважды. Выгрузите смету с номерами "
+            "позиций",
+        ),
+        (
+            rf"^Work code (?P<code>{_Q}) and position number (?P<number>{_Q}) name two different "
+            r"estimate positions$",
+            "Код работ {code} и номер позиции {number} в строке акта указывают на разные позиции сметы",
         ),
         (
             rf"^Act total (?P<printed>{_NUM}) RUB != sum of its lines (?P<lines>{_NUM}) RUB$",
@@ -146,16 +204,34 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Акт {act} повторяется в пакете: повторная подача заблокирована",
         ),
         (
-            rf"^Storno act (?P<act>{_Q}) references unknown or unverified base act (?P<ref>{_Q}) "
-            r"\(not in known_prior_act_ids or prior verified acts\)$",
-            "Сторно-акт {act} ссылается на неизвестный или непроверенный акт {ref}: "
-            "его нет среди ранее принятых актов",
+            rf"^Act (?P<act>{_Q}) is already among the accepted acts \(replay blocked\)$",
+            "Акт {act} уже есть среди принятых: повторная подача остановлена. Если акт подан впервые, "
+            "проверьте список принятых актов и номер этого акта",
+        ),
+        (
+            rf"^Storno act (?P<act>{_Q}) references unknown base act (?P<ref>{_Q}) "
+            r"\(neither among the accepted acts nor an ordinary act of this package\)$",
+            "Сторно-акт {act} исправляет акт {ref}, а его нет ни среди принятых актов, ни среди обычных "
+            "актов этого пакета",
         ),
         (
             rf"^Storno price (?P<price>{_NUM}) / (?P<unit>.*?) does not match approved estimate price "
             rf"(?P<ref>{_NUM}) / (?P=unit) \(price arbitrage blocked\)$",
             "Цена в сторно {price} ₽ за {unit} не совпадает с ценой сметы {ref} ₽ за {unit}: "
             "сторно по другой цене заблокировано",
+        ),
+        (
+            rf"^Storno price (?P<price>{_NUM}) / (?P<unit>.*?) does not match price (?P<paid>{_NUM}) / "
+            rf"(?P=unit) of act (?P<ref>{_Q}) \(price arbitrage blocked\)$",
+            "Цена в сторно {price} ₽ за {unit} не совпадает с ценой {paid} ₽ за {unit}, по которой работы "
+            "предъявлены в акте {ref}: сторно по другой цене заблокировано",
+        ),
+        (
+            rf"^Storno price (?P<price>{_NUM}) / (?P<unit>.*?) does not match price (?P<paid>{_NUM}) / "
+            rf"(?P=unit) of act (?P<ref>{_Q}), which has (?P<left>{_NUM}) (?P=unit) left at the storno price "
+            r"\(price arbitrage blocked\)$",
+            "Сторно возвращает работы по {price} ₽ за {unit}, а предъявлены они в акте {ref} и по "
+            "{paid} ₽: по цене сторно в этом акте остаётся {left} {uq}, остальное возвращают по {paid} ₽",
         ),
         (
             rf"^Storno material grade (?P<billed>{_Q}) does not match approved (?P<approved>{_Q})$",
@@ -172,11 +248,35 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "Сторно {qty} {uq} к акту {ref} больше ранее предъявленного объёма {prev} {uq}",
         ),
         (
-            rf"^KS-6a volume (?P<qty>{_NUM}) of work code (?P<code>{_Q}) matches no estimate position "
-            r"of that code \((?P<keys>.+)\)$",
-            "В журнале КС-6а объём {qty} по шифру {code} не относится ни к одной позиции сметы с этим "
-            "шифром ({keys}): прошлый объём не учесть, повторное предъявление не проверить. Нужен журнал "
-            "по разделам сметы",
+            rf"^KS-6a volume (?P<volumes>.+) of work code (?P<code>{_Q}) matches no estimate position "
+            r"of that code \((?P<names>.+)\)$",
+            "В журнале КС-6а объём {volumes} по шифру {code} не относится ни к одной позиции сметы с этим "
+            "шифром ({names}): прошлый объём не учесть, повторное предъявление не проверить. Нужен журнал "
+            "по разделам и номерам позиций сметы",
+        ),
+        (
+            r"^KS-6a volume (?P<volumes>.+) of rows without a rate code matches no estimate position$",
+            "В журнале КС-6а объём {volumes} записан строками без шифра, и номер позиции по смете у них не "
+            "указан или не найден: прошлый объём не учесть, повторное предъявление не проверить",
+        ),
+        (
+            rf"^KS-6a volume (?P<volumes>.+) of estimate position (?P<key>{_Q}) does not convert to "
+            rf"(?P<approved>{_Q})$",
+            "В журнале КС-6а объём {volumes} позиции {key} записан в единице, которая не переводится "
+            "в сметную {approved}: прошлый объём не учесть, повторное предъявление не проверить",
+        ),
+        (
+            r"^KS-6a row (?P<row>\d+) must be an object with the fields (?P<fields>.+)$",
+            "строка {row} журнала КС-6а должна быть объектом с полями {fields}",
+        ),
+        (
+            r"^KS-6a row (?P<row>\d+) names no work: it needs a code, a position or a name$",
+            "в строке {row} журнала КС-6а не указано, какая это работа: нужен шифр, номер позиции или "
+            "наименование",
+        ),
+        (
+            r"^KS-6a row (?P<row>\d+) has no volume in the field qty$",
+            "в строке {row} журнала КС-6а нет объёма в поле qty",
         ),
         (
             r"^No KS-2 acts supplied; empty package cannot be marked VERIFIED$",
@@ -220,8 +320,119 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "{jsonwhat}, строка {line}, позиция {col}",
         ),
         (
-            r"^--ks6a JSON must be a flat object mapping code -> quantity$",
-            "журнал КС-6а в JSON должен быть объектом вида «код: объём»",
+            r"^Malformed CSV file: (?P<why>.+)$",
+            "файл CSV повреждён и не читается: {why}",
+        ),
+        (
+            rf"^Malformed XLSX (?P<what>column range|row number|merged range|cell reference)[^:]*: (?P<raw>{_Q})$",
+            "книга Excel повреждена: неверный адрес {raw}. Откройте её в Excel и сохраните заново",
+        ),
+        (
+            r"^XLSX worksheet has (?:row \d+ twice or out of order|merged cells one over another in row \d+|"
+            r"cell .+ twice or out of its row \d+)$",
+            "в книге Excel ячейки одной строки записаны дважды или не по порядку: программа не знает, что "
+            "видит человек. Откройте книгу в Excel и сохраните заново",
+        ),
+        (
+            r"^(?P<file>.+) is not a KS-2 act: it calls itself (?P<what>.+)$",
+            "{file}: это не акт КС-2. Судя по заголовку, это другой документ: справка КС-3, журнал КС-6а или "
+            "смета",
+        ),
+        (
+            r"^(?P<file>.+) is not a KS-6a journal: it calls itself (?P<what>.+)$",
+            "{file}: это не журнал КС-6а. Судя по заголовку, это другой документ: акт, справка или смета",
+        ),
+        (
+            r"^(?P<file>.+) has (?P<n>\d+) sheets with a KS-2 table: save each act as its own file$",
+            "{file}: таблица акта КС-2 есть на нескольких листах ({n}). Сохраните каждый акт отдельным файлом",
+        ),
+        (
+            r"^(?P<file>.+) has (?P<n>\d+) sheets with a KS-6a table: save the whole journal as one sheet$",
+            "{file}: журнал КС-6а разложен по нескольким листам ({n}). Соберите его на одном листе",
+        ),
+        (
+            r"^KS-2 table (?P<file>.+?) does not state the (?:quantity of the work|unit price|cost of the work): "
+            r"(?P<column>.+)$",
+            "{file}: в акте нет нужной графы. Программе нужны количество, цена и стоимость работ по договору: "
+            "в рублях, без НДС, не в базисных ценах и не нарастающим итогом ({column})",
+        ),
+        (
+            r"^(?:KS-2 table )?(?P<file>.+?) has several columns for the (?P<what>.+?): (?P<columns>.+)$",
+            "{file}: подходят сразу несколько граф ({columns}). Оставьте одну",
+        ),
+        (
+            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) calls itself a total and has a quantity and a price of "
+            r"its own$",
+            "{file}, строка {row}: названа итогом, но у неё есть своё количество и цена. Это работа или итог?",
+        ),
+        (
+            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) brings the total down by a coefficient: lines must "
+            r"hold contract prices$",
+            "{file}, строка {row}: итог уменьшен понижающим коэффициентом. Чтобы сверить цены, в строках акта "
+            "должны стоять цены договора, уже с коэффициентом",
+        ),
+        (
+            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) begins another (?:act|table): save each act as its own "
+            r"file$",
+            "{file}: со строки {row} начинается другой акт или другая таблица. Сохраните каждый акт отдельным "
+            "файлом",
+        ),
+        (
+            r"^KS-2 table (?P<file>.+?), row (?P<row>\d+) asks for (?P<sum>.+?) outside the work lines and the "
+            r"act's total$",
+            "{file}, строка {row}: сумма {sum} стоит вне строк работ и вне итогов акта. Программа не знает, "
+            "за что её просят заплатить",
+        ),
+        (
+            r"^KS-2 cells (?P<cells>.+) in (?P<file>.+) show other digits than they hold \(a number format\): "
+            r"save the sheet as values and load it again$",
+            "{file}: в ячейках {cells} видно не то число, которое в них записано: так настроен формат. "
+            "Сохраните лист как значения и загрузите снова",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) states only the volume of one period$",
+            "{file}: в журнале есть объём только за один период. Нужен объём с начала строительства",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) has no column of the volume done$",
+            "{file}: в журнале нет графы с выполненным объёмом",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+) has hidden rows with volumes \((?P<rows>.+)\): show or delete them$",
+            "{file}: в журнале скрыты строки с объёмами ({rows}). Покажите их или удалите: скрытый объём нельзя "
+            "ни учесть, ни пропустить",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+), row (?P<row>\d+): a volume of no named work$",
+            "{file}, строка {row}: объём есть, а работа не названа",
+        ),
+        (
+            r"^price_scale must have at most (?P<n>\d+) decimal places$",
+            "--price-scale: не больше {n} знаков после запятой",
+        ),
+        (
+            r"^The copy of the estimate would not keep its positions as the original has them$",
+            "с этим --price-scale позиции сметы с близкими ценами в копии слились бы. Файлы не записаны, "
+            "возьмите другой множитель",
+        ),
+        (
+            r"^The copy would not get the answer of the original: (?P<what>.+)$",
+            "копия получила бы не тот ответ, что оригинал ({what}). Файлы не записаны. Повторите без --salt "
+            "или с другим --price-scale",
+        ),
+        (
+            r"^The folder (?P<dir>.+) already holds other files: (?P<files>.+)$",
+            "в папке {dir} уже лежат другие файлы: {files}. Возьмите пустую папку, чтобы вместе с копией не "
+            "отдать лишнее",
+        ),
+        (
+            rf"^Unsupported (?P<what>KS-2|KS-6a) anonymization format (?P<suffix>{_Q}) "
+            r"\(supported: (?P<formats>.+)\)$",
+            "формат {suffix} не поддерживается, подойдут {formats}",
+        ),
+        (
+            r"^KS-6a JSON must be an object of volumes by work code or an array of rows$",
+            "журнал КС-6а в JSON должен быть объектом вида «шифр: объём» или списком строк",
         ),
         (
             r"^Invalid KS-6a quantity for (?P<code>.+): (?P<value>.+)$",
@@ -229,7 +440,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         ),
         (r"^(?P<name>.+): unknown XML encoding (?P<enc>.+)$", "{name}: неизвестная кодировка XML {enc}"),
         (r"^(?P<name>.+): not readable as (?P<enc>.+)$", "{name}: файл не читается в кодировке {enc}"),
-        (r"^Tabular file exceeds size limit \((?P<n>\d+) bytes\)$", "таблица больше допустимых {n} байт"),
+        (rf"^Tabular file exceeds size limit \((?P<n>{_NUM}) bytes\)$", "таблица больше допустимых {n} байт"),
         (
             rf"^XLSX workbook holds two parts named (?P<part>{_Q})$",
             "в книге Excel две части с одним именем {part}: Excel может показать одну, а программа "
@@ -257,9 +468,9 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"^Signing key is (?P<n>\d+) bytes, at least (?P<min>\d+) are needed; make one with: (?P<cmd>.+)$",
             "ключ подписи — {n} байт, нужно не меньше {min}; создайте ключ командой {cmd}",
         ),
-        (r"^XML payload exceeds safety limit \((?P<n>\d+) bytes\)$", "XML больше допустимых {n} байт"),
+        (rf"^XML payload exceeds safety limit \((?P<n>{_NUM}) bytes\)$", "XML больше допустимых {n} байт"),
         (
-            r"^XML element count exceeds safety limit \((?P<n>\d+)\)$",
+            rf"^XML element count exceeds safety limit \((?P<n>{_NUM})\)$",
             "в XML больше допустимых {n} элементов",
         ),
         (
@@ -267,7 +478,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "вложенность XML глубже допустимых {n} уровней",
         ),
         (
-            rf"^Negative value disallowed for (?P<field>\S+): (?P<value>{_NUM})$",
+            rf"^Negative value disallowed for (?P<field>.+?): (?P<value>{_NUM})$",
             "отрицательное значение недопустимо: {field} = {value}",
         ),
         (
@@ -275,11 +486,19 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "номер строки {line} повторяется в акте {act}",
         ),
         (
+            rf"^Invalid lineNo (?P<line>{_Q}) in KS-2 act (?P<act>.+): a whole number from 1 is needed$",
+            "неверный номер строки {line} в акте {act}: нужно целое число от 1",
+        ),
+        (
+            rf"^KS-2 act number is longer than (?P<n>\d+) characters: (?P<act>{_Q})\.\.\.$",
+            "номер акта длиннее {n} знаков, его начало: {act}",
+        ),
+        (
             r"^VatRate must be in \[0, 100\], got (?P<value>.+)$",
             "ставка НДС должна быть от 0 до 100 %, получено {value}",
         ),
         (
-            r"^Price index must be strictly positive for (?P<field>\S+), got (?P<value>.+)$",
+            r"^Price index must be strictly positive for (?P<field>.+?), got (?P<value>.+)$",
             "индекс пересчёта должен быть больше нуля: {field} = {value}",
         ),
         (
@@ -299,23 +518,27 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "в сторно-акте КС-2 {act} строка {line} должна иметь отрицательные объём и сумму",
         ),
         (
-            r"^Invalid decimal value for (?P<field>\S+): (?P<raw>.+)$",
+            r"^Invalid decimal value for (?P<field>.+?): (?P<raw>.+)$",
             "некорректное число в поле {field}: {raw}",
         ),
         (
-            r"^Non-finite decimal value for (?P<field>\S+): (?P<raw>.+)$",
+            r"^Non-finite decimal value for (?P<field>.+?): (?P<raw>.+)$",
             "недопустимое число в поле {field}: {raw}",
         ),
         (
-            r"^Value out of range for (?P<field>\S+): (?P<raw>.+)$",
+            r"^Value out of range for (?P<field>.+?): (?P<raw>.+)$",
             "число в поле {field} больше десяти триллионов: {raw}",
+        ),
+        (
+            r"^More than (?P<n>\d+) digits in (?P<field>.+)$",
+            "в числе поля {field} больше {n} цифр",
         ),
         (
             r"^Value out of range for KS-6a quantity of (?P<code>.+): (?P<raw>.+)$",
             "в журнале КС-6а объём для {code} больше десяти триллионов: {raw}",
         ),
-        (r"^Missing decimal value for (?P<field>\S+)$", "не заполнено числовое поле {field}"),
-        (r"^Invalid decimal for (?P<field>\S+): (?P<raw>.+)$", "некорректное число в {field}: {raw}"),
+        (r"^Missing decimal value for (?P<field>.+)$", "не заполнено числовое поле {field}"),
+        (r"^Invalid decimal for (?P<field>.+?): (?P<raw>.+)$", "некорректное число в {field}: {raw}"),
         (
             r"^--no-prior-acts and --ks6a exclude each other$",
             "укажите либо журнал КС-6а (--ks6a), либо что прошлых актов нет (--no-prior-acts)",
@@ -338,10 +561,6 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "нельзя рассчитать цену за единицу при объёме не больше нуля: {code}",
         ),
         (
-            rf"^Invalid numeric unit prefix in (?P<unit>{_Q})$",
-            "некорректный числовой множитель в единице {unit}",
-        ),
-        (
             rf"^Unit scale multiplier must be strictly positive, got (?P<unit>{_Q})$",
             "множитель единицы должен быть больше нуля: {unit}",
         ),
@@ -351,7 +570,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         ),
         (
             rf"^Unit scale multiplier out of range in (?P<unit>{_Q})$",
-            "множитель единицы {unit} меньше миллионной или больше миллиона",
+            "множитель единицы {unit} меньше миллионной, больше миллиона или длиннее двадцати цифр",
         ),
         (
             r"^(?P<what>[a-z][a-z ()-]+): line (?P<line>\d+), column (?P<col>\d+)$",
@@ -461,53 +680,61 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 )
 
 
-def _fields(groups: dict[str, str]) -> dict[str, str]:
-    fields = {key: _unquote(value) for key, value in groups.items()}
+def _fields(groups: dict[str, str], figures: tuple[str, ...]) -> dict[str, str]:
+    fields = {key: _figure(value) if key in figures else _unquote(value) for key, value in groups.items()}
     if "error" in fields:
         fields["error"] = detail_ru(groups["error"])
     if "what" in fields:
         fields["what"] = _EXPAT.get(groups["what"], groups["what"])
     if "day" in fields:
-        # 2026-01-31 -> «31 января 2026 года»: a dotted date would read as a decimal number below.
+        # 2026-01-31 -> «31 января 2026 года»
         year, month, day = groups["day"].split("-")
         fields["day"] = f"{int(day)} {_MONTHS[int(month) - 1]} {year} года"
+    if "names" in fields:
+        # «1, 2, 5 and 3 more» as gge_parser.listed writes it.
+        fields["names"] = _AND_MORE.sub(r" и ещё \1", groups["names"]).replace("(no section)", "вне разделов")
     if "jsonwhat" in fields:
         fields["jsonwhat"] = _JSON.get(groups["jsonwhat"], groups["jsonwhat"])
     if "unit" in fields:
         # "7 100 м3" in a scaled unit means 7 x 100 м3: the sign keeps it from reading as 7100 м3.
-        unit = fields["unit"]
+        unit = _measure(groups["unit"])
         fields["uq"] = f"× {unit}" if unit[:1].isdigit() else unit
         # A position without a unit: its price is «за единицу», and a quantity goes without one.
         fields["unit"] = unit or "единицу"
+    if "volumes" in fields:
+        # «120.5 м3, 3 × 100 м3»: the core's own list of figures with their units.
+        fields["volumes"] = _VOLUME.sub(lambda m: _figure(m.group(0)), _measure(groups["volumes"]))
     return fields
 
 
-# A standalone figure: not part of a code (GESN-06-01-001, KS2-07, A400), a date (31.01.2026),
-# a version (0.1.1), a file path or a negative value.
-_FIGURE = re.compile(r"(?<![\w.,/\\-])(\d+)(?:\.(\d+))?(?![\w/\\-])(?!\.\d)")
+# A figure of a list of volumes: not part of a word (м3) and not of another number.
+_VOLUME = re.compile(rf"(?<![\w.,-]){_NUM}(?![\w-])(?!\.\d)")
 _SQUARE_CUBE = re.compile(r"\bм([23])\b")
-_SPACES = re.compile(" {2,}")
 
 
-def _ru_figures(text: str) -> str:
-    """Russian figures: a decimal comma, thousands split from five digits on, м² and м³."""
+def _figure(number: str) -> str:
+    """A number as a Russian reader writes it: a decimal comma, thousands apart from five digits on."""
+    whole, _, fraction = number.lstrip("-").partition(".")
+    if len(whole) >= 5:
+        head = len(whole) % 3 or 3
+        whole = " ".join([whole[:head], *(whole[at : at + 3] for at in range(head, len(whole), 3))])
+    return ("-" if number.startswith("-") else "") + whole + (f",{fraction}" if fraction else "")
 
-    def one(match: re.Match[str]) -> str:
-        whole, fraction = match.group(1), match.group(2)
-        if len(whole) >= 5:
-            whole = f"{int(whole):,}".replace(",", " ")
-        return whole if fraction is None else f"{whole},{fraction}"
 
-    text = _SQUARE_CUBE.sub(lambda m: "м²" if m.group(1) == "2" else "м³", text)
-    return _FIGURE.sub(one, text)
+def _measure(unit: str) -> str:
+    """м3 -> м³"""
+    return _SQUARE_CUBE.sub(lambda m: "м²" if m.group(1) == "2" else "м³", unit)
 
 
 def detail_ru(detail: object) -> str:
-    """Russian wording of a kernel detail string; an unknown string is returned unchanged."""
+    """Russian wording of a kernel detail string; an unknown string keeps its words."""
     text = str(detail)
-    for pattern, template in _RULES:
-        match = pattern.match(text)
+    for wording in _RULES:
+        match = wording.english.match(text)
         if match is not None:
-            # An empty field leaves two spaces in a row, or one at the end.
-            return _ru_figures(_SPACES.sub(" ", template.format(**_fields(match.groupdict()))).strip())
-    return text
+            fields, russian = _fields(match.groupdict(), wording.figures), wording.russian
+            if fields.get("uq") == "":  # a quantity without a unit
+                russian = russian.replace(" {uq}", "")
+            text = russian.format(**fields)
+            break
+    return printable(text)

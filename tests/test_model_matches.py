@@ -113,6 +113,14 @@ def test_a_proposal_nobody_confirmed_changes_nothing() -> None:
     assert pending["audit"]["model_matches"] == []
 
 
+@pytest.mark.parametrize("row", [(2, "ГЭСН 06-01-001-01"), (1, "ГЭСН 99-99-999-99")])
+def test_the_core_refuses_a_match_for_another_line_or_estimate(row: tuple[int, str]) -> None:
+    """The file is checked when it is read; a program that calls the core itself is checked too."""
+    act = _act()
+    with pytest.raises(ValueError, match="does not fit this act and estimate"):
+        audit_construction_package(ESTIMATE, [act], confirmed_matches={text_sha256(act): {1: row}})
+
+
 def test_a_confirmed_position_is_checked_like_any_other() -> None:
     clean = _act()
     report = _kernel_run(clean, _matches(clean, "ГЭСН 06-01-001-01"))
@@ -230,7 +238,7 @@ def test_the_report_says_who_confirmed_and_whether_the_file_was_signed() -> None
     assert report["model_matches"]["confirmations"][0]["confirmed_by"] == "Иванова"
     assert report["model_matches"]["signed"] is False
     text = render_shadow_audit_markdown(report)
-    assert "Иванова, 2026-12-20T10:00:00+00:00" in text
+    assert "Иванова, 20.12.2026 10:00 UTC" in text
     assert "не подписан ключом заказчика" in text
 
 

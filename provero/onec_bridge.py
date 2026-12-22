@@ -163,7 +163,8 @@ def to_1c_protocol(
         "ПодтвержденнаяПереплатаРуб": audit.get("confirmed_overpayment_rub", audit["total_overpayment_rub"]),
         "ОценочныйРискПодменыМатериаловРуб": audit.get("estimated_material_risk_rub", "0.00"),
         "ВызововLLMНаСмете": audit["llm_calls"],
-        "ВремяПроверкиМс": audit["elapsed_ms"],
+        # A whole number of milliseconds goes out as it is sealed, without «.0».
+        "ВремяПроверкиМс": _whole_floats_as_ints(audit["elapsed_ms"]),
         "СтрокиРасхождений": rows,
         "РегистрДоказательств": {
             "ИндексЗаписи": evidence["index"],

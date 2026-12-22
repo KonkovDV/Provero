@@ -110,15 +110,14 @@ def _audit(gge: Path, acts: list[Path], ks6a: Path | None, out: Path) -> dict[st
     return protocol
 
 
-def _anonymized(out_dir: Path, source: Path) -> Path:
-    name = f"anon_{source.stem}.csv" if source.suffix == ".xlsx" else f"anon_{source.name}"
-    return out_dir / name
-
-
 @pytest.mark.parametrize("scale", SCALES)
 @pytest.mark.parametrize("package", sorted(PACKAGES))
 def test_anonymized_package_gives_the_same_findings_with_scaled_amounts(
-    tmp_path: Path, package: str, scale: str, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    package: str,
+    scale: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv("PROVERO_SIGNING_KEY", raising=False)
     gge_name, act_names, ks6a_name, verdict, secrets = PACKAGES[package]
@@ -133,13 +132,14 @@ def test_anonymized_package_gives_the_same_findings_with_scaled_amounts(
     if ks6a is not None:
         argv += ["--ks6a", str(ks6a)]
     assert cli_main(argv) == 0
+    # The copies are named by their role; the screen says which file became which.
+    names = json.loads(capsys.readouterr().out)["files"]
+    copy = {source: out_dir / names[str(source)] for source in (gge, *acts, *([ks6a] if ks6a else []))}
+    assert {path.name.split(".")[0] for path in copy.values()} <= {"estimate", "act_001", "act_002", "ks6a"}
 
     original = _audit(gge, acts, ks6a, tmp_path / "original.json")
     anonymized = _audit(
-        _anonymized(out_dir, gge),
-        [_anonymized(out_dir, act) for act in acts],
-        _anonymized(out_dir, ks6a) if ks6a else None,
-        tmp_path / "anonymized.json",
+        copy[gge], [copy[act] for act in acts], copy[ks6a] if ks6a else None, tmp_path / "anonymized.json"
     )
 
     assert original["ВнутреннийВердикт"] == verdict

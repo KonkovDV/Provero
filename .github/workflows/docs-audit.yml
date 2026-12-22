@@ -43,7 +43,7 @@ jobs:
         run: |
           ruff check provero provero_ai reliability_lab tests scripts
           ruff format --check provero provero_ai reliability_lab tests scripts
-          mypy provero provero_ai
+          mypy provero provero_ai reliability_lab
           bandit -r provero provero_ai -ll
 
       - name: Run unit, integration & adversarial regression test suite (pytest)
@@ -163,7 +163,7 @@ jobs:
           test "$code" -eq 2
           run anonymize --gge examples/grand_smeta_export.xml --ks2 examples/ks2_from_1c.xlsx \
             --out-dir /flow/anon --shift-days 90 --price-scale 0.8 > "$flow/anonymize.json"
-          run audit --gge /flow/anon/anon_grand_smeta_export.xml --ks2 /flow/anon/anon_ks2_from_1c.csv \
+          run audit --gge /flow/anon/estimate.xml --ks2 /flow/anon/act_001.csv \
             --no-prior-acts --format 1c-json --out /flow/anon_protocol.json
           run verify-protocol --protocol /flow/anon_protocol.json --require-hmac --max-age-seconds 300 \
             > "$flow/notary.json"

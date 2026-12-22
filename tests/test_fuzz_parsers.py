@@ -39,7 +39,8 @@ from provero.gge_parser import (
 from provero.kernel import ProveroKernel
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
-from provero.tabular_io import load_tabular_ks6a, read_xlsx_rows, tabular_ks2_to_xml
+from provero.spreadsheet import read_xlsx_rows
+from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
 from provero.wdl import VerificationLevel, WDLContract
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"

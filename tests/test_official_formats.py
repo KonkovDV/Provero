@@ -19,6 +19,7 @@ import pytest
 from provero.anonymizer import ConstructionAnonymizer
 from provero.cli import main as cli_main
 from provero.gge_parser import audit_construction_package, code_key, parse_estimate_full
+from provero.journal import JournalRow
 from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -188,12 +189,16 @@ def _write(tmp_path: Path, rows: list[list[str]]) -> Path:
 def test_the_official_ks6a_sums_the_months_and_ignores_the_estimate_quantity(tmp_path: Path) -> None:
     prior = load_tabular_ks6a(_write(tmp_path, _official_ks6a_rows()))
     # 300 + 250 m3 done; «Количество работ по смете» (600) is the estimate, not work done.
-    assert prior == {"1::ГЭСН 06-01-001-01": Decimal("550"), "ГЭСН 06-01-001-01": Decimal("550")}
+    assert prior == [
+        JournalRow(
+            "ГЭСН 06-01-001-01", Decimal("550"), section="1", position="1", name="Плита, бетон В25", unit="м3"
+        )
+    ]
 
 
 def test_the_year_column_wins_over_the_months(tmp_path: Path) -> None:
     prior = load_tabular_ks6a(_write(tmp_path, _official_ks6a_rows(year_total="560")))
-    assert prior["ГЭСН 06-01-001-01"] == Decimal("560")
+    assert [row.qty for row in prior] == [Decimal("560")]
 
 
 def test_a_simple_table_cannot_pass_the_estimate_quantity_as_work_done(tmp_path: Path) -> None:

@@ -18,8 +18,10 @@ import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import TypeVar
+
+from provero.figures import exact
 
 _T = TypeVar("_T")
 
@@ -27,10 +29,12 @@ _T = TypeVar("_T")
 # answers times this many characters, however long the strings a file brings.
 CACHED_TEXT_LIMIT = 256
 
-# A rate measures «100 м3», «1000 шт», «0,1 т». A multiplier beyond a million either way is no unit
-# of an estimate, and it would carry the quantities past the range the money arithmetic is exact in.
+# A rate measures «100 м3», «1000 шт», «0,1 т». A multiplier beyond a million either way, or one of
+# more than twenty digits, is no unit of an estimate, and it would carry the products of the check
+# past the digits they are exact in (provero/figures.py).
 MIN_UNIT_PREFIX = Decimal("0.000001")
 MAX_UNIT_PREFIX = Decimal("1000000")
+MAX_UNIT_DIGITS = 20
 
 
 def short_text_cache(maxsize: int) -> Callable[[Callable[[str], _T]], Callable[[str], _T]]:
@@ -181,6 +185,7 @@ _SCALE_PREFIX_RE = re.compile(r"^([+-]?\d+(?:[.,]\d+)?)\s*(.+)$")
 # Both functions are pure, and a package names the same few units on thousands of lines: each answer
 # is computed once. An invalid unit raises again on every call: exceptions are not cached.
 @short_text_cache(maxsize=4096)
+@exact
 def parse_unit(raw_unit: str) -> CanonicalUnit:
     """Parse a Russian construction unit (with optional positive numeric multiplier like '100 м3')."""
     # NFKC first: «㎥», a superscript «³» and full-width digits are the characters they stand for.
@@ -204,11 +209,10 @@ def parse_unit(raw_unit: str) -> CanonicalUnit:
     if match:
         num_str, rest = match.group(1), match.group(2).strip()
         if rest:
-            try:
-                prefix_mult = Decimal(num_str.replace(",", "."))
-            except InvalidOperation as exc:
-                raise ValueError(f"Invalid numeric unit prefix in {raw_unit!r}") from exc
-            if not prefix_mult.is_finite() or prefix_mult <= Decimal("0"):
+            if len(num_str) > MAX_UNIT_DIGITS:
+                raise ValueError(f"Unit scale multiplier out of range in {raw_unit!r}")
+            prefix_mult = Decimal(num_str.replace(",", "."))
+            if prefix_mult <= Decimal("0"):
                 raise ValueError(f"Unit scale multiplier must be strictly positive, got {raw_unit!r}")
             if not MIN_UNIT_PREFIX <= prefix_mult <= MAX_UNIT_PREFIX:
                 raise ValueError(f"Unit scale multiplier out of range in {raw_unit!r}")
@@ -239,15 +243,20 @@ def parse_unit(raw_unit: str) -> CanonicalUnit:
 
 
 @short_text_pair_cache(maxsize=4096)
-def conversion_factor(from_unit: str, to_unit: str) -> Decimal | None:
-    """Return strictly positive factor k such that `1 from_unit == k * to_unit`, or None."""
+def common_base(first: str, second: str) -> tuple[Decimal, Decimal] | None:
+    """The sizes of two units in the base unit of the measure they share: «100 м3» and «м3» are 100
+    and 1 cubic metre. None when they measure different things or one is no unit («0 м3»)."""
     try:
-        u_from = parse_unit(from_unit)
-        u_to = parse_unit(to_unit)
+        one, other = parse_unit(first), parse_unit(second)
     except ValueError:
         return None
-    if u_from.dimension != u_to.dimension:
+    if one.dimension != other.dimension:
         return None
-    if u_from.scale_to_base <= Decimal("0") or u_to.scale_to_base <= Decimal("0"):
-        return None
-    return u_from.scale_to_base / u_to.scale_to_base
+    return one.scale_to_base, other.scale_to_base
+
+
+@exact
+def conversion_factor(from_unit: str, to_unit: str) -> Decimal | None:
+    """Return strictly positive factor k such that `1 from_unit == k * to_unit`, or None."""
+    sizes = common_base(from_unit, to_unit)
+    return None if sizes is None else sizes[0] / sizes[1]

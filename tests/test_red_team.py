@@ -15,7 +15,9 @@ import pytest
 
 from provero.anonymizer import ConstructionAnonymizer
 from provero.gge_parser import audit_construction_package
+from provero.journal import JournalRow
 from provero.tabular_io import load_tabular_ks6a, tabular_ks2_to_xml
+from reliability_lab.oracle import disagreements
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 GGE = (
@@ -122,23 +124,43 @@ def test_the_anonymizer_leaves_an_out_of_range_figure_alone() -> None:
 
 
 @pytest.mark.parametrize(
-    "unit, qty, price",
+    "unit",
     [
-        ("1000 м3", "9999999999999", "1.00"),  # ten quadrillion м3 in the estimate's unit
-        ("0,000001 м3", "1", "9999999999999.00"),  # a price of ten quintillion roubles per м3
-        ("1" + "0" * 1_000_000 + " м3", "1", "1.00"),  # a multiplier a million digits long
-        ("0,0000001 м3", "1", "1.00"),  # a multiplier below a millionth
+        "1" + "0" * 1_000_000 + " м3",  # a multiplier a million digits long
+        "0,0000001 м3",  # a multiplier below a millionth
+        "1,000000000000000000001 м3",  # more digits than the products of the check are exact in
     ],
     # Short names: the million digits would go into the test's name and every report of it.
-    ids=["quantity", "price", "million-digit-multiplier", "below-a-millionth"],
+    ids=["million-digit-multiplier", "below-a-millionth", "twenty-two-digits"],
 )
-def test_a_unit_that_carries_a_line_out_of_range_stops_the_line(unit: str, qty: str, price: str) -> None:
-    # Each figure of the line is in range, but not once counted in the estimate's unit: the line is
-    # stopped whole, as units that do not convert are (R-03), the other lines are checked, no crash.
-    act = _act(_line(1, "GESN-01", unit, qty, price), _line(2, "GESN-01", "м3", "1", "3250.00"))
+def test_a_unit_with_a_multiplier_no_estimate_has_stops_the_line(unit: str) -> None:
+    # The line is stopped whole, as units that do not convert are (R-03), the other lines are checked.
+    act = _act(_line(1, "GESN-01", unit, "1", "1.00"), _line(2, "GESN-01", "м3", "1", "3250.00"))
     res = audit_construction_package(GGE, [act], prior_ks6a_cumulative={})
-    assert [(f.line_no, f.finding_type) for f in res.findings] == [(1, "UNIT_MISMATCH")]
-    assert res.findings[0].overpayment_rub == Decimal(qty) * Decimal(price)
+    assert [(f.line_no, f.finding_type, f.overpayment_rub) for f in res.findings] == [
+        (1, "UNIT_MISMATCH", Decimal("1.00"))
+    ]
+
+
+@pytest.mark.parametrize(
+    "unit, qty, price, rules",
+    [
+        # Ten quadrillion м3 at a tenth of a kopeck each, and ten quintillion roubles for one м3: the
+        # largest figures a file may hold, in the units that carry them furthest.
+        ("1000 м3", "9999999999999", "1.00", ["DOUBLE_BILLING"]),
+        ("0,000001 м3", "1", "9999999999999.00", ["PRICE_OVERCHARGE"]),
+        ("1000 м3", "9999999999999.99", "9999999999999.99", ["PRICE_OVERCHARGE", "DOUBLE_BILLING"]),
+    ],
+)
+def test_the_largest_figures_are_counted_exactly(unit: str, qty: str, price: str, rules: list[str]) -> None:
+    act = _act(_line(1, "GESN-01", unit, qty, price, total="9999999999999.00"))
+    res = audit_construction_package(GGE, [act], prior_ks6a_cumulative={})
+    kinds = [f.finding_type for f in res.findings if f.finding_type != "ARITHMETIC_MISMATCH"]
+    assert kinds == rules
+    owed = Decimal("9999999999999.00") - res.confirmed_overpayment_rub
+    # Nothing is owed above the approved 1000 м3 at the approved price, and never less than nothing.
+    assert 0 <= owed <= Decimal("3250000.00")
+    assert disagreements(GGE, [act], res, prior_ks6a_cumulative={}) == []
 
 
 @pytest.mark.parametrize("day", ["2026-02-30", "2026-06-31", "0000-00-00", "31.12.2025 23:30"])
@@ -233,7 +255,7 @@ def test_a_journal_with_signatures_under_it_still_reads(tmp_path: Path) -> None:
         "Шифр;Количество\nGESN-01;10\nСдал;Иванов И. И.\n(должность);(подпись)\nПринял;Петров П. П.\n",
         encoding="utf-8",
     )
-    assert load_tabular_ks6a(ks6a) == {"GESN-01": Decimal("10")}
+    assert load_tabular_ks6a(ks6a) == [JournalRow("GESN-01", Decimal("10"))]
 
 
 # Excel formulas: what is checked must be what a person sees ---------------------------------------
@@ -371,7 +393,7 @@ def test_a_workbook_with_two_parts_of_one_name_is_refused(tmp_path: Path) -> Non
     # opens a part by name gets the last: what is checked would not be what a person sees.
     import warnings
 
-    from provero.tabular_io import read_xlsx_sheets
+    from provero.spreadsheet import read_xlsx_sheets
 
     source = EXAMPLES / "ks2_from_1c.xlsx"
     forged = tmp_path / "forged.xlsx"

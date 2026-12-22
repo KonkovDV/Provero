@@ -25,12 +25,13 @@ from typing import Any
 from provero import __version__
 from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.gge_parser import decode_xml_bytes, parse_act_date
+from provero.journal import Journal
 from provero.kernel import ProveroKernel
 from provero.messages_ru import detail_ru
 from provero.model_matches import ModelMatches, load_model_matches
 from provero.onec_bridge import to_1c_protocol
 from provero.strict_json import MAX_JSON_BYTES, loads_strict
-from provero.tabular_io import load_tabular_ks6a, read_ks2_text
+from provero.tabular_io import read_ks2_text, read_ks6a_file
 from provero.wdl import VerificationLevel, WDLContract
 
 # The modules of the other commands (the authority check, the anonymizer, the notary, the HTML and
@@ -145,13 +146,14 @@ def main(argv: list[str] | None = None) -> int:
         "--ks6a",
         type=Path,
         default=None,
-        help="Журнал КС-6а с уже оплаченными объёмами: .json, .xlsx, .csv",
+        help="Журнал КС-6а с уже принятыми объёмами, без проверяемых актов: .json, .xlsx, .csv",
     )
     p_audit.add_argument(
         "--known-acts",
         nargs="*",
         default=None,
-        help="Номера ранее принятых актов, на которые могут ссылаться сторно",
+        help="Номера уже принятых актов этого договора, без проверяемых: на них может ссылаться сторно, "
+        "а акт из этого списка, поданный снова, программа остановит",
     )
     p_audit.add_argument(
         "--vat-rate",
@@ -293,6 +295,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Журнал КС-6а для обезличивания: .json, .xlsx, .csv, .tsv",
     )
     p_anon.add_argument(
+        "--known-acts",
+        nargs="*",
+        default=[],
+        help="Номера ранее принятых актов: программа назовёт их коды для проверки копии",
+    )
+    p_anon.add_argument(
         "--out-dir",
         required=True,
         type=Path,
@@ -302,7 +310,8 @@ def main(argv: list[str] | None = None) -> int:
         "--shift-days",
         type=int,
         default=0,
-        help="Сдвинуть даты на столько дней; через 1 января 2026 года даты не переходят (по умолчанию 0)",
+        help="Сдвинуть даты на столько дней от 1 января 2026 года: более ранние назад, более поздние "
+        "вперёд. Порядок актов и ставка НДС не меняются (по умолчанию 0)",
     )
     p_anon.add_argument(
         "--price-scale",
@@ -370,24 +379,13 @@ def main(argv: list[str] | None = None) -> int:
             gge_xml = decode_xml_bytes(args.gge.read_bytes(), args.gge.name)
             ks2_list = [read_ks2_text(p) for p in args.ks2]
 
-            prior_ks6a: dict[str, Decimal] | None = None
+            prior_ks6a: Journal | None = None
             if args.no_prior_acts and args.ks6a:
                 raise ValueError("--no-prior-acts and --ks6a exclude each other")
             if args.no_prior_acts:
                 prior_ks6a = {}  # stated by the customer: no earlier acts, nothing billed before
             if args.ks6a:
-                if args.ks6a.suffix.lower() in {".xlsx", ".csv", ".tsv"}:
-                    prior_ks6a = load_tabular_ks6a(args.ks6a)
-                else:
-                    raw = loads_strict(args.ks6a.read_text(encoding="utf-8"))
-                    if not isinstance(raw, dict):
-                        raise ValueError("--ks6a JSON must be a flat object mapping code -> quantity")
-                    prior_ks6a = {}
-                    for k, v in raw.items():
-                        dec = _parse_optional_decimal(v, f"ks6a.{k}")
-                        if dec is None or not dec.is_finite() or dec < Decimal("0"):
-                            raise ValueError(f"Invalid KS-6a quantity for {k!r}: {v!r}")
-                        prior_ks6a[str(k)] = dec
+                prior_ks6a = read_ks6a_file(args.ks6a)
 
             supp_text = args.supplement.read_text(encoding="utf-8") if args.supplement else ""
             proposed_iban: TaintedValue | None = None
@@ -535,11 +533,14 @@ def main(argv: list[str] | None = None) -> int:
                 ks2_paths=list(args.ks2),
                 out_dir=args.out_dir,
                 ks6a_path=args.ks6a,
+                known_acts=args.known_acts,
             )
             summary = {
                 "status": "ANONYMIZED",
                 "out_dir": str(args.out_dir),
                 "files_processed": stats.files_processed,
+                "files": dict(stats.names),
+                "known_acts": list(stats.known_acts),
                 "pseudonyms_issued": stats.pseudonyms_issued,
                 "dates_shifted": stats.dates_shifted,
                 "prices_scaled": stats.prices_scaled,

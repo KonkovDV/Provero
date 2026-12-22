@@ -696,15 +696,14 @@ def test_f07_late_doctype_after_2048_chars_rejected() -> None:
 
 
 def test_f10_f15_f16_dedup_duplicate_code_empty_package_and_salami() -> None:
-    # F-15: Duplicate code in .gge rejected
+    # F-15: a code given twice without position numbers never adds up to a larger limit
     dup_gge = '<GgeEstimate objectId="D"><Item code="A" unit="м3" qty="10" unitPrice="100"/><Item code="A" unit="м3" qty="99" unitPrice="100"/></GgeEstimate>'
-    assert (
-        audit_construction_package(
-            dup_gge,
-            ['<KS2Act actId="1"><Line code="A" unit="м3" qty="1" unitPrice="100" total="100"/></KS2Act>'],
-        ).verdict
-        == "BLOCKED_MALFORMED"
+    res_dup = audit_construction_package(
+        dup_gge,
+        ['<KS2Act actId="1"><Line code="A" unit="м3" qty="1" unitPrice="100" total="100"/></KS2Act>'],
     )
+    assert res_dup.verdict == "BLOCKED_OVERPAYMENT"
+    assert [f.finding_type for f in res_dup.findings] == ["AMBIGUOUS_SECTION_CODE"]
 
     # F-16: Empty acts list rejected
     ok_gge = '<GgeEstimate objectId="O"><Item code="A" unit="м3" grade="B25" qty="10" unitPrice="100.00"/></GgeEstimate>'
@@ -1093,7 +1092,8 @@ def test_cp1251_semicolon_csv_1c_export_audit(tmp_path: Path) -> None:
 
 def test_scaled_unit_double_billing_caught_accurately() -> None:
     gs_xml = (ROOT / "examples" / "grand_smeta_export.xml").read_text(encoding="utf-8")
-    # Chapter 1 limit is 6.00 * (100 м3) == 600 м3; billing 700 м3 exceeds by 100 м3 == 325,000.04 RUB
+    # Chapter 1 approves 6.00 of «100 м3», 600 м3. The act bills 700 at its own 3 250.00 per м3, so a
+    # hundred м3 at that price are too many: 325 000.00, not the estimate's 325 000.04 for «100 м3».
     over_act = (
         '<KS2Act actId="OVER-100M3">'
         '<Line lineNo="1" section="1" code="ГЭСН 06-01-001-01" unit="м³" grade="B25" qty="700" unitPrice="3250.00" total="2275000.00"/>'
@@ -1102,7 +1102,7 @@ def test_scaled_unit_double_billing_caught_accurately() -> None:
     res = audit_construction_package(gs_xml, [over_act])
     assert res.verdict == "BLOCKED_OVERPAYMENT"
     assert res.findings[0].finding_type == "DOUBLE_BILLING"
-    assert res.total_overpayment_rub == Decimal("325000.04")
+    assert res.total_overpayment_rub == Decimal("325000.00")
 
 
 def test_scaled_unit_price_overcharge_caught_accurately() -> None:

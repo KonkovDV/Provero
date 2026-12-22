@@ -1,0 +1,304 @@
+"""The anonymized copy of a package gets the findings of the package (docs/FORMAL_MODEL.md, theorem 10).
+
+Amounts multiplied and rounded one by one drift across the tolerances of the check: three kopecks above
+the approved price become one, two kopecks of rounding become three. The lab puts random packages in XML
+through the same question (`reliability_lab.properties.copy_violations`); here their acts are tables,
+and the cases that once went wrong are written out.
+"""
+
+from __future__ import annotations
+
+import csv
+import random
+from collections import Counter
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from provero.act import parse_ks2_act_full
+from provero.anonymizer import ConstructionAnonymizer
+from provero.audit import ConstructionAuditResult, audit_construction_package
+from provero.keys import act_key
+from provero.price_scale import PriceScale, ScaledAct
+from provero.tabular_io import tabular_ks2_to_xml
+from reliability_lab import properties
+from reliability_lab.packages import random_package
+
+SCALES = ("0.2", "0.8", "1", "1.07", "3")
+HEAD = [
+    *("№ п/п", "Номер позиции по смете", "Раздел", "Код", "Наименование работ", "Ед. изм.", "Марка"),
+    *("Количество", "Цена, руб.", "Сумма, руб.", "Тип акта", "Исходный акт"),
+]
+
+
+def _write_table(path: Path, act_xml: str, lines_on_a_page: int) -> None:
+    """An act as a table with a heading, page sums or the act's total, a VAT row and signatures."""
+    act = parse_ks2_act_full(act_xml)
+    day = act.act_date.strftime("%d.%m.%Y") if act.act_date else ""
+    rows: list[list[object]] = [
+        ["Подрядчик: ООО «Ромашка»"],
+        ["", "Номер документа", "Дата составления"],
+        ["", act.act_id, day],
+        list(HEAD),
+    ]
+    page = Decimal(0)
+    for n, line in enumerate(act.lines, start=1):
+        where = (line.line_no, line.estimate_position, line.section, line.code, line.name, line.unit)
+        money = (line.billed_qty, line.unit_price, line.claimed_total)
+        kind = ("СТОРНО", act.ref_act_id) if act.is_storno else ("", "")
+        rows.append([*where, line.material_grade, *(format(amount, "f") for amount in money), *kind])
+        page += line.claimed_total
+        if lines_on_a_page and (n % lines_on_a_page == 0 or n == len(act.lines)):
+            rows.append(["", "", "", "", "Итого", "", "", "", "", page])
+            page = Decimal(0)
+    printed = None if lines_on_a_page else act.printed_total
+    totals = (("Итого", printed), ("Сумма НДС", act.declared_vat_rub), ("Всего с НДС", act.printed_gross))
+    rows += [["", "", "", "", label, "", "", "", "", rub] for label, rub in totals if rub is not None]
+    rows.append(["Сдал", "прораб", "", "Иванов И. И."])
+    with path.open("w", encoding="utf-8", newline="") as out:
+        csv.writer(out, delimiter=";").writerows(rows)
+
+
+def _findings(answer: ConstructionAuditResult, codes: dict[str, str]) -> Counter[tuple[str, str, int, str]]:
+    return Counter(
+        (f.finding_type, codes.get(act_key(f.act_id), f.act_id), f.line_no, f.gge_code)
+        for f in answer.findings
+    )
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_copy_of_acts_in_tables_gets_the_findings_of_the_original(tmp_path: Path, seed: int) -> None:
+    rng = random.Random(seed)
+    compared = 0
+    for n in range(60):
+        package = random_package(rng)
+        settings = package.settings()
+        if settings["vat_rate_pct"] is not None or settings["accepted_on"] is not None:
+            continue  # what only 1C knows is not in the copy
+        folder = tmp_path / str(n)
+        folder.mkdir()
+        estimate = folder / "estimate.xml"
+        estimate.write_text(package.estimate, encoding="utf-8")
+        acts = [folder / f"{i}.csv" for i in range(len(package.acts))]
+        try:
+            for path, text in zip(acts, package.acts, strict=True):
+                _write_table(path, text, rng.choice((0, 0, 2)))
+        except ValueError:
+            continue  # the lab's own malformed act
+        accepted = sorted(settings["known_prior_act_ids"] or ())
+        anonymizer = ConstructionAnonymizer(price_scale=Decimal(rng.choice(SCALES)), shift_days=30)
+        stats = anonymizer.anonymize_package(
+            gge_path=estimate, ks2_paths=acts, out_dir=folder / "copy", known_acts=accepted
+        )
+        copies = [tabular_ks2_to_xml(folder / "copy" / stats.names[str(path)]) for path in acts]
+        copied = (folder / "copy" / stats.names[str(estimate)]).read_text(encoding="utf-8")
+        original = audit_construction_package(
+            package.estimate, list(map(tabular_ks2_to_xml, acts)), **settings
+        )
+        if settings["known_prior_act_ids"] is not None:
+            settings["known_prior_act_ids"] = set(stats.known_acts)
+        copy = audit_construction_package(copied, copies, **settings)
+        codes = {key: code for (prefix, key), code in anonymizer._codes.items() if prefix == "АКТ"}
+        assert _findings(copy, {}) == _findings(original, codes), n
+        assert copy.verdict == original.verdict
+        written = "".join(path.read_text(encoding="utf-8") for path in (folder / "copy").iterdir())
+        assert "Ромашка" not in written and "Иванов" not in written
+        compared += 1
+    assert compared > 20
+
+
+def _estimate(*items: tuple[str, str, str], vat: str = "22") -> str:
+    """An estimate of positions (number, unit, price) of one rate, 1 000 units each."""
+    body = "".join(
+        f'<Item code="ГЭСН06-01-001-01" name="Работа" number="{n}" unit="{unit}" qty="1000" unitPrice="{price}"/>'
+        for n, unit, price in items
+    )
+    return f'<GgeEstimate objectId="O" vatRate="{vat}">{body}</GgeEstimate>'
+
+
+def _act(
+    number: str,
+    *lines: tuple[str, str, str, str, str],
+    ref: str = "",
+    totals: str = "",
+    day: str = "2026-01-31",
+) -> str:
+    """An act of lines (position, unit, quantity, price, cost); a correction when it names an act."""
+    body = "".join(
+        f'<Line lineNo="{i}" code="ГЭСН06-01-001-01" estimatePosition="{at}" unit="{unit}" qty="{qty}" '
+        f'unitPrice="{price}" total="{cost}"/>'
+        for i, (at, unit, qty, price, cost) in enumerate(lines, start=1)
+    )
+    kind = f' actType="STORNO" refActId="{ref}"' if ref else ""
+    return f'<KS2Act actId="{number}" date="{day}"{kind}{totals}>{body}</KS2Act>'
+
+
+# What stood on the edge of a tolerance, and what the check says about the original.
+EDGES: dict[str, tuple[str, list[str], list[str]]] = {
+    "three kopecks above the price": (
+        _estimate(("1", "м3", "100.00")),
+        [_act("1", ("1", "м3", "10", "100.03", "1000.30"))],
+        ["PRICE_OVERCHARGE"],
+    ),
+    "two kopecks above the price": (
+        _estimate(("1", "м3", "100.00")),
+        [_act("1", ("1", "м3", "10", "100.02", "1000.20"))],
+        [],
+    ),
+    "a price of a larger unit": (
+        _estimate(("1", "100 м3", "1433.33")),
+        [_act("1", ("1", "м3", "250", "14.33", "3582.50"))],
+        [],
+    ),
+    "prices a kopeck of rounding apart": (
+        _estimate(("1", "м3", "100.00"), ("2", "м3", "100.01")),
+        [_act("1", ("", "м3", "10", "100.00", "1000.00"))],
+        [],
+    ),
+    "prices two kopecks apart": (
+        _estimate(("1", "м3", "100.00"), ("2", "м3", "100.02"), ("3", "м3", "100.03")),
+        [_act("1", ("2", "м3", "10", "100.02", "1000.20"), ("", "м3", "10", "100.00", "1000.00"))],
+        ["AMBIGUOUS_SECTION_CODE"],
+    ),
+    "prices of a kopeck or two": (
+        _estimate(("1", "шт", "0.01"), ("2", "шт", "0.03"), ("3", "шт", "0.05")),
+        [_act("1", ("1", "шт", "100", "0.01", "1.00"), ("3", "шт", "100", "0.05", "5.00"))],
+        [],
+    ),
+    "a cost three kopecks off": (
+        _estimate(("1", "м3", "100.00")),
+        [_act("1", ("1", "м3", "10", "100.00", "1000.03"))],
+        ["ARITHMETIC_MISMATCH"],
+    ),
+    "a VAT row a rouble and a kopeck off": (
+        _estimate(("1", "м3", "100.00")),
+        [_act("1", ("1", "м3", "10", "100.00", "1000.00"), totals=' vatTotal="221.01"')],
+        ["VAT_MISMATCH"],
+    ),
+    "a VAT row at the old rate": (
+        _estimate(("1", "м3", "100.00")),
+        [_act("1", ("1", "м3", "10", "100.00", "1000.00"), totals=' vatTotal="200.00"')],
+        ["VAT_MISMATCH"],
+    ),
+    "one act number in two alphabets": (
+        _estimate(("1", "м3", "100.00")),
+        [
+            _act("КС-1", ("1", "м3", "10", "100.00", "1000.00")),
+            _act("KC-1", ("1", "м3", "10", "100.00", "1000.00")),
+        ],
+        ["DUPLICATE_ACT_ID"],
+    ),
+    "a correction at the price of its act": (
+        # The act is cheaper than the estimate, and the correction returns what the act was paid.
+        _estimate(("1", "м3", "100.00")),
+        [
+            _act("9", ("1", "м3", "-5", "90.05", "-450.25"), ref="8"),
+            _act("8", ("1", "м3", "10", "90.03", "900.30")),
+        ],
+        [],
+    ),
+    "a correction of a small sum": (
+        _estimate(("1", "кг", "0.02")),
+        [
+            _act("8", ("1", "кг", "3", "0.02", "0.06")),
+            _act("9", ("1", "кг", "-1", "0.02", "-0.02"), ref="8"),
+        ],
+        [],
+    ),
+    "the volume runs out with the last act of the day": (
+        _estimate(("1", "м3", "100.00")),
+        [
+            _act("10", ("1", "м3", "600", "100.00", "60000.00")),
+            _act("9", ("1", "м3", "600", "100.00", "60000.00")),
+        ],
+        ["DOUBLE_BILLING"],
+    ),
+}
+
+
+@pytest.mark.parametrize("scale", SCALES)
+@pytest.mark.parametrize("edge", sorted(EDGES))
+def test_what_stood_on_the_edge_of_a_tolerance_stays_there(edge: str, scale: str) -> None:
+    gge, acts, expected = EDGES[edge]
+    original = audit_construction_package(gge, acts)
+    assert [f.finding_type for f in original.findings] == expected
+    anonymizer = ConstructionAnonymizer(price_scale=Decimal(scale), shift_days=90)
+    estimate, copies, _ = anonymizer.anonymize_texts(gge, acts)
+    copy = audit_construction_package(estimate, copies)
+    codes = {key: code for (prefix, key), code in anonymizer._codes.items() if prefix == "АКТ"}
+    assert _findings(copy, {}) == _findings(original, codes)
+
+
+def test_a_replay_of_an_accepted_act_is_seen_in_the_copy() -> None:
+    gge = _estimate(("1", "м3", "100.00"))
+    acts = [_act("7", ("1", "м3", "10", "100.00", "1000.00"))]
+    estimate, copies, accepted = ConstructionAnonymizer(shift_days=30).anonymize_texts(gge, acts, ["6", "7"])
+    copy = audit_construction_package(estimate, copies, known_prior_act_ids=set(accepted))
+    assert [f.finding_type for f in copy.findings] == ["DUPLICATE_ACT_ID"]
+
+
+@pytest.mark.parametrize("factor", ["0", "-1", "1.0000001", "NaN", "Infinity"])
+def test_a_factor_that_no_amount_can_take_is_refused(factor: str) -> None:
+    with pytest.raises(ValueError, match="price_scale"):
+        ConstructionAnonymizer(price_scale=Decimal(factor))
+
+
+def test_an_act_refused_for_two_kopecks_below_zero_is_refused_in_the_copy() -> None:
+    gge = _estimate(("1", "м3", "100.00"))
+    act = _act("7", ("1", "м3", "10", "100.00", "1000.00")).replace(
+        "<KS2Act ", '<KS2Act actTotalWithVat="-0.02" '
+    )
+    estimate, copies, _ = ConstructionAnonymizer(price_scale=Decimal("0.2")).anonymize_texts(gge, [act])
+    for answer in (audit_construction_package(gge, [act]), audit_construction_package(estimate, copies)):
+        assert [f.finding_type for f in answer.findings] == ["MALFORMED_XML"]
+
+
+def test_a_copy_that_would_get_another_answer_is_not_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    estimate, act = tmp_path / "estimate.xml", tmp_path / "act.xml"
+    estimate.write_text(_estimate(("1", "м3", "100.00")), encoding="utf-8")
+    act.write_text(_act("7", ("1", "м3", "10", "100.00", "1000.00")), encoding="utf-8")
+
+    def anonymize(folder: str) -> None:
+        ConstructionAnonymizer(price_scale=Decimal("0.8")).anonymize_package(
+            gge_path=estimate, ks2_paths=[act], out_dir=tmp_path / folder
+        )
+
+    anonymize("copy")
+    assert len(list((tmp_path / "copy").iterdir())) == 2
+
+    def forgotten(self: PriceScale, act: object) -> ScaledAct:
+        """The act keeps its prices while those of the estimate are multiplied by 0.8."""
+        lines = [(line.unit_price, line.claimed_total) for line in act.lines]  # type: ignore[attr-defined]
+        return ScaledAct(lines, None, None, None, (Decimal(1), Decimal(1)))
+
+    monkeypatch.setattr(PriceScale, "act", forgotten)
+    with pytest.raises(ValueError, match="answer of the original: PRICE_OVERCHARGE in act 1, line 1"):
+        anonymize("refused")
+    assert not (tmp_path / "refused").exists()
+
+
+def test_the_lab_notices_amounts_multiplied_one_by_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check of theorem 10 must fail when the copy is made the simple way."""
+
+    def one_by_one(self: PriceScale, act: object) -> ScaledAct:
+        lines = [(self.rounded(line.unit_price), self.rounded(line.claimed_total)) for line in act.lines]  # type: ignore[attr-defined]
+        sums = (act.printed_total, act.declared_vat_rub, act.printed_gross)  # type: ignore[attr-defined]
+        total, vat, gross = (None if rub is None else self.rounded(rub) for rub in sums)
+        return ScaledAct(lines, total, vat, gross, (Decimal(1), Decimal(1)))
+
+    def broken(packages: int) -> int:
+        rng, found = random.Random(3), 0
+        for _ in range(packages):
+            package = random_package(rng)
+            answer = audit_construction_package(package.estimate, package.acts, **package.settings())
+            found += bool(
+                properties.copy_violations(package.estimate, package.acts, answer, rng, **package.settings())
+            )
+        return found
+
+    assert broken(60) == 0
+    monkeypatch.setattr(PriceScale, "act", one_by_one)
+    assert broken(60) > 0

@@ -15,7 +15,7 @@ import provero.gge_parser as gge_parser
 import reliability_lab.runner as lab
 from provero.camel_guard import AutonomyLevel
 from provero.kernel import ProveroKernel
-from provero.messages_ru import detail_ru
+from provero.messages_ru import detail_ru, printable
 from provero.onec_bridge import to_1c_protocol
 from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 from provero.wdl import VerificationLevel, WDLContract
@@ -93,6 +93,68 @@ def test_detail_ru_rewrites_known_templates(english: str, russian: str) -> None:
 
 def test_detail_ru_keeps_unknown_text() -> None:
     assert detail_ru("Новая находка без шаблона 42") == "Новая находка без шаблона 42"
+
+
+@pytest.mark.parametrize(
+    ("english", "russian"),
+    [
+        # A number of a document is a name, not a figure: «000123456» is not a hundred thousand.
+        (
+            "Duplicate actId '000123456' detected in package (replay blocked)",
+            "Акт «000123456» повторяется в пакете: повторная подача заблокирована",
+        ),
+        (
+            "Material grade substituted: billed '10705' vs approved .gge '10706.5' (estimated 12.5% risk reserve)",
+            "Марка материала не совпадает со сметой: в акте «10705», в смете «10706.5» (резерв риска — 12,5 % "
+            "стоимости строки, оценка)",
+        ),
+        (
+            "Storno KS-2 act 12345 requires non-empty refActId attribute",
+            "сторно-акт КС-2 12345 должен ссылаться на исходный акт (refActId)",
+        ),
+        # Negative figures and long ones are written like any other.
+        (
+            "Storno adjustment -12500.5 м3 (ref 7) exceeds previously billed cumulative 0 м3",
+            "Сторно -12 500,5 м³ к акту 7 больше ранее предъявленного объёма 0 м³",
+        ),
+        (
+            f"Claimed total {'9' * 5000}.00 != qty*price 1.00",
+            f"Сумма строки {'99' + ' 999' * 1666},00 ₽ не равна произведению объёма на цену 1,00 ₽",
+        ),
+        # A position without a unit.
+        (
+            "Cumulative billed 3  exceeds approved estimate limit 2  by +1",
+            "Накопленный объём 3 превышает лимит сметы 2 на 1",
+        ),
+        # Volumes of the journal, each with a unit of its own.
+        (
+            "KS-6a volume 12000.5 м3, 3 × 100 м3 of work code 'Г-10705' matches no estimate position of that "
+            "code (1::Г-10705, 10706::Г-10705)",
+            "В журнале КС-6а объём 12 000,5 м³, 3 × 100 м³ по шифру «Г-10705» не относится ни к одной позиции "
+            "сметы с этим шифром (1::Г-10705, 10706::Г-10705): прошлый объём не учесть, повторное предъявление "
+            "не проверить. Нужен журнал по разделам и номерам позиций сметы",
+        ),
+    ],
+)
+def test_only_figures_are_written_as_figures(english: str, russian: str) -> None:
+    assert detail_ru(english) == russian
+
+
+def test_a_quote_of_a_document_is_itself_and_what_cannot_be_seen_is_named() -> None:
+    for code, shown in (
+        ("О'Генри", "О'Генри"),
+        ("a'b\"c", "a'b\"c"),
+        ("диск\\папка", "диск\\папка"),
+        ("ГЭСН\u200b06", "ГЭСН\\u200b06"),
+        ("А\u202e001", "А\\u202e001"),
+    ):
+        text = detail_ru(f"Work code {code!r} is absent from approved estimate")
+        assert text == f"Кода работ «{shown}» нет в утверждённой смете"
+    # A number that is not in quotes gets the same care, and a text no rule knows.
+    assert detail_ru("KS-2 act 7\u202e\x1b[2J contains zero <Line> entries") == (
+        "в акте КС-2 7\\u202e\\u001b[2J нет ни одной строки <Line>"
+    )
+    assert printable("один\nдва\u00a0три\u00adчетыре\U000e0041") == "один два тричетыре\\U000e0041"
 
 
 def test_every_finding_of_the_reliability_lab_reads_in_russian(monkeypatch: pytest.MonkeyPatch) -> None:

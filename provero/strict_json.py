@@ -15,6 +15,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from typing import Any
 
 MAX_JSON_DEPTH = 64
@@ -89,8 +90,13 @@ def loads_strict(
     *,
     max_bytes: int = MAX_JSON_BYTES,
     max_depth: int = MAX_JSON_DEPTH,
+    exact_fractions: bool = False,
 ) -> Any:
-    """Parse JSON strictly according to RFC 7493 (no duplicate keys, NaN/Inf, lone surrogates)."""
+    """Parse JSON strictly according to RFC 7493 (no duplicate keys, NaN/Inf, lone surrogates).
+
+    With `exact_fractions` a number with a fraction or an exponent comes as the Decimal that is
+    written, not as the nearest binary float: volumes and money are read this way.
+    """
     if isinstance(raw, bytes):
         if len(raw) > max_bytes:
             raise StrictJsonError(f"JSON payload exceeds {max_bytes} byte limit")
@@ -111,6 +117,7 @@ def loads_strict(
             text,
             object_pairs_hook=_unique_object_pairs,
             parse_constant=_reject_constant,
+            parse_float=Decimal if exact_fractions else None,
         )
     except StrictJsonError:
         raise

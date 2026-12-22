@@ -63,24 +63,18 @@ def test_rfc8785_jcs_utf16_key_ordering_and_numbers() -> None:
 
 
 def test_notary_ast_isolation() -> None:
-    """Enforce KonkovDV/Poruchenie pattern: notary.py must NOT import primary parser/kernel."""
-    forbidden = {
-        "provero.gge_parser",
-        "provero.kernel",
-        "provero.onec_bridge",
-        "provero.tabular_io",
-        "provero.unit_normalizer",
-        "provero.camel_guard",
-        "provero.mandat_engine",
-        "provero.wdl",
-    }
+    """Enforce KonkovDV/Poruchenie pattern: notary.py must NOT import primary parser/kernel.
+
+    The one module it shares with the checker is the strict JSON reader; the test names what is
+    allowed, so a new module of the core cannot slip in."""
+    allowed = {"provero.strict_json"}
     tree = ast.parse((ROOT / "provero" / "notary.py").read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                assert alias.name not in forbidden, f"Forbidden import in notary.py: {alias.name}"
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            assert node.module not in forbidden, f"Forbidden import in notary.py: {node.module}"
+    imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    imported |= {node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    own = {name for name in imported if name.split(".")[0] in {"provero", "provero_ai", ""}}
+    assert own == allowed
+    # Its sums are whole kopecks: there is no decimal context of the host program to depend on.
+    assert "decimal" not in imported
 
 
 def test_merkle_compact_inclusion_and_consistency_proofs() -> None:
@@ -201,7 +195,7 @@ def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: P
     assert stats.pseudonyms_issued >= 2
     assert stats.prices_scaled > 0
 
-    anon_gge = (out_dir / "anon_est.gge.xml").read_text(encoding="utf-8")
+    anon_gge = (out_dir / "estimate.xml").read_text(encoding="utf-8")
     assert "СтройИнвест" not in anon_gge
     assert "7701234567" not in anon_gge
     assert "a@b.ru" not in anon_gge
@@ -219,10 +213,10 @@ def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: P
     anon_report = kernel.run_construction_audit(
         contract=_make_contract(),
         gge_xml=anon_gge,
-        ks2_acts_xml=[(out_dir / "anon_ks2_07_overpayment.xml").read_text(encoding="utf-8")],
+        ks2_acts_xml=[(out_dir / "act_001.xml").read_text(encoding="utf-8")],
         prior_ks6a_cumulative={
             k: Decimal(str(v))
-            for k, v in json.loads((out_dir / "anon_ks6a_prior.json").read_text(encoding="utf-8")).items()
+            for k, v in json.loads((out_dir / "ks6a.json").read_text(encoding="utf-8")).items()
         },
     )
     assert anon_report["final_verdict"] == orig_report["final_verdict"] == "BLOCKED_OVERPAYMENT"
@@ -247,8 +241,7 @@ def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: P
         ]
     )
     assert rc == 0
-    assert (cli_out / "anon_grand_smeta_export.xml").exists()
-    assert (cli_out / "anon_ks2_from_1c.csv").exists()
+    assert sorted(p.name for p in cli_out.iterdir()) == ["act_001.csv", "estimate.xml"]
 
 
 def test_schemas_and_cyclonedx_sbom_are_valid() -> None:

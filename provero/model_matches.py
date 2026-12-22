@@ -26,9 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any, TypeGuard
 
 from provero.gge_parser import (
-    estimate_code_index,
-    estimate_position_index,
-    find_estimate_item,
+    EstimateIndex,
     parse_estimate_full,
     parse_ks2_act_full,
     text_sha256,
@@ -125,9 +123,7 @@ def load_model_matches(
     if not isinstance(model, dict):
         raise ValueError("Model matches file: model must be an object")
 
-    estimate = parse_estimate_full(gge_xml).items
-    by_code = estimate_code_index(estimate)
-    by_position = estimate_position_index(estimate)
+    estimate = EstimateIndex(parse_estimate_full(gge_xml).items)
     confirmed: dict[str, dict[int, tuple[int, str]]] = {}
     pending: list[dict[str, Any]] = []
     confirmations: list[dict[str, Any]] = []
@@ -164,9 +160,9 @@ def load_model_matches(
                         }
                     )
                 continue
-            if not isinstance(choice, str) or choice not in estimate:
+            if not isinstance(choice, str) or choice not in estimate.items:
                 raise ValueError(f"Model matches file: confirmed position {choice!r} is not in the estimate")
-            if find_estimate_item(estimate, by_code, line, by_position) is not None:
+            if estimate.find_line(line) is not None:
                 raise ValueError(
                     f"Model matches file: line {line_no} of act {act.act_id} finds its position by its own code"
                 )

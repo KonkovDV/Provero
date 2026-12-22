@@ -1,65 +1,75 @@
-"""Offline customer-side anonymizer for Russian construction estimates (.gge/XML, CSV, XLSX, JSON).
+"""Offline customer-side anonymizer for Russian construction packages: estimate, KS-2 acts, KS-6a journal.
 
 Inspired by KonkovDV/SynAPS-ProgramPlan (`scripts/anonymize_program.py`).
-Designed so a developer, technical customer, or 214-FZ bank can run anonymization LOCALLY
-on their own workstation BEFORE sharing any archive for a 48-hour Shadow Audit:
+Designed so a developer, a technical customer or a 214-FZ bank can run it LOCALLY, on their own
+workstation, BEFORE sharing any archive for a 48-hour Shadow Audit. The check gives the copy the same
+findings as the original, with every amount multiplied by the factor the customer chose.
 
-- Replaces company names, addresses, object titles, contract numbers, and signer names with
-  deterministic codes (`ОБЪЕКТ-0001`, `ОРГ-0001`, `АКТ-0001`) while keeping `actId <-> refActId`
-  and `objectId` referential integrity 100% intact across all files in a package.
-- Scrubs Russian PII/corporate identifiers in free text (10/12-digit INN, 9-digit KPP,
-  13-digit OGRN, 20-digit bank accounts, ООО/АО/ПАО/ИП names, phones, emails).
-- Optionally shifts ISO (`YYYY-MM-DD`) and Russian (`DD.MM.YYYY`) dates by `--shift-days`.
-- Optionally scales all unit prices and line totals by a constant `--price-scale` factor
-  (Decimal > 0), hiding commercial rates while preserving exact VAT %, indices, and
-  relative overpayment structure. The money fields are the ones the parser reads
-  (`gge_parser.MONEY_FIELDS`), and a KS-2 table's header is found the way the parser finds it, so
-  an anonymized package gives the same findings with every amount scaled.
-- Replaces a document's own identifiers on its root element (an estimate's object code and title,
+- Names, addresses, requisites, contract and act numbers become codes (`provero.masking`), the same
+  code for the same name in every file, so a correction still refers to its act.
+- Amounts are multiplied so that no comparison of the check changes its answer (`provero.price_scale`).
+- An estimate, an act and a journal are read here the way the check reads them: the money of an XML
+  file is the money the parser reads (`gge_parser.MONEY_FIELDS`), and the rows and columns of a table
+  are the ones of `provero.act_table` and `provero.journal_table`. A table the check cannot read is
+  refused here too: a cell that nobody recognized could keep a name or the true price.
+- A document's own identifiers are replaced on its root element (an estimate's object code and title,
   an act's number); a `code` deeper down is a public normative code (ГЭСН ...) and stays.
-- Reads an .xlsx act or KS-6a and writes it as UTF-8 CSV with the same rows.
-- NEVER writes the reverse pseudonym mapping to disk.
+- Hidden sheets, rows and columns of a workbook do not leave the customer.
+- The files of the copy are named by their role (`act_001.csv`): a file name may name the object.
+- Before a file is written, the check itself reads the copy and the original: a copy that would get
+  another answer is refused (`shape_of`).
+- The reverse mapping of codes to names is NEVER written to disk.
 """
 
 from __future__ import annotations
 
-import csv
-import hashlib
-import io
 import json
 import re
 import xml.etree.ElementTree as ET  # nosec B405
-from dataclasses import dataclass
-from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
-from typing import Any
 
+from provero.act import ParsedKS2Act, in_order_of_events, number_order, parse_ks2_act_full
+from provero.act_table import ActTable, act_xml, find_act_table
+from provero.audit import ConstructionAuditResult, audit_construction_package
+from provero.estimate import ParsedEstimate, parse_estimate_full, read_positions
 from provero.gge_parser import (
     ACT_GROSS_FIELDS,
     ACT_PRICE_FIELDS,
-    ACT_QTY_FIELDS,
     ACT_SUM_FIELDS,
     ACT_TOTAL_FIELDS,
     ACT_VAT_FIELDS,
-    LINE_ARITHMETIC_TOLERANCE_RUB,
-    MAX_FIGURE,
     MONEY_FIELDS,
-    VAT_22_FROM,
-    check_xml_shape,
-    decode_xml_bytes,
 )
-from provero.tabular_io import (
-    SIGNER_LABEL,
-    act_total_rows,
-    is_column_number_row,
-    locate_ks2_header,
+from provero.journal import Journal, journal_of_json
+from provero.journal_table import JournalTable, find_journal_table, journal_rows
+from provero.keys import act_key
+from provero.masking import ACT, Masker, is_inn, number
+from provero.spreadsheet import (
+    Rows,
+    Sheet,
+    SheetRow,
+    parse_csv,
     read_xlsx_sheets,
+    row_number,
+    values_only,
+)
+from provero.strict_json import loads_strict
+from provero.strict_xml import decode_xml_bytes, parse_xml, tag_key, text_sha256
+from provero.table_layout import (
+    SIGNER_LABEL,
+    Header,
+    caption_key,
+    figure_cell,
+    is_figure,
     signer_label_cell,
 )
+from provero.tabular_io import TABLE_SUFFIXES
 
-_KOPECK = Decimal("0.01")
-_HALF_KOPECK = Decimal("0.005")
+# ---- XML ---------------------------------------------------------------------------------------------------
 
 # XML tags and attributes that carry commercial / identifying metadata
 _SENSITIVE_TAGS_PREFIX = {
@@ -88,8 +98,9 @@ _OFFICIAL_NAME_OWNERS = {"construction": "СТРОЙКА", "object": "ОБЪЕК
 _SENSITIVE_ATTRS_PREFIX = {
     "objectid": "OBJ",
     "objectname": "ОБЪЕКТ",
-    "actid": "АКТ",
-    "refactid": "АКТ",
+    "actid": ACT,
+    "refactid": ACT,
+    "refact": ACT,
     "contractor": "ПОДРЯДЧИК",
     "customer": "ЗАКАЗЧИК",
     "contract": "ДОГОВОР",
@@ -97,7 +108,8 @@ _SENSITIVE_ATTRS_PREFIX = {
 
 # A document's own identifiers sit on its root element. Elsewhere `code` is a public normative code.
 _ESTIMATE_ROOT_ID_ATTRS = {"code": "OBJ", "number": "OBJ", "caption": "ОБЪЕКТ", "name": "ОБЪЕКТ"}
-_ACT_ROOT_ID_ATTRS = {"id": "АКТ", "number": "АКТ"}
+_ACT_ROOT_ID_ATTRS = {"id": ACT, "number": ACT}
+_ACT_NUMBERS = frozenset({"actid", "refactid"})
 
 # Money the parser reads, plus totals other exports carry; all scale by the same factor.
 _MONEY_TAGS = MONEY_FIELDS | {
@@ -109,64 +121,27 @@ _MONEY_TAGS = MONEY_FIELDS | {
     "totalwithvat",
 }
 
-_CSV_MONEY_HEADER_TOKENS = ("цена", "стоимость", "сумма", "итого", "price", "cost", "amount", "total")
-_CSV_ID_HEADER_TOKENS = ("объект", "подрядчик", "заказчик", "договор", "инн", "кпп", "contractor", "customer")
-_CSV_ACT_HEADER_TOKENS = ("акт", "номер акта", "act_id", "actid", "ref_act", "refactid")
+# ---- Tables ------------------------------------------------------------------------------------------------
 
-# Free-text PII patterns (preserving public normative codes like ГЭСН/ФЕР/ТЕР/ФСБЦ)
-_RE_EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_RE_PHONE = re.compile(r"(?:\+7|8)[\s\-(]*\d{3}[\s\-)]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}")
-_RE_BANK_ACC = re.compile(r"\b(?:407|408|301)\d{17}\b")
-_RE_INN_KPP_OGRN = re.compile(r"\b(?:ИНН|КПП|ОГРН|ОГРНИП)\s*[:№#]?\s*\d{9,15}\b", re.IGNORECASE)
-_RE_ORG_QUOTED = re.compile(
-    r"\b(?:ООО|ОАО|ЗАО|ПАО|АО|ФГУП|МУП|ГБУ|ГКУ)\s*[«\"'][^«\"'\n]{2,80}[»\"']",
+# Columns that name a party, a contract or an object.
+_NAMES_A_PARTY = re.compile(
+    r"\bобъект|\bподрядчик|\bзаказчик|\bдоговор|\bинн\b|\bкпп\b|contractor|customer", re.IGNORECASE
+)
+# A label of the heading: the value stands after a colon or in the cells to the right.
+_LABEL = re.compile(
+    r"^\W*(инвестор|заказчик|генподрядчик|подрядчик|субподрядчик|застройщик|исполнитель|стройка|объект)"
+    r"(?: ?\([^)]*\))?\s*(?::|$)",
     re.IGNORECASE,
 )
-_RE_IP_PERSON = re.compile(
-    r"\bИП\s+[А-ЯЁ][а-яё\-]+(?:\s+[А-ЯЁ][а-яё\-]+|\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.)",
-)
-# A person: «Сидоров С. С.», «С.С. Сидоров», «Иванов Иван Иванович». Work names and rate codes
-# hold no initials or patronymics, so the findings stay the same.
-_RE_PERSON = re.compile(
-    r"\b[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?\s+[А-ЯЁ]\.\s?[А-ЯЁ]\.(?![А-Яа-яЁё])"
-    r"|\b[А-ЯЁ]\.\s?[А-ЯЁ]\.\s?[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?"
-    r"|\b[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?\s+[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+(?:ович|евич|ич|овна|евна|ична|инична)\b"
-)
-# A name after a position, «Прораб Кузнецов Олег»: the position stays, the name is coded.
-_RE_POSITION_NAME = re.compile(
-    r"((?i:\b(?:прораб|мастер|инженер|начальник|директор|представитель|руководитель|технадзор)\w*)"
-    r"(?:\s+(?i:участка|объекта|проекта|технадзора|строительного\s+контроля|заказчика|подрядчика))?\s+)"
-    r"([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?(?:\s+[А-ЯЁ][а-яё]+)?)"
-)
-# An INN without its label: ten or twelve digits that pass the FNS control digits.
-_RE_DIGITS_10_12 = re.compile(r"(?<!\d)(?:\d{12}|\d{10})(?!\d)")
-# An address: two parts or more in a row, «г. Москва, ул. Ленина, д. 5».
-_ADDRESS_PART = r"\b(?:г|ул|д|корп|стр|пр-т|просп|пер|наб|ш|мкр|обл|р-н|пос|кв|оф)\.\s*[А-ЯЁA-Z0-9][\w\-/]*(?:\s+[А-ЯЁ][\w\-]*)*"
-_RE_ADDRESS = re.compile(rf"{_ADDRESS_PART}(?:\s*,\s*{_ADDRESS_PART})+")
-# A contract number after «договор … №»; the word and the date stay (dates are shifted apart).
-_RE_CONTRACT_NO = re.compile(r"((?i:договор)\w*[^№\n]{0,40}№\s*)([0-9A-Za-zА-Яа-яЁё][\w/.\-]*)")
-
-
-def _is_inn(digits: str) -> bool:
-    """The FNS control digits of an INN: 10 digits for an organization, 12 for a person."""
-    d = [int(ch) for ch in digits]
-
-    def check(weights: tuple[int, ...]) -> int:
-        return sum(x * w for x, w in zip(d, weights, strict=False)) % 11 % 10
-
-    if len(d) == 10:
-        return check((2, 4, 10, 3, 5, 9, 4, 6, 8)) == d[9]
-    return (
-        len(d) == 12
-        and check((7, 2, 4, 10, 3, 5, 9, 4, 6, 8)) == d[10]
-        and check((3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)) == d[11]
-    )
-
-
+_LABEL_PREFIX = {"стройка": "СТРОЙКА", "объект": "ОБЪЕКТ"}
+# Captions of the form in the same rows, which are not names.
+_FORM_CAPTIONS = ("по окпо", "код", "вид деятельности по окдп")
+_FORM_CODE = "форма по окуд"  # the number of the form itself follows it
+_ESTIMATE_COST = "сметная (договорная) стоимость"
 # Under a «Сдал» / «Принял» label the captions stay; every position and name in the row is coded.
 _SIGNER_CAPTIONS = ("(", "м.п", "м. п")
-_RE_ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
-_RE_RU_DATE = re.compile(r"\b(\d{2})\.(\d{2})\.(\d{4})\b")
+
+_Mask = Callable[[str], str]
 
 
 @dataclass(frozen=True)
@@ -176,547 +151,385 @@ class AnonymizeStats:
     dates_shifted: int
     prices_scaled: int
     pii_patterns_scrubbed: int
+    # The name of each file of the copy by the path of its original, and the codes of the acts accepted
+    # before the package: for the screen of the customer.
+    names: Mapping[str, str] = field(default_factory=dict)
+    known_acts: Sequence[str] = ()
 
 
-def _same_vat_side(original: date, shifted: date) -> date:
-    """A shifted date stays on its side of 1 January 2026, so the VAT rate of the act cannot change."""
-    if original >= VAT_22_FROM > shifted:
-        return VAT_22_FROM
-    if original < VAT_22_FROM <= shifted:
-        return VAT_22_FROM - timedelta(days=1)
-    return shifted
+@dataclass(frozen=True)
+class _Act:
+    """A file with an act: its table, unless the file is XML, the XML that the check reads, and the act
+    in it or the error the check reports instead (R-16): the copy of such a file gives the same error."""
+
+    table: ActTable | None
+    xml: str
+    read: ParsedKS2Act | Exception
 
 
-# The heading of the unified KS-2 form: a label, then the value in the cells to its right.
-_FORM_PARTIES = {
-    "инвестор": "ОРГ",
-    "заказчик": "ОРГ",
-    "заказчик (генподрядчик)": "ОРГ",
-    "подрядчик": "ОРГ",
-    "подрядчик (субподрядчик)": "ОРГ",
-    "стройка": "СТРОЙКА",
-    "объект": "ОБЪЕКТ",
-}
-# Labels that sit in the same rows and are not values: the form's own captions.
-_FORM_CAPTIONS = ("по окпо", "форма по окуд", "код", "вид деятельности по окдп")
+def _open_act(source: ActTable | str, file: str = "") -> _Act:
+    table = None if isinstance(source, str) else source
+    xml = source if isinstance(source, str) else act_xml(source, file)
+    try:
+        return _Act(table, xml, parse_ks2_act_full(xml))
+    except ValueError as exc:
+        return _Act(table, xml, exc)
 
 
-def _form_party_cells(rows: list[list[str]]) -> dict[tuple[int, int], str]:
-    """Cells of the heading that name a party, a construction or an object, with the code prefix."""
-    cells: dict[tuple[int, int], str] = {}
-    for r, row in enumerate(rows):
-        normed = [" ".join(cell.lower().split()) for cell in row]
-        first = next((c for c, cell in enumerate(normed) if cell), None)
-        if first is None or normed[first] not in _FORM_PARTIES:
-            continue
-        for c in range(first + 1, len(row)):
-            if normed[c] and not normed[c].startswith(_FORM_CAPTIONS):
-                cells[(r, c)] = _FORM_PARTIES[normed[first]]
-    return cells
+def _read_act(name: str, raw: bytes) -> _Act:
+    suffix = Path(name).suffix
+    if suffix.lower() == ".xml":
+        return _open_act(decode_xml_bytes(raw, name))
+    if suffix.lower() in TABLE_SUFFIXES:
+        sheets = read_xlsx_sheets(raw) if suffix.lower() == ".xlsx" else [parse_csv(raw)[0]]
+        return _open_act(find_act_table(map(values_only, sheets), name), name)
+    raise ValueError(f"Unsupported KS-2 anonymization format {suffix!r} (supported: .xml, .csv, .tsv, .xlsx)")
 
 
-def _contract_number_cells(rows: list[list[str]]) -> set[tuple[int, int]]:
-    """The contract number in the heading: right of «номер» in the row of «Договор подряда (контракт)»."""
-    cells: set[tuple[int, int]] = set()
-    for r, row in enumerate(rows):
-        normed = [" ".join(cell.lower().split()) for cell in row]
-        if not any(cell.startswith("договор") for cell in normed) or "номер" not in normed:
-            continue
-        right = next((c for c in range(normed.index("номер") + 1, len(row)) if normed[c]), None)
-        if right is not None:
-            cells.add((r, right))
-    return cells
+def _read_journal(name: str, raw: bytes) -> tuple[JournalTable | None, Journal]:
+    """A journal as the check reads it, and its table, unless the file is JSON."""
+    suffix = Path(name).suffix
+    if suffix.lower() == ".json":
+        return None, journal_of_json(loads_strict(raw.decode("utf-8"), exact_fractions=True))
+    if suffix.lower() in TABLE_SUFFIXES:
+        sheets = read_xlsx_sheets(raw, hidden=True) if suffix.lower() == ".xlsx" else [parse_csv(raw)[0]]
+        table = find_journal_table(sheets, name)
+        return table, journal_rows(table, name)
+    raise ValueError(
+        f"Unsupported KS-6a anonymization format {suffix!r} (supported: .json, .csv, .tsv, .xlsx)"
+    )
 
 
-def _heading_money_rows(rows: list[list[str]]) -> set[int]:
-    """Rows of the heading that state money: «Сметная (договорная) стоимость …». An amount left as it
-    was would give away the coefficient the prices were multiplied by."""
-    return {
-        r
-        for r, row in enumerate(rows)
-        if any(" ".join(cell.lower().split()).startswith("сметная (договорная) стоимость") for cell in row)
-    }
+# A finding or a thing the check could not look at: its kind, the place of its act and its lines.
+Shape = Counter[tuple[str, int | None, tuple[int, ...]]]
 
 
-def _form_cells(rows: list[list[str]], label: str) -> set[tuple[int, int]]:
-    """Where the unified KS-2 form writes a value under its label («Номер документа», «Дата составления»)."""
-    for r, row in enumerate(rows):
-        labels = [" ".join(cell.lower().split()) for cell in row]
-        if label not in labels:
-            continue
-        c = labels.index(label)
-        for below in range(r + 1, min(r + 4, len(rows))):
-            if c < len(rows[below]) and rows[below][c].strip():
-                return {(below, c)}
-    return set()
+def shape_of(answer: ConstructionAuditResult, acts: Iterable[str]) -> Shape:
+    """What the check says about a package in terms that anonymizing must not change (theorem 10 of
+    docs/FORMAL_MODEL.md). `acts` are the texts it was given."""
+    place = {text_sha256(text): n for n, text in enumerate(acts, start=1)}
+    of_act = {act_key(str(act["act_id"])): place[str(act["sha256"])] for act in answer.checked_acts}
+    shape: Shape = Counter(
+        (f.finding_type, of_act.get(act_key(f.act_id)), (f.line_no,)) for f in answer.findings
+    )
+    shape.update((gap.kind, of_act.get(act_key(gap.act_id)), gap.lines) for gap in answer.not_checked)
+    return shape
 
 
-_EXCEL_DAY = re.compile(r"^(\d{5})(?:\.0+)?$")
-_EXCEL_EPOCH = date(1899, 12, 30)
+def _unlike(original: Shape, copy: Shape) -> str:
+    """The first places where a copy would be answered in another way."""
+    parted = sorted(((original - copy) + (copy - original)).elements(), key=str)[:3]
+    return "; ".join(f"{kind} in act {act}, line {', '.join(map(str, lines))}" for kind, act, lines in parted)
 
 
-class ConstructionAnonymizer:
-    """Deterministic, zero-mapping-on-disk anonymizer for construction audit packages."""
+def _csv(rows: Rows) -> str:
+    import csv
+    import io
 
-    def __init__(
-        self,
-        *,
-        shift_days: int = 0,
-        price_scale: Decimal = Decimal("1"),
-        salt: str = "",
-    ) -> None:
-        if not price_scale.is_finite() or price_scale <= Decimal("0"):
-            raise ValueError("price_scale must be a finite Decimal > 0")
-        self._shift_days = shift_days
-        self._price_scale = price_scale
-        self._salt = salt
-        self._codes: dict[tuple[str, str], str] = {}
-        self._counters: dict[str, int] = {}
-        self.dates_shifted = 0
-        self.prices_scaled = 0
-        self.pii_patterns_scrubbed = 0
+    out = io.StringIO()
+    csv.writer(out, delimiter=";", lineterminator="\n").writerows(rows)
+    return out.getvalue()
 
-    def _code_for(self, prefix: str, original: str) -> str:
-        clean = original.strip()
-        if not clean:
-            return original
-        key = (prefix, clean)
-        if key not in self._codes:
-            if self._salt:
-                digest = hashlib.sha256(f"{self._salt}:{prefix}:{clean}".encode()).hexdigest()[:6].upper()
-                self._codes[key] = f"{prefix}-{digest}"
-            else:
-                seq = self._counters.get(prefix, 0) + 1
-                self._counters[prefix] = seq
-                self._codes[key] = f"{prefix}-{seq:04d}"
-        return self._codes[key]
 
-    def _shift_dates_in_text(self, text: str) -> str:
-        if self._shift_days == 0 or not text:
-            return text
+class ConstructionAnonymizer(Masker):
+    """Deterministic anonymizer of construction packages that keeps no mapping on disk.
 
-        def _repl_iso(match: re.Match[str]) -> str:
-            try:
-                dt = date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
-                shifted = _same_vat_side(dt, dt + timedelta(days=self._shift_days))
-                self.dates_shifted += 1
-                return shifted.isoformat()
-            except ValueError:
-                return match.group(0)
+    The estimate goes first and an act before its corrections, as `anonymize_package` takes them: the
+    prices of an act are held to those of the estimate, and a correction to those of its act.
+    """
 
-        def _repl_ru(match: re.Match[str]) -> str:
-            try:
-                dt = date(int(match.group(3)), int(match.group(2)), int(match.group(1)))
-                shifted = _same_vat_side(dt, dt + timedelta(days=self._shift_days))
-                self.dates_shifted += 1
-                return shifted.strftime("%d.%m.%Y")
-            except ValueError:
-                return match.group(0)
-
-        out = _RE_ISO_DATE.sub(_repl_iso, text)
-        out = _RE_RU_DATE.sub(_repl_ru, out)
-        return out
-
-    def _shift_excel_day(self, cell: str) -> str:
-        """A date Excel keeps as a day number (46053 is 31.01.2026) is shifted like a written one."""
-        match = _EXCEL_DAY.match(cell.strip())
-        if match is None or self._shift_days == 0:
-            return self.scrub_free_text(cell)
-        day = _EXCEL_EPOCH + timedelta(days=int(match.group(1)))
-        shifted = _same_vat_side(day, day + timedelta(days=self._shift_days))
-        self.dates_shifted += 1
-        return str((shifted - _EXCEL_EPOCH).days)
-
-    def scrub_free_text(self, text: str) -> str:
-        if not text:
-            return text
-        out = self._shift_dates_in_text(text)
-        replacements = [
-            (_RE_EMAIL, "EMAIL"),
-            (_RE_PHONE, "ТЕЛ"),
-            (_RE_BANK_ACC, "СЧЕТ"),
-            (_RE_INN_KPP_OGRN, "РЕКВИЗИТ"),
-            (_RE_ORG_QUOTED, "ОРГ"),
-            (_RE_IP_PERSON, "ИП"),
-            (_RE_PERSON, "ФИО"),
-            (_RE_ADDRESS, "АДРЕС"),
-        ]
-        for pattern, prefix in replacements:
-
-            def _make_sub(pfx: str):
-                def _sub(match: re.Match[str]) -> str:
-                    self.pii_patterns_scrubbed += 1
-                    return self._code_for(pfx, match.group(0))
-
-                return _sub
-
-            out = pattern.sub(_make_sub(prefix), out)
-
-        def _keep_label(prefix: str):
-            def _sub(match: re.Match[str]) -> str:
-                self.pii_patterns_scrubbed += 1
-                return match.group(1) + self._code_for(prefix, match.group(2))
-
-            return _sub
-
-        out = _RE_POSITION_NAME.sub(_keep_label("ФИО"), out)
-        out = _RE_CONTRACT_NO.sub(_keep_label("ДОГОВОР"), out)
-
-        def _inn(match: re.Match[str]) -> str:
-            if not _is_inn(match.group(0)):
-                return match.group(0)
-            self.pii_patterns_scrubbed += 1
-            return self._code_for("РЕКВИЗИТ", match.group(0))
-
-        return _RE_DIGITS_10_12.sub(_inn, out)
-
-    @staticmethod
-    def _number(raw: str | None) -> Decimal | None:
-        """'3 250,00' -> Decimal('3250.00'); None for text that is not a finite number."""
-        if raw is None:
-            return None
-        cleaned = raw.strip().replace("\xa0", "").replace(" ", "").replace(",", ".")
-        try:
-            val = Decimal(cleaned) if cleaned else None
-        except InvalidOperation:
-            return None
-        # A figure the parser refuses (MAX_FIGURE) is no amount to scale, and scaling it could overflow.
-        return val if val is not None and val.is_finite() and val.copy_abs() < MAX_FIGURE else None
-
-    def _scale_money_str(self, raw: str) -> str:
-        if self._price_scale == Decimal("1"):
-            return raw
-        val = self._number(raw)
-        if val is None:
-            # Non-numeric cells stay verbatim during anonymization.
-            return raw
-        scaled = (val * self._price_scale).quantize(_KOPECK, rounding=ROUND_HALF_UP)
-        self.prices_scaled += 1
-        return format(scaled, "f")
-
-    def _scale_line(self, qty_raw: str, price_raw: str, total_raw: str) -> tuple[str, str] | None:
-        """Scale a line's price and total so that its arithmetic check gives the same answer.
-
-        Rounding the price and the total separately can open a gap of several kopecks between the
-        total and quantity x price, a false ARITHMETIC_MISMATCH. The total is built instead from the
-        scaled price, the way the parser computes the expected total, plus the line's own residue:
-        kept as is while within the tolerance, scaled (and kept above it) when it is a finding.
-        """
-        qty, price, total = self._number(qty_raw), self._number(price_raw), self._number(total_raw)
-        if self._price_scale == Decimal("1") or qty is None or price is None or total is None:
-            return None
-        residue = total - (qty * price).quantize(_KOPECK)
-        if residue.copy_abs() > LINE_ARITHMETIC_TOLERANCE_RUB:
-            scaled_residue = (residue * self._price_scale).quantize(_KOPECK, rounding=ROUND_HALF_UP)
-            floor = LINE_ARITHMETIC_TOLERANCE_RUB + _KOPECK
-            residue = scaled_residue if scaled_residue.copy_abs() >= floor else floor.copy_sign(residue)
-        new_price = (price * self._price_scale).quantize(_KOPECK, rounding=ROUND_HALF_UP)
-        new_total = (qty * new_price).quantize(_KOPECK) + residue
-        self.prices_scaled += 2
-        return format(new_price, "f"), format(new_total, "f")
-
-    def _scale_act_totals(
-        self,
-        lines: tuple[Decimal, Decimal, int],
-        printed_sum: Decimal | None,
-        vat: tuple[Decimal, Decimal] | None,
-        printed_gross: Decimal | None,
-    ) -> tuple[Decimal | None, Decimal | None]:
-        """«Итого» and «Всего по акту» for the scaled lines, so the act-total check gives the same answer.
-
-        `lines` is the sum of the act's line totals before and after scaling and the line count.
-        Each total keeps its gap to what it sums: within rounding as it was, a larger gap (a finding)
-        scaled with the lines and kept above the allowance, the way _scale_line keeps a line's gap.
-        """
-        line_sum, line_sum_s, n = lines
-        ratio = line_sum_s / line_sum if line_sum else self._price_scale
-
-        def gap(value: Decimal, allowance: Decimal) -> Decimal:
-            if value.copy_abs() <= allowance:
-                return value
-            scaled = (value * ratio).quantize(_KOPECK, rounding=ROUND_HALF_UP)
-            floor = allowance + _KOPECK
-            return scaled if scaled.copy_abs() >= floor else floor.copy_sign(value)
-
-        sum_s = None
-        if printed_sum is not None:
-            sum_s = line_sum_s + gap(
-                printed_sum - line_sum, max(LINE_ARITHMETIC_TOLERANCE_RUB, _HALF_KOPECK * n)
-            )
-        gross_s = None
-        if printed_gross is not None:
-            base, base_s = (
-                (printed_sum, sum_s)
-                if printed_sum is not None and sum_s is not None
-                else (line_sum, line_sum_s)
-            )
-            if vat is not None:
-                gross_s = base_s + vat[1] + gap(printed_gross - base - vat[0], LINE_ARITHMETIC_TOLERANCE_RUB)
-            else:  # no VAT row: the gap is nothing or the VAT at the act's rate, which scales with the lines
-                gross_s = base_s + gap(printed_gross - base, LINE_ARITHMETIC_TOLERANCE_RUB)
-        return sum_s, gross_s
-
-    @staticmethod
-    def _local_name(tag: str) -> str:
-        if "}" in tag:
-            return tag.rsplit("}", 1)[1].lower()
-        return tag.lower()
+    # ---- XML ----
 
     def anonymize_xml_str(self, xml_text: str) -> str:
-        """Anonymize a .gge, Grand-Smeta, or KS-2 XML document while preserving math & structure."""
-        if len(xml_text.encode("utf-8")) > 10 * 1024 * 1024:
-            raise ValueError("XML payload exceeds 10 MiB safety limit")
-        if "<!DOCTYPE" in xml_text.upper() or "<!ENTITY" in xml_text.upper():
-            raise ValueError("Unsafe XML DOCTYPE/ENTITY declarations are rejected")
-        # Size cap and full-payload DOCTYPE/ENTITY rejection are enforced above.
-        try:
-            root = ET.fromstring(xml_text)  # nosec B314
-        except ET.ParseError as exc:
-            raise ValueError(f"Malformed XML: {exc}") from exc
-        # The same element and nesting limits as the checker: the copy is written back recursively.
-        check_xml_shape(root)
+        """An estimate or a KS-2 act in XML, its structure and arithmetic kept."""
+        root = parse_xml(xml_text)
+        if tag_key(root.tag).startswith("ks2") or any(k.lower() in _ACT_NUMBERS for k in root.attrib):
+            return self._xml_act(root, _open_act(xml_text))
+        return self._xml_estimate(root, xml_text)
 
-        root_low = self._local_name(root.tag)
-        is_act = root_low.startswith("ks2") or any(k.lower() in {"actid", "refactid"} for k in root.attrib)
-        root_ids = _ACT_ROOT_ID_ATTRS if is_act else _ESTIMATE_ROOT_ID_ATTRS
-
-        parents = {child: parent for parent in root.iter() for child in parent}
-        # An act's «Итого» and «Всего по акту» are rebuilt from its scaled lines after the loop.
-        act_keys = {k.lower(): k for k in root.attrib} if is_act else {}
-        sum_key, gross_key, vat_key = (
-            next((act_keys[n.lower()] for n in names if n.lower() in act_keys), None)
-            for names in (ACT_SUM_FIELDS, ACT_GROSS_FIELDS, ACT_VAT_FIELDS)
-        )
-        totals_before = {k: self._number(root.attrib[k]) for k in (sum_key, gross_key, vat_key) if k}
-        line_sum, line_sum_s, n_lines = Decimal("0"), Decimal("0"), 0
-        for elem in root.iter():
-            tag_low = self._local_name(elem.tag)
-            owner = self._local_name(parents[elem].tag) if elem in parents else ""
-
-            # An act line carrying quantity, price and total keeps its arithmetic (see _scale_line).
-            line_keys = {k.lower(): k for k in elem.attrib}
-            qty_key, price_key, total_key = (
-                next((line_keys[n.lower()] for n in names if n.lower() in line_keys), None)
-                for names in (ACT_QTY_FIELDS, ACT_PRICE_FIELDS, ACT_TOTAL_FIELDS)
-            )
-            done: set[str] = set()
-            if is_act and qty_key and price_key and total_key:
-                scaled = self._scale_line(
-                    elem.attrib[qty_key], elem.attrib[price_key], elem.attrib[total_key]
-                )
-                if scaled is not None:
-                    line_sum += self._number(elem.attrib[total_key]) or Decimal("0")
-                    line_sum_s += Decimal(scaled[1])
-                    n_lines += 1
-                    elem.attrib[price_key], elem.attrib[total_key] = scaled
-                    done = {price_key, total_key}
-            if elem is root:
-                done |= {k for k in (sum_key, gross_key) if k}
-
-            # Anonymize sensitive attributes (preserving actId <-> refActId & objectId consistency)
-            for attr_key, attr_val in list(elem.attrib.items()):
-                attr_low = attr_key.lower()
-                if attr_key in done:
-                    continue
-                if elem is root and attr_low in root_ids:
-                    elem.attrib[attr_key] = self._code_for(root_ids[attr_low], attr_val)
-                elif attr_low in _SENSITIVE_ATTRS_PREFIX:
-                    elem.attrib[attr_key] = self._code_for(_SENSITIVE_ATTRS_PREFIX[attr_low], attr_val)
-                elif attr_low in _MONEY_TAGS:
-                    elem.attrib[attr_key] = self._scale_money_str(attr_val)
-                else:
-                    elem.attrib[attr_key] = self.scrub_free_text(attr_val)
-
-            # Anonymize element text
-            if elem.text and elem.text.strip():
-                if tag_low in _SENSITIVE_TAGS_PREFIX:
-                    elem.text = self._code_for(_SENSITIVE_TAGS_PREFIX[tag_low], elem.text)
-                elif tag_low == "name" and owner in _OFFICIAL_NAME_OWNERS:
-                    elem.text = self._code_for(_OFFICIAL_NAME_OWNERS[owner], elem.text)
-                elif tag_low in _MONEY_TAGS:
-                    elem.text = self._scale_money_str(elem.text)
-                else:
-                    elem.text = self.scrub_free_text(elem.text)
-
-        if self._price_scale != Decimal("1") and (sum_key or gross_key):
-            vat_before = totals_before.get(vat_key) if vat_key else None
-            vat_after = self._number(root.attrib[vat_key]) if vat_key else None
-            sum_s, gross_s = self._scale_act_totals(
-                (line_sum, line_sum_s, n_lines),
-                totals_before.get(sum_key) if sum_key else None,
-                (vat_before, vat_after) if vat_before is not None and vat_after is not None else None,
-                totals_before.get(gross_key) if gross_key else None,
-            )
-            for key, value in ((sum_key, sum_s), (gross_key, gross_s)):
-                if key and value is not None:
-                    root.attrib[key] = format(value, "f")
-                    self.prices_scaled += 1
-        return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
-
-    def anonymize_csv_bytes(self, raw_bytes: bytes) -> str:
-        """Anonymize a UTF-8 or cp1251 CSV/TSV 1C export into clean UTF-8 CSV."""
-        text: str | None = None
-        for enc in ("utf-8-sig", "utf-8", "cp1251"):
+    def _xml_estimate(self, root: ET.Element, xml_text: str) -> str:
+        prices: dict[ET.Element, tuple[Decimal, Decimal]] = {}  # before and after, where it is not the factor
+        approved: ParsedEstimate | None = None
+        if self.money.changes:
             try:
-                text = raw_bytes.decode(enc)
-                break
-            except UnicodeDecodeError:
-                continue
-        if text is None:
-            raise ValueError("Unable to decode CSV in UTF-8 or cp1251")
-
-        first_line = text.splitlines()[0] if text.splitlines() else ""
-        delim = ";" if first_line.count(";") >= first_line.count(",") else ","
-        rows = list(csv.reader(io.StringIO(text), delimiter=delim))
-        return self._rows_to_csv(self.anonymize_rows(rows), delim)
-
-    def anonymize_xlsx_bytes(self, raw_bytes: bytes) -> str:
-        """Anonymize the visible worksheet the parser reads (the one with a KS-2 table, else the first:
-        a KS-6a) into UTF-8 CSV (`;`). Hidden sheets, rows and columns do not leave the customer."""
-        sheets = read_xlsx_sheets(raw_bytes)
-        act = next((rows for rows in sheets if len(rows) >= 2 and locate_ks2_header(rows) is not None), None)
-        return self._rows_to_csv(self.anonymize_rows(act or (sheets[0] if sheets else [])), ";")
-
-    @staticmethod
-    def _rows_to_csv(rows: list[list[str]], delim: str) -> str:
-        out_buf = io.StringIO()
-        csv.writer(out_buf, delimiter=delim, lineterminator="\n").writerows(rows)
-        return out_buf.getvalue()
-
-    def anonymize_rows(self, rows: list[list[str]]) -> list[list[str]]:
-        """Anonymize table rows. A KS-2 header is found as the parser finds it, below any title rows;
-        a table without one (a KS-6a ledger) takes its header from the first row."""
-        if not rows:
-            return []
-        located = locate_ks2_header(rows)
-        line_cols: tuple[int, int, int] | None = None
-        totals: dict[str, int] = {}
-        code_col: int | None = None
-        if located is None:
-            head_idx, money_cols, act_cols = 0, set(), set()
-        else:
-            head_idx, col_map = located
-            totals, code_col = act_total_rows(rows, head_idx, col_map), col_map["code"]
-            money_cols = {col_map[k] for k in ("price", "total") if col_map[k] is not None}
-            act_cols = {col_map["ref_act"]} if col_map["ref_act"] is not None else set()
-            qty_col, price_col, total_col = col_map["qty"], col_map["price"], col_map["total"]
-            if qty_col is not None and price_col is not None and total_col is not None:
-                line_cols = (qty_col, price_col, total_col)
-        headers = [h.strip().lower() for h in rows[head_idx]]
-        act_number_cells = _form_cells(rows[:head_idx], "номер документа")
-        date_cells = _form_cells(rows[:head_idx], "дата составления")
-        party_cells = _form_party_cells(rows[:head_idx])
-        contract_cells = _contract_number_cells(rows[:head_idx])
-        money_rows = _heading_money_rows(rows[:head_idx])
-        out = [
-            [
-                self._code_for(party_cells[(r, c)], cell)
-                if (r, c) in party_cells
-                else self._code_for("АКТ", cell)
-                if (r, c) in act_number_cells
-                else self._code_for("ДОГОВОР", cell)
-                if (r, c) in contract_cells
-                else self._shift_excel_day(cell)
-                if (r, c) in date_cells
-                else self._scale_money_str(cell)
-                if r in money_rows and self._number(cell) is not None
-                else self.scrub_free_text(cell)
-                for c, cell in enumerate(row)
-            ]
-            for r, row in enumerate(rows[:head_idx])
-        ]
-        out.append(list(rows[head_idx]))
-        line_sum, line_sum_s, n_lines = Decimal("0"), Decimal("0"), 0
-        for row in rows[head_idx + 1 :]:
-            signer = self._signer_row(row)
-            if signer is not None:
-                out.append(signer)
-                continue
-            if is_column_number_row(row):
-                # «1 2 3 … 8» under the unified form's header is layout, not a work line to scale.
-                out.append(list(row))
-                continue
-            new_row: list[str] = []
-            scaled_line: dict[int, str] = {}
-            if line_cols is not None and max(line_cols) < len(row):
-                q, pr, tot = line_cols
-                scaled = self._scale_line(row[q], row[pr], row[tot])
-                if scaled is not None:
-                    scaled_line = {pr: scaled[0], tot: scaled[1]}
-                    code = (
-                        row[code_col].strip().lower() if code_col is not None and code_col < len(row) else ""
-                    )
-                    if code and not code.startswith(("итого", "всего", "ндс")):  # a work line to the parser
-                        line_sum += self._number(row[tot]) or Decimal("0")
-                        line_sum_s += Decimal(scaled[1])
-                        n_lines += 1
-            for idx, cell in enumerate(row):
-                if idx in scaled_line:
-                    new_row.append(scaled_line[idx])
-                    continue
-                hdr = headers[idx] if idx < len(headers) else ""
-                if line_cols is not None and idx == line_cols[0]:
-                    new_row.append(cell)  # a quantity: no name or number to hide, nothing to scale
-                elif idx in act_cols or (
-                    located is None and any(tok in hdr for tok in _CSV_ACT_HEADER_TOKENS)
-                ):
-                    new_row.append(self._code_for("АКТ", cell))
-                elif idx in money_cols or (
-                    located is None and any(tok in hdr for tok in _CSV_MONEY_HEADER_TOKENS)
-                ):
-                    new_row.append(self._scale_money_str(cell))
-                elif any(tok in hdr for tok in _CSV_ID_HEADER_TOKENS):
-                    new_row.append(self._code_for("ОРГ", cell))
-                else:
-                    new_row.append(self.scrub_free_text(cell))
-            out.append(new_row)
-        if (
-            line_cols is not None
-            and self._price_scale != Decimal("1")
-            and ("sum" in totals or "gross" in totals)
-        ):
-            tot = line_cols[2]
-            amount = {kind: self._number(rows[i][tot]) for kind, i in totals.items()}
-            vat_s = self._number(out[totals["vat"]][tot]) if "vat" in totals else None
-            vat = amount.get("vat")
-            sum_s, gross_s = self._scale_act_totals(
-                (line_sum, line_sum_s, n_lines),
-                amount.get("sum"),
-                (vat, vat_s) if vat is not None and vat_s is not None else None,
-                amount.get("gross"),
-            )
-            for kind, value in (("sum", sum_s), ("gross", gross_s)):
-                if kind in totals and value is not None:
-                    out[totals[kind]][tot] = format(value, "f")
+                approved, stated = parse_estimate_full(xml_text), read_positions(root)
+            except ValueError:
+                stated = []  # the check refuses this estimate, and its copy as well
+            for place, price in self.money.repeated_rates([position.item for position in stated]).items():
+                if stated[place].price:
+                    prices |= dict.fromkeys(stated[place].element.iter(), (stated[place].price, price))
+        out = self._xml(
+            root, _ESTIMATE_ROOT_ID_ATTRS, {}, lambda elem, rub: self.money.exactly(rub, prices.get(elem))
+        )
+        if approved is not None:
+            self.money.hold_to(approved, parse_estimate_full(out))
         return out
 
-    def _signer_row(self, row: list[str]) -> list[str] | None:
-        """A «Сдал» / «Принял» row with every position and name coded, or None for another row."""
+    def _xml(
+        self,
+        root: ET.Element,
+        root_ids: Mapping[str, str],
+        done: Mapping[ET.Element, set[str]],
+        scaled: Callable[[ET.Element, Decimal], Decimal],
+    ) -> str:
+        """The document with everything hidden but the attributes in `done`, which hold their new values."""
+
+        def masked(elem: ET.Element, value: str, prefix: str | None, money: bool) -> str:
+            if prefix:
+                return self.code_for(prefix, value)
+            if money and number(value) is not None:
+                return self.scale(value, lambda rub: scaled(elem, rub))
+            return self.scrub_free_text(value)
+
+        owners = {child: tag_key(parent.tag) for parent in root.iter() for child in parent}
+        for elem in root.iter():
+            for name, value in elem.attrib.items():
+                if name in done.get(elem, ()):
+                    continue
+                key = name.lower()
+                prefix = root_ids.get(key) if elem is root else None
+                prefix = prefix or _SENSITIVE_ATTRS_PREFIX.get(key)
+                elem.attrib[name] = masked(elem, value, prefix, key in _MONEY_TAGS)
+            tag = tag_key(elem.tag)
+            named = _OFFICIAL_NAME_OWNERS.get(owners.get(elem, "")) if tag == "name" else None
+            if elem.text and elem.text.strip():
+                prefix = _SENSITIVE_TAGS_PREFIX.get(tag) or named
+                elem.text = masked(elem, elem.text, prefix, tag in _MONEY_TAGS)
+            if elem.tail and elem.tail.strip():
+                elem.tail = self.scrub_free_text(elem.tail)
+        return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
+
+    def _xml_act(self, root: ET.Element, act: _Act) -> str:
+        """An act with the money the check reads restated as a whole, line by line and in its totals."""
+        done: dict[ET.Element, set[str]] = {}
+
+        def put(elem: ET.Element, fields: Sequence[str], amount: Decimal | None) -> None:
+            names = {name.lower() for name in fields}
+            holds = (k for k, value in elem.attrib.items() if k.lower() in names and value.strip())
+            if amount is not None and (name := next(holds, None)) is not None:
+                elem.attrib[name] = format(amount, "f")
+                done.setdefault(elem, set()).add(name)
+                self.prices_scaled += 1
+
+        if isinstance(act.read, ParsedKS2Act) and self.money.changes:
+            scaled = self.money.act(act.read)
+            lines = [elem for elem in root.iter() if elem is not root and tag_key(elem.tag) == "line"]
+            for elem, (price, cost) in zip(lines, scaled.lines, strict=True):
+                put(elem, ACT_PRICE_FIELDS, price)
+                put(elem, ACT_TOTAL_FIELDS, cost)
+            put(root, ACT_SUM_FIELDS, scaled.total)
+            put(root, ACT_VAT_FIELDS, scaled.vat)
+            put(root, ACT_GROSS_FIELDS, scaled.gross)
+        return self._xml(root, _ACT_ROOT_ID_ATTRS, done, lambda _, rub: self.money.rounded(rub))
+
+    # ---- Tables ----
+
+    def anonymize_csv_bytes(self, raw_bytes: bytes, *, journal: bool = False, file: str = "") -> str:
+        """An act or a journal in CSV or TSV (UTF-8 or cp1251) as clean UTF-8 CSV."""
+        return _csv(self.anonymize_table([parse_csv(raw_bytes)[0]], journal=journal, file=file))
+
+    def anonymize_xlsx_bytes(self, raw_bytes: bytes, *, journal: bool = False, file: str = "") -> str:
+        """The worksheet of a workbook that holds the act or the journal, as UTF-8 CSV."""
+        sheets = read_xlsx_sheets(raw_bytes, hidden=journal)
+        return _csv(self.anonymize_table(sheets, journal=journal, file=file))
+
+    def anonymize_rows(self, rows: Rows) -> list[list[str]]:
+        """The rows of a KS-2 act."""
+        return self.anonymize_table([Sheet(map(SheetRow, rows))])
+
+    def anonymize_table(
+        self, sheets: Sequence[Sheet], *, journal: bool = False, file: str = ""
+    ) -> list[list[str]]:
+        """The rows of the act or the journal that the sheets hold, found the way the check finds it."""
+        if journal:
+            return self._rows_of_journal(find_journal_table(sheets, file or "table"))
+        table = find_act_table(map(values_only, sheets), file or "table")
+        return self._act_rows(table, _open_act(table, file or "table"))
+
+    def _act_rows(self, table: ActTable, act: _Act) -> list[list[str]]:
+        out = self._rows_over_the_table(table.rows, table.header)
+        of_act = table.heading.number
+        for r, c in table.heading.cells:
+            cell = table.rows[r][c]
+            if cell.strip() == table.heading.day:
+                out[r][c] = self.shift_date_cell(cell)
+            elif of_act and of_act in cell:
+                before, _, after = cell.partition(of_act)
+                out[r][c] = self.scrub_free_text(before) + self.code_for(ACT, of_act)
+                out[r][c] += self.scrub_free_text(after)
+        if of_act:  # the block and the title of the form may both give the number
+            cited = re.compile(rf"(?<=№){re.escape(of_act)}(?![\w/-])|(?<=№ ){re.escape(of_act)}(?![\w/-])")
+            code = self.code_for(ACT, of_act)
+            out = [[cited.sub(code, cell) for cell in row] for row in out]
+        masks = self._column_masks(table.header)
+        for i, kind in table.kinds.items():
+            out.append(self._masked_row(table.rows[i], masks, layout=kind == "layout"))
+        if isinstance(act.read, ParsedKS2Act):
+            if self.money.changes:
+                self._restate(table, act.read, out)
+            if not table.heading.number:
+                # The check names such an act by its file, and the files of the copy have other names.
+                out.insert(0, [f"Акт № {self.code_for(ACT, act.read.act_id)}"])
+        return out
+
+    def _restate(self, table: ActTable, act: ParsedKS2Act, out: list[list[str]]) -> None:
+        """The money of an act as a whole, written into the rows of its table."""
+
+        def put(row: int, column: int, amount: Decimal | None) -> None:
+            if amount is not None:
+                out[row][column] = format(amount, "f")
+
+        scaled = self.money.act(act)
+        costs = dict(zip(table.lines, scaled.lines, strict=True))
+        for i, (price, cost) in costs.items():
+            put(i, table.price, price)
+            put(i, table.total, cost)
+        for kind, amount in (("sum", scaled.total), ("vat", scaled.vat), ("gross", scaled.gross)):
+            if kind in table.totals:
+                put(table.totals[kind], table.total, amount)
+        for i, lines in table.page_sums.items():
+            printed, summed = table.amount(i), table.sum_of(lines)
+            if printed is not None and summed is not None:
+                own = sum((costs[n][1] for n in lines), Decimal(0))
+                put(i, table.total, own + printed - summed)  # a page sum is off by its rounding alone
+        for i, kind in table.kinds.items():
+            under = i > table.lines[-1] and kind in ("part", "loose", "section")
+            if under and (amount := table.amount(i)) is not None:
+                put(i, table.total, scaled.part(amount))
+
+    def _rows_of_journal(self, table: JournalTable) -> list[list[str]]:
+        sheet, header = table.rows, table.header
+        out = self._rows_over_the_table(sheet, header)
+        masks = self._column_masks(header)
+        for column in table.volumes.columns:
+            masks[column] = self._figure_as_it_is
+        for i in range(header.last + 1, len(sheet)):
+            row = sheet[i]
+            out.append(self._masked_row(row, masks, layout=header.is_repeated_by(row)))
+        # What a person does not see stays behind, unless the journal is counted by it.
+        unseen = sheet.hidden_columns - {*table.volumes.columns, *table.columns_of_a_work.values()}
+        shown = [i for i in range(len(sheet)) if row_number(sheet, i) not in sheet.hidden_rows]
+        return [["" if c in unseen else cell for c, cell in enumerate(out[i])] for i in shown]
+
+    def _column_masks(self, header: Header) -> dict[int, _Mask]:
+        """How the cells of each column under the header are hidden."""
+        masks: dict[int, _Mask] = {}
+        for column, (caption, kind) in enumerate(zip(header.captions, header.kinds, strict=True)):
+            if kind == "qty":
+                masks[column] = self._figure_as_it_is
+            elif kind == "ref_act":
+                masks[column] = lambda cell: self.code_for(ACT, cell)
+            elif kind == "date":
+                masks[column] = self.shift_date_cell
+            elif kind in ("price", "total"):
+                masks[column] = self._money_cell
+            elif not kind:
+                named = _NAMES_A_PARTY.search(caption.full) is not None
+                masks[column] = self._party_cell if named else self._unknown_cell
+        return masks
+
+    def _figure_as_it_is(self, cell: str) -> str:
+        return cell if is_figure(cell) else self.scrub_free_text(cell)
+
+    def _money_cell(self, cell: str) -> str:
+        figure = figure_cell([cell], 0)
+        if is_figure(figure):
+            return self.scale(figure) if self.money.changes else cell
+        return self.scrub_free_text(cell)
+
+    def _unknown_cell(self, cell: str) -> str:
+        """A column the check does not know: a figure in it may be money («НДС», «в т. ч. материалы»)."""
+        return self.code_for("РЕКВИЗИТ", cell) if is_inn(cell.strip()) else self._money_cell(cell)
+
+    def _party_cell(self, cell: str) -> str:
+        return self.code_for("ОРГ", cell)
+
+    def _masked_row(self, row: Sequence[str], masks: Mapping[int, _Mask], *, layout: bool) -> list[str]:
+        if layout:
+            return list(row)
+        if signer_label_cell(row) is not None:
+            return self._signer_row(row)
+        return [masks.get(c, self.scrub_free_text)(cell) if cell else "" for c, cell in enumerate(row)]
+
+    def _signer_row(self, row: Sequence[str]) -> list[str]:
+        """A «Сдал» / «Принял» row with every position and name coded."""
+        out = list(row)
         first = signer_label_cell(row)
         head = SIGNER_LABEL.match(row[first].strip()) if first is not None else None
         if first is None or head is None:
-            return None
-        out = list(row)
+            return out
         label = row[first].strip()
-        if label[head.end() :].strip():  # «Сдал: прораб Сидоров С. С.» in one cell
-            out[first] = (
-                label[: head.end()].rstrip() + " " + self._code_for("ПОДПИСАНТ", label[head.end() :].strip())
-            )
+        if name := label[head.end() :].strip():  # «Сдал: прораб Сидоров С. С.» in one cell
+            out[first] = f"{label[: head.end()].rstrip()} {self.code_for('ПОДПИСАНТ', name)}"
         for c in range(first + 1, len(row)):
             cell = row[c].strip()
             if cell and not cell.lower().startswith(_SIGNER_CAPTIONS):
-                out[c] = self._code_for("ПОДПИСАНТ", cell)
+                out[c] = self.code_for("ПОДПИСАНТ", cell)
         return out
 
+    def _rows_over_the_table(self, rows: Rows, header: Header) -> list[list[str]]:
+        """The heading of a document and the header of its table: names of parties and objects, the
+        contract number and the cost of the estimate are hidden wherever the form writes them."""
+        out = [self._heading_row(row) for row in rows[: header.first]]
+        out += [[self.scrub_free_text(cell) for cell in row] for row in rows[header.first : header.last + 1]]
+        return out
+
+    def _heading_row(self, row: Sequence[str]) -> list[str]:
+        keys = [caption_key(cell) for cell in row]
+        money = any(key.startswith(_ESTIMATE_COST) for key in keys)
+        contract: int | None = None
+        if "номер" in keys and any(key.startswith("договор") for key in keys):
+            contract = next((c for c in range(keys.index("номер") + 1, len(row)) if keys[c]), None)
+        cells: list[str] = []
+        prefix = ""  # of the party that the label to the left names
+        for c, cell in enumerate(row):
+            label = _LABEL.match(cell)
+            if label is not None:
+                prefix = _LABEL_PREFIX.get(label.group(1).lower(), "ОРГ")
+                value = cell[label.end() :].strip()
+                cells.append(cell[: label.end()] + (f" {self.code_for(prefix, value)}" if value else ""))
+            elif c == contract:
+                cells.append(self.code_for("ДОГОВОР", cell))
+            elif prefix and keys[c] and not keys[c].startswith((*_FORM_CAPTIONS, _FORM_CODE)):
+                cells.append(self.code_for(prefix, cell))
+            elif money and is_figure(cell):
+                cells.append(self.scale(cell))
+            else:
+                prefix = "" if keys[c].startswith(_FORM_CODE) else prefix
+                cells.append(self.scrub_free_text(cell))
+        return cells
+
+    # ---- The journal in JSON ----
+
     def anonymize_ks6a_json_str(self, json_text: str) -> str:
-        """Anonymize KS-6a cumulative JSON (preserving normative estimate codes and quantities)."""
-        data: Any = json.loads(json_text)
-        if not isinstance(data, dict):
-            raise ValueError("KS-6a JSON must be a flat mapping of estimate code -> quantity")
-        # Estimate codes (e.g. ГЭСН06-01-001-01) and cumulative quantities are public norms/numbers;
-        # only scrub embedded PII if a non-standard key contains organization/person identifiers.
-        cleaned = {self.scrub_free_text(str(k)): v for k, v in data.items()}
-        return json.dumps(cleaned, indent=2, ensure_ascii=False) + "\n"
+        """A KS-6a journal in JSON: its rate codes and volumes are public norms and quantities, and
+        only names inside the keys and the texts are hidden."""
+        data = loads_strict(json_text, exact_fractions=True)
+        if isinstance(data, dict):
+            cleaned: object = {self.scrub_free_text(key): volume for key, volume in data.items()}
+        elif isinstance(data, list):
+            cleaned = [self._journal_entry(row) if isinstance(row, dict) else row for row in data]
+        else:
+            raise ValueError("KS-6a JSON must be an object of volumes by work code or an array of rows")
+        # A Decimal goes out as text: the journal is read by the digit, and a float would round it.
+        return json.dumps(cleaned, indent=2, ensure_ascii=False, default=str) + "\n"
+
+    def _journal_entry(self, row: Mapping[str, object]) -> dict[str, object]:
+        return {
+            key: self.scrub_free_text(value) if isinstance(value, str) and key != "qty" else value
+            for key, value in row.items()
+        }
+
+    # ---- The package ----
+
+    def anonymize_texts(
+        self, estimate: str, acts: Sequence[str], known_acts: Sequence[str] = ()
+    ) -> tuple[str, list[str], list[str]]:
+        """A package in memory, all of it XML: the copy of the estimate, the copies of the acts in their
+        order, and the codes of the acts accepted before the package."""
+        copy = self.anonymize_xml_str(estimate)
+        texts = [text for _, text in self._copies_of_acts([_open_act(xml) for xml in acts], known_acts)]
+        return copy, texts, [self.code_for(ACT, act_id) for act_id in known_acts]
 
     def anonymize_package(
         self,
@@ -725,66 +538,73 @@ class ConstructionAnonymizer:
         ks2_paths: list[Path],
         out_dir: Path,
         ks6a_path: Path | None = None,
+        known_acts: Sequence[str] = (),
     ) -> AnonymizeStats:
-        """Anonymize an entire estimate + KS-2 + optional KS-6a package into `out_dir`."""
-        out_dir.mkdir(parents=True, exist_ok=True)
-        files_done = 0
-
-        # 1. Estimate XML (.gge / Grand-Smeta)
-        gge_out = out_dir / f"anon_{gge_path.name}"
-        gge_out.write_text(
-            self.anonymize_xml_str(decode_xml_bytes(gge_path.read_bytes(), gge_path.name)),
-            encoding="utf-8",
-        )
-        files_done += 1
-
-        # 2. KS-2 acts (.xml / .csv / .tsv)
-        for p in ks2_paths:
-            suffix = p.suffix.lower()
-            out_path = out_dir / f"anon_{p.name}"
-            if suffix in {".csv", ".tsv"}:
-                out_path.write_text(self.anonymize_csv_bytes(p.read_bytes()), encoding="utf-8")
-            elif suffix == ".xlsx":
-                out_path = out_dir / f"anon_{p.stem}.csv"
-                out_path.write_text(self.anonymize_xlsx_bytes(p.read_bytes()), encoding="utf-8")
-            elif suffix == ".xml":
-                out_path.write_text(
-                    self.anonymize_xml_str(decode_xml_bytes(p.read_bytes(), p.name)),
-                    encoding="utf-8",
-                )
-            else:
-                raise ValueError(
-                    f"Unsupported KS-2 anonymization format {p.suffix!r} (supported: .xml, .csv, .tsv, .xlsx)"
-                )
-            files_done += 1
-
-        # 3. Optional KS-6a cumulative ledger (.json / .csv / .tsv)
+        """Anonymize an estimate, its acts and an optional KS-6a journal into `out_dir`."""
+        # Every file is hidden before the first is written: a refusal leaves no half of a package.
+        suffix = ".gge" if gge_path.suffix.lower() == ".gge" else ".xml"
+        original = decode_xml_bytes(gge_path.read_bytes(), gge_path.name)
+        estimate = self.anonymize_xml_str(original)
+        copies = [(gge_path, f"estimate{suffix}", estimate)]
+        acts = [_read_act(path.name, path.read_bytes()) for path in ks2_paths]
+        copied = self._copies_of_acts(acts, known_acts)
+        for place, (path, (suffix, text)) in enumerate(zip(ks2_paths, copied, strict=True), start=1):
+            copies.append((path, f"act_{place:03d}{suffix}", text))
+        copies_of_acts = [_read_act(name, text.encode("utf-8")) for _, name, text in copies[1:]]
+        journal = journal_copy = None
         if ks6a_path is not None:
-            suffix = ks6a_path.suffix.lower()
-            out_path = out_dir / f"anon_{ks6a_path.name}"
-            if suffix == ".json":
-                out_path.write_text(
-                    self.anonymize_ks6a_json_str(ks6a_path.read_text(encoding="utf-8")),
-                    encoding="utf-8",
-                )
-            elif suffix in {".csv", ".tsv"}:
-                out_path.write_text(
-                    self.anonymize_csv_bytes(ks6a_path.read_bytes()),
-                    encoding="utf-8",
-                )
-            elif suffix == ".xlsx":
-                out_path = out_dir / f"anon_{ks6a_path.stem}.csv"
-                out_path.write_text(self.anonymize_xlsx_bytes(ks6a_path.read_bytes()), encoding="utf-8")
+            table, journal = _read_journal(ks6a_path.name, raw := ks6a_path.read_bytes())
+            if table is None:
+                name, text = "ks6a.json", self.anonymize_ks6a_json_str(raw.decode("utf-8"))
             else:
-                raise ValueError(
-                    f"Unsupported KS-6a anonymization format {ks6a_path.suffix!r} (supported: .json, .csv, .tsv, .xlsx)"
-                )
-            files_done += 1
+                name, text = "ks6a.csv", _csv(self._rows_of_journal(table))
+            copies.append((ks6a_path, name, text))
+            _, journal_copy = _read_journal(name, text.encode("utf-8"))
+        known_copies = [self.code_for(ACT, act_id) for act_id in known_acts]
 
+        def answer(
+            estimate: str, acts: Sequence[_Act], journal: Journal | None, known: Sequence[str]
+        ) -> Shape:
+            texts = [act.xml for act in acts]
+            result = audit_construction_package(
+                estimate, texts, prior_ks6a_cumulative=journal, known_prior_act_ids=set(known) or None
+            )
+            return shape_of(result, texts)
+
+        before = answer(original, acts, journal, known_acts)
+        after = answer(estimate, copies_of_acts, journal_copy, known_copies)
+        if before != after:
+            raise ValueError(f"The copy would not get the answer of the original: {_unlike(before, after)}")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        # The customer hands over the folder: an act left there from another run would go with it.
+        others = sorted({p.name for p in out_dir.iterdir()} - {name for _, name, _ in copies})
+        if others:
+            raise ValueError(f"The folder {out_dir} already holds other files: {', '.join(others[:5])}")
+        for _, name, text in copies:
+            (out_dir / name).write_text(text, encoding="utf-8")
         return AnonymizeStats(
-            files_processed=files_done,
+            files_processed=len(copies),
             pseudonyms_issued=len(self._codes),
             dates_shifted=self.dates_shifted,
             prices_scaled=self.prices_scaled,
             pii_patterns_scrubbed=self.pii_patterns_scrubbed,
+            names={str(path): name for path, name, _ in copies},
+            known_acts=known_copies,
         )
+
+    def _copies_of_acts(self, acts: Sequence[_Act], known_acts: Sequence[str]) -> list[tuple[str, str]]:
+        """The suffix and the text of the copy of each act."""
+        # The check takes the acts of one day by their numbers, so the codes follow the numbers.
+        parsed = [act.read for act in acts if isinstance(act.read, ParsedKS2Act)]
+        for act_id in sorted((act.act_id for act in parsed), key=number_order):
+            self.code_for(ACT, act_id)
+        self.money.know_acts(parsed, known_acts)
+        copies: dict[int, tuple[str, str]] = {}
+        # A correction is held to the prices of the act it corrects, which the check reads before it.
+        for place, _, _ in in_order_of_events([(i, act.xml, act.read) for i, act in enumerate(acts)]):
+            act = acts[place]
+            if act.table is None:
+                copies[place] = ".xml", self._xml_act(parse_xml(act.xml), act)
+            else:
+                copies[place] = ".csv", _csv(self._act_rows(act.table, act))
+        return [copies[place] for place in range(len(acts))]
