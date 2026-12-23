@@ -126,6 +126,10 @@ def test_one_name_at_two_positions_needs_the_number() -> None:
         assert _found(_audit(gge, _line(number, "Кровля", "200", "2500.00"))) == [
             (f"№ {number}" if number else "", "AMBIGUOUS_SECTION_CODE")
         ]
+    # Of three the message names two: an estimate may repeat a name on every page.
+    gge = gge.replace("Окна ПВХ 1,5×2", "Кровля")
+    (finding,) = _audit(gge, _line("", "Кровля", "200", "2500.00")).findings
+    assert "несколько позиций сметы, например #2 «Кровля», #3 «Кровля»: в ней" in detail_ru(finding.detail)
 
 
 def test_an_act_drawn_up_by_rates_does_not_take_a_number_of_the_contract_estimate() -> None:

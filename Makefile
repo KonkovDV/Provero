@@ -59,7 +59,7 @@ differential:
 	$(PYTHON) -m reliability_lab.differential --base $(BASE) $(if $(HEAD),--head $(HEAD)) $(foreach t,$(EXPECT),--expect $(t)) \
 		$(foreach f,$(NEW),--new-field $(f)) $(if $(MODEL),--reference-model)
 
-# Every small mistake in the core made in turn, and who notices it (a few minutes in four processes):
+# Every small mistake in the core made in turn, and who notices it (about ten minutes in four processes):
 # reliability_lab/reports/MUTATION_REPORT.md.
 mutation:
 	$(PYTHON) -m reliability_lab.mutation --out-dir reliability_lab/reports

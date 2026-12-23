@@ -6,8 +6,8 @@
   "mutants": 1063,
   "caught_by": {
     "packages": 754,
-    "tests": 293,
-    "nobody": 16
+    "tests": 296,
+    "nobody": 13
   },
   "by_module": {
     "rules": {
@@ -27,8 +27,8 @@
     },
     "linking": {
       "packages": 96,
-      "tests": 48,
-      "nobody": 11
+      "tests": 51,
+      "nobody": 8
     },
     "journal": {
       "packages": 85,
@@ -87,6 +87,9 @@
     "journal.rows_of_json: rows.append(JournalRow(qty=read_figure(qty, f'ks6a:{place}.qty'), **text)) → pass",
     "journal.rows_of_json: text = {name: str(raw.get(name) or '').strip() for name in ROW_FIELDS if name != 'qty'} → text = {name: str(raw.get(name) and '').strip() for name in ROW_FIELDS if name != 'qty'}",
     "journal.rows_of_json: text = {name: str(raw.get(name) or '').strip() for name in ROW_FIELDS if name != 'qty'} → text = {name: str(raw.get(name) or '').strip() for name in ROW_FIELDS if name == 'qty'}",
+    "linking.EstimateIndex._named: if len(same) < 2: → if True:",
+    "linking.EstimateIndex._named: if len(same) < 2: → if len(same) < 3:",
+    "linking.EstimateIndex._named: if len(same) < 2: → if len(same) <= 2:",
     "linking.EstimateIndex._told_apart: elif len(numbers) < len(here): → elif False:",
     "linking.EstimateIndex._told_apart: elif len(numbers) < len(here): → elif True:",
     "linking.EstimateIndex._told_apart: elif len(numbers) < len(here): → elif len(numbers) <= len(here):",
@@ -371,27 +374,6 @@
       "function": "EstimateIndex._numbered",
       "slip": "if len(same) < 2: → if len(same) <= 2:",
       "reason": "двух позиций с одним номером достаточно, чтобы номер никого не называл: меняется только время"
-    },
-    {
-      "module": "provero/linking.py",
-      "line": 69,
-      "function": "EstimateIndex._named",
-      "slip": "if len(same) < 2: → if True:",
-      "reason": "двух позиций с одним названием достаточно, чтобы строка назвала номер: меняется только их перечень"
-    },
-    {
-      "module": "provero/linking.py",
-      "line": 69,
-      "function": "EstimateIndex._named",
-      "slip": "if len(same) < 2: → if len(same) < 3:",
-      "reason": "двух позиций с одним названием достаточно, чтобы строка назвала номер: меняется только их перечень"
-    },
-    {
-      "module": "provero/linking.py",
-      "line": 69,
-      "function": "EstimateIndex._named",
-      "slip": "if len(same) < 2: → if len(same) <= 2:",
-      "reason": "двух позиций с одним названием достаточно, чтобы строка назвала номер: меняется только их перечень"
     },
     {
       "module": "provero/linking.py",

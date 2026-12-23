@@ -51,7 +51,7 @@
 - 1С получает протокол с контрольным кодом HMAC. Журнал проверок построен на дереве Меркла, а протокол проверяет отдельный код, которому не нужно ядро программы.
 - Архив обезличивает сам заказчик, и находки на копии остаются прежними: это проверяют автотесты.
 - Модуль ИИ работает на сервере заказчика: предлагает позицию сметы для строки без шифра, человек подтверждает. Замер — в [отчёте](../reliability_lab/reports/AI_MATCHING_REPORT.md), устройство — в [карточке модели](MODEL_CARD.md).
-- При каждом изменении кода проходят 1139 автотестов и тест-стенд: 600 синтетических пакетов сверки КС-2, 200 атак через данные подрядчика, 50 подделок журнала.
+- При каждом изменении кода проходят 1139 автотестов и [тест-стенд](../reliability_lab/README.md): 600 синтетических пакетов сверки КС-2, 200 атак через данные подрядчика, 50 подделок журнала. Вторая реализация правил пересчитывает каждый случайный пакет до копейки.
 
 Проверить: [демо](https://konkovdv.github.io/Provero/demo.html) в браузере или на своём компьютере:
 
@@ -102,7 +102,7 @@ python -m reliability_lab.runner --enforce-gates --out-dir var/bench
 | Интеграция с платформой и продуктами 1С | слайд 10; [как 1С принимает протокол](../integrations/1c/README.md); у анализатора кода 1С к обоим модулям ноль замечаний, повторить — `make bsl` |
 | Как продукт усиливает решения 1С | слайд 10; [трудные вопросы, раздел «ИИ и 1С»](QUESTIONS.md) |
 | Включение в экосистему 1С | слайды 10 и 13 |
-| Безопасность, данные, качество, масштабируемость и промышленная готовность | слайд 11 и [техническое приложение](../academy/3-other-programs/1c-ai-challenge/provero-1c-tech-appendix.pdf); [проверка на Astra Linux 1.8](../scripts/astra_check.sh), [большие акты](../reliability_lab/reports/SCALE_REPORT.md), [скорость вызова из 1С](../reliability_lab/reports/SPEED_REPORT.md), [сверка версий](../reliability_lab/reports/differential/492a13b..f954b04.md), [SECURITY.md](../SECURITY.md), [справка для службы безопасности](pilot_security_brief.md), [отчёт тест-стенда](../reliability_lab/reports/BENCHMARK_REPORT.md), [отчёт замера модуля подсказок](../reliability_lab/reports/AI_MATCHING_REPORT.md) |
+| Безопасность, данные, качество, масштабируемость и промышленная готовность | слайд 11 и [техническое приложение](../academy/3-other-programs/1c-ai-challenge/provero-1c-tech-appendix.pdf); [проверка на Astra Linux 1.8](../scripts/astra_check.sh), [большие акты](../reliability_lab/reports/SCALE_REPORT.md), [скорость вызова из 1С](../reliability_lab/reports/SPEED_REPORT.md), [тест-стенд и сверки версий](../reliability_lab/README.md), [SECURITY.md](../SECURITY.md), [справка для службы безопасности](pilot_security_brief.md), [отчёт тест-стенда](../reliability_lab/reports/BENCHMARK_REPORT.md), [отчёт замера модуля подсказок](../reliability_lab/reports/AI_MATCHING_REPORT.md) |
 
 ## Словарик
 

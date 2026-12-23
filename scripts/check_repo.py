@@ -87,6 +87,7 @@ REQUIRED = [
     "examples/simple_estimate_vat22.xml",
     "examples/ks2_from_1c.csv",
     "examples/sample_shadow_audit_report.md",
+    "reliability_lab/README.md",
     "reliability_lab/runner.py",
     "reliability_lab/oracle.py",
     "reliability_lab/packages.py",

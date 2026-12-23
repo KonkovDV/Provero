@@ -47,7 +47,12 @@ def test_the_report_counts_the_slips_and_names_what_is_left() -> None:
         "unexplained": [slip],
     }
     text = render_markdown(report)
-    assert "| Всего | 9 | 5 | 2 | 2 |" in text and "случайных пакетов 3\u00a0000" in text
+    assert "| Всего | 9 | 5 | 2 | 2 |" in text and "Случайных пакетов 3\u00a0000" in text
     assert "- Меняется только время.\n  - `provero/audit.py`, `f`: `a < b → a <= b`" in text
     assert "Без объяснения — 1" in text and "`provero/audit.py:7`" in text
-    assert "Каждая из них объяснена" in render_markdown({**report, "unexplained": []})
+    assert (
+        "Испорченных версий 9. Случайные пакеты заметили 5, тесты — ещё 2. Оставшиеся 2 разобраны ниже."
+        in text
+    )
+    text = render_markdown({**report, "unexplained": []})
+    assert "Оставшиеся 2 ни одного ответа не меняют." in text and "Каждая из них объяснена" in text

@@ -204,8 +204,10 @@ def render_growth(growth: dict) -> str:
         + " |"
         for kind in ("coded", "cited")
     )
+    twice = f"{2 ** max(growth[kind]['exponent'] for kind in names):.1f}".replace(".", ",")
     return (
         "\n## Как время растёт с размером пакета\n\n"
+        f"Когда акт и смета вдвое больше, проверка длится в {twice} раза дольше.\n\n"
         "Пакет из одного акта удваивается три раза: строки акта и позиции сметы вместе. Показатель — "
         "наклон прямой через точки «размер — время» в логарифмах. При 1 время растёт пропорционально "
         "размеру; при 2 каждая строка перебирала бы всю смету. В таблице лучший из "
@@ -222,8 +224,16 @@ def render_markdown(report: dict) -> str:
         f"{ru_seconds(r['seconds_median'])} с | {ru_seconds(r['seconds_max'])} с |"
         for r in report["results"]
     )
+    largest = max(report["results"], key=lambda r: r["lines_total"], default=None)
+    answer = (
+        ""
+        if largest is None
+        else f"Самый большой пакет замера — {largest['label']}. Программа проверяет его и собирает протокол "
+        f"для 1С за {ru_seconds(largest['seconds_median'])} с.\n\n"
+    )
     return (
         "# Проверка крупных актов: время на одном ядре\n\n"
+        f"{answer}"
         "Отчёт собирает `python -m reliability_lab.scale`. Путь тот же, что у командной строки: ядро проверки "
         "и протокол для 1С с контрольным кодом. Каждый размер прогоняется "
         f"{report['repeats']} раз; в таблице медиана и самый медленный прогон. Пакеты синтетические: в каждом "
