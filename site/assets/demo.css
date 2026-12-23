@@ -344,6 +344,14 @@
   overflow-wrap: anywhere;
 }
 
+/* A rate code or an act number stands on one line where the table has room for it; a longer one still wraps. */
+@media screen and (min-width: 1200px) {
+  #answer .wide td > .mono {
+    display: inline-block;
+    min-width: 17ch;
+  }
+}
+
 #answer .center {
   text-align: center;
 }

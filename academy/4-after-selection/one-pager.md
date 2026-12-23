@@ -1,4 +1,9 @@
-<p><img src="../../docs/assets/logo.svg" alt="Проверо.Строй" height="56"></p>
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/logo-on-dark.svg">
+    <img src="../../docs/assets/logo.svg" alt="Проверо.Строй" height="56">
+  </picture>
+</p>
 
 # Проверо.Строй
 
