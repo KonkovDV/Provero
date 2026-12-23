@@ -158,7 +158,9 @@ def test_flags_limits_without_a_date_slogans_service_notes_and_placeholders(tmp_
         "Это только предположение.",
         "Увы, сканы не читаем.",
     ):
-        assert verdicts(line) == {"граница без срока: скажите, что версия делает и что выйдет следующим"}, line
+        assert verdicts(line) == {"граница без срока: скажите, что версия делает и что выйдет следующим"}, (
+            line
+        )
     # The Academy names the market by three English abbreviations; they follow the Russian words in brackets.
     assert verdicts("Весь рынок (TAM) — 8–20 млрд ₽ в год, Москва (SAM), цель на 2027 год (SOM).") == set()
     assert verdicts("TAM — 8–20 млрд ₽ в год.") == {"жаргон: есть русское слово"}
