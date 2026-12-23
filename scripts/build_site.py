@@ -298,12 +298,12 @@ def svg_returned(width: int = 1152) -> str:
         f'<rect x="0" y="0" width="{back - 2:.1f}" height="24" rx="3" fill="#047857"/>'
         f'<rect x="{back:.1f}" y="0" width="{width - back:.1f}" height="24" rx="3" fill="#e9b5ae"/>'
         f'<text x="0" y="54" font-size="20" font-weight="700" fill="#17212f">794{NBSP}млн{NBSP}₽</text>'
-        f'<text x="0" y="80" font-size="18" fill="#394656">вернули, пока шла проверка</text>'
+        f'<text x="0" y="80" font-size="18" fill="#394656">вернули в бюджет</text>'
         f'<text x="{width}" y="54" font-size="20" font-weight="700" fill="#17212f" text-anchor="end">'
         f"7,1{NBSP}млрд{NBSP}₽</text>"
         f'<text x="{width}" y="80" font-size="18" fill="#394656" text-anchor="end">'
         "нарушений в дорожных контрактах</text></svg>"
-        '<p class="phone-only">Пока шла проверка, вернули 794 млн ₽ из этих 7,1 млрд ₽.</p>'
+        '<p class="phone-only">В бюджет пришли 794 млн ₽ из этих 7,1 млрд ₽.</p>'
     )
 
 
@@ -466,6 +466,7 @@ def ru_rub(value: str | Decimal) -> str:
 
 def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]:
     lab = evidence["reliability_lab"]
+    slips = evidence["mutation"]
     tests = evidence["pytest_tests"]
     return {
         "repo": REPO,
@@ -480,6 +481,9 @@ def values(evidence: dict[str, Any], protocol: dict[str, Any]) -> dict[str, str]
         "modules": str(evidence["package_module_count"]),
         "deps": str(evidence["runtime_dependency_count"]),
         "lab_cases": ru_int(lab["total_cases"]),
+        "slips": ru_int(slips["slips"]),
+        "slips_word": ru_plural(slips["slips"], "мелкая ошибка", "мелкие ошибки", "мелких ошибок"),
+        "slips_noticed": ru_int(slips["caught_by_packages"] + slips["caught_by_tests"]),
         "lab_construction": ru_int(lab["construction_cases"]),
         "lab_real_format": str(lab["real_format_adversarial_cases"]),
         "lab_bad": ru_int(lab["construction_defective_blocked"]),

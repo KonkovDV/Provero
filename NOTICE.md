@@ -22,9 +22,10 @@
 - Необязательный модуль `provero_ai` (версия 0.2) ставится отдельно: `pip install -e .[ai]`. Он использует onnxruntime (MIT), tokenizers (Apache-2.0) и numpy (BSD), версии закреплены с хешами в [requirements/ai.lock](requirements/ai.lock). Модель multilingual-e5-small распространяется по лицензии MIT; модуль скачивает её с Hugging Face по закреплённой ревизии и проверяет SHA-256 ([provero_ai/model.json](provero_ai/model.json)).
 - Набор для замера модуля — наименования ГЭСН-2020 из приказа Минстроя России № 871/пр, официального документа ([data/ai/README.md](data/ai/README.md)).
 - Инструменты разработки — pytest, ruff, mypy, bandit (лицензии MIT и Apache-2.0) — нужны только для проверок и в поставку не входят.
+- Модули на языке 1С проверяют две открытые программы: OneScript выполняет их в автотестах (MPL-2.0), BSL Language Server ищет в них ошибки (LGPL-3.0). Обе запускаются отдельно, только в проверках, и в поставку не входят.
 - Страница демо на сайте запускает программу на Pyodide 314.0.8 — интерпретаторе CPython, собранном в WebAssembly. Лицензия Pyodide — MPL-2.0, CPython — PSF; их тексты лежат рядом с файлами на сайте ([site/pyodide/LICENSES.txt](site/pyodide/LICENSES.txt)). Версия закреплена хешем в [scripts/package-lock.json](scripts/package-lock.json), файлы отдаёт сам сайт проекта. Pyodide нужен только странице демо.
 - Шрифт сайта и презентаций — Golos Text, лицензия SIL OFL 1.1 ([текст](site/assets/fonts/OFL-GolosText.txt)). Остальные HTML, CSS и JavaScript сайта написаны в этом репозитории.
-- Лицензии GPL, AGPL и SSPL среди перечисленных не встречаются.
+- В коде программы нет ничего под лицензиями GPL, AGPL и SSPL. Чужой код под GPL стоит рядом в двух местах и лицензию программы не меняет: образ Docker собран на `python:3.12-slim`, то есть на Debian с его утилитами, а в сборку numpy для модуля `provero_ai` входит библиотека GCC libgfortran с исключением GCC Runtime Library Exception 3.1, которое разрешает использовать её в программах под любой лицензией.
 
 ## Права при регистрации компании
 

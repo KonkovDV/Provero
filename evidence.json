@@ -44,7 +44,7 @@
     "wdl.py"
   ],
   "package_module_count": 38,
-  "pytest_tests": 1135,
+  "pytest_tests": 1139,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,
@@ -69,6 +69,13 @@
     "random_packages_with_disagreements": 0,
     "small_packages": 45584,
     "small_packages_answered_wrong": 0
+  },
+  "mutation": {
+    "slips": 1063,
+    "caught_by_packages": 754,
+    "caught_by_tests": 296,
+    "change_no_answer": 13,
+    "unexplained": 0
   },
   "ai_matching": {
     "module_version": "0.2.0.dev0",
@@ -196,7 +203,7 @@
     "seconds_per_act_median": 0.932,
     "lines_per_act": 54.9,
     "positions_per_estimate": 105,
-    "scope": "Синтетический набор: 371 расценка ГЭСН-2020, строки генератора искажений и двух языковых моделей. Настоящие акты заказчиков модуль ещё не видел; повторный прогон после исправлений по аудиту не является независимой проверкой (docs/ai_evaluation_plan.md)."
+    "scope": "Синтетический набор: 371 расценка ГЭСН-2020, строки генератора искажений и двух языковых моделей. Второй прогон проверяет исправления после аудита (docs/ai_evaluation_plan.md), независимую проверку даст пилот на настоящих актах."
   },
   "scale": [
     {

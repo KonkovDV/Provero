@@ -4,11 +4,12 @@ evidence.json holds the facts the texts rely on, each computed from the reposito
 - runtime dependencies (pyproject.toml) and the modules of the provero package;
 - the pytest count as ``pytest --collect-only`` reports it, the number CI prints as "N passed";
 - Reliability Lab metrics from reliability_lab/reports/latest_benchmark.json;
+- the slips made in the core and who noticed them, from reliability_lab/reports/mutation.json;
 - SHA-256 of the example fixtures.
 
 ``--verify`` rebuilds the file and compares it with the committed one, then scans every
-Markdown and HTML text for test counts, module counts and the p95 latency and compares
-each with the evidence (the KonkovDV/SynAPS-ProgramPlan COUNT_PATTERNS standard).
+Markdown and HTML text for test counts, module counts, the count of slips and the p95 latency
+and compares each with the evidence (the KonkovDV/SynAPS-ProgramPlan COUNT_PATTERNS standard).
 CHANGELOG.md is history, so its old numbers are not checked.
 
 Usage:
@@ -67,6 +68,10 @@ MODULE_PATTERNS = [
     re.compile(r"mypy`?\s*\((\d+)\s+(?:модул|modules)"),
     re.compile(r"(\d+)\s+модул[а-я]*\s+ядра"),
 ]
+# «1 063 мелкие ошибки, внесённые в ядро по одной»: reliability_lab/mutation.py.
+SLIP_PATTERN = re.compile(
+    r"(?<![\d,])(\d{1,3}(?:[ ,]\d{3})+|\d+)\s+(?:мелк(?:ие|их|ая) ошиб|small mistakes?)"
+)
 # "p95 0,20 мс" in technical texts, "95 % пакетов проверяются быстрее 0,20 мс" in plain ones.
 P95_PATTERN = re.compile(r"(?:p95|95\s?%\s+пакетов)[^0-9\n]{0,40}?(\d+[.,]\d+)\s*(?:мс|ms)\b")
 # «12 актов по 1 000 строк … меньше чем за секунду»: true only while the slowest run stays under a second.
@@ -152,8 +157,8 @@ def ai_matching_block() -> dict[str, Any]:
         "positions_per_estimate": speed.get("positions_per_estimate"),
         "scope": (
             "Синтетический набор: 371 расценка ГЭСН-2020, строки генератора искажений и двух языковых моделей. "
-            "Настоящие акты заказчиков модуль ещё не видел; повторный прогон после исправлений по аудиту "
-            "не является независимой проверкой (docs/ai_evaluation_plan.md)."
+            "Второй прогон проверяет исправления после аудита (docs/ai_evaluation_plan.md), независимую "
+            "проверку даст пилот на настоящих актах."
         ),
     }
 
@@ -169,6 +174,7 @@ def build_evidence_dict() -> dict[str, Any]:
     scale = json.loads(
         (ROOT / "reliability_lab" / "reports" / "latest_scale.json").read_text(encoding="utf-8")
     )
+    slips = json.loads((ROOT / "reliability_lab" / "reports" / "mutation.json").read_text(encoding="utf-8"))
     c = bench["suites"]["construction_audit"]
     r = bench["suites"]["owasp_red_team"]
     m = bench["suites"]["mandat_authority"]
@@ -213,6 +219,14 @@ def build_evidence_dict() -> dict[str, Any]:
             "small_packages": small["packages"],
             "small_packages_answered_wrong": small["wrong_answers"],
         },
+        # Every small mistake made in the core in turn (reliability_lab/mutation.py), and who noticed it.
+        "mutation": {
+            "slips": slips["mutants"],
+            "caught_by_packages": slips["caught_by"]["packages"],
+            "caught_by_tests": slips["caught_by"]["tests"],
+            "change_no_answer": len(slips["equivalent"]),
+            "unexplained": len(slips["unexplained"]),
+        },
         "ai_matching": ai_matching_block(),
         # Time on large packages (reliability_lab/scale.py): one entry per size, median and slowest run.
         "scale": [
@@ -254,11 +268,12 @@ def _texts() -> Iterator[Path]:
 
 
 def text_gaps(evidence: dict[str, Any]) -> list[str]:
-    """Every quoted test count, module count and p95 latency that differs from evidence.json, a
-    «меньше чем за секунду» for the year's archive that the scale report no longer supports, and a
-    growth of time with package size faster than MAX_GROWTH_EXPONENT."""
+    """Every quoted test count, module count, count of slips and p95 latency that differs from
+    evidence.json, a «меньше чем за секунду» for the year's archive that the scale report no longer
+    supports, and a growth of time with package size faster than MAX_GROWTH_EXPONENT."""
     tests = evidence["pytest_tests"]
     modules = evidence["package_module_count"]
+    slips = evidence["mutation"]["slips"]
     p95 = f"{evidence['reliability_lab']['construction_latency_p95_ms']:.2f}"
     year = max(evidence["scale"], key=lambda r: r["acts"] * r["lines_per_act"])
     gaps: list[str] = []
@@ -280,6 +295,9 @@ def text_gaps(evidence: dict[str, Any]) -> list[str]:
                         gaps.append(
                             f"{rel}:{lineno}: {match.group(1)} modules quoted, provero/ has {modules}"
                         )
+            for match in SLIP_PATTERN.finditer(plain):
+                if int(re.sub(r"[ ,]", "", match.group(1))) != slips:
+                    gaps.append(f"{rel}:{lineno}: {match.group(1)} slips quoted, the report has {slips}")
             for match in P95_PATTERN.finditer(plain):
                 if match.group(1).replace(",", ".") != p95:
                     gaps.append(

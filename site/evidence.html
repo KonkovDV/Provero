@@ -28,6 +28,8 @@ description: Каждое число «Проверо.Строй»: резуль
           <tr><td>Отбито атак через файлы подрядчика</td><td>{{red_team}}</td><td>тот же прогон</td></tr>
           <tr><td>из них атак без единого подозрительного слова</td><td>{{zero_regex}}</td><td>тот же прогон</td></tr>
           <tr><td>Найдено подделок журнала проверок</td><td>{{merkle}}</td><td>тот же прогон</td></tr>
+          <tr><td>Мелких ошибок внесено в ядро по одной, чтобы проверить сами тесты</td><td>{{slips}}</td><td rowspan="2"><code>make mutation</code>, <a href="{{repo}}/blob/main/reliability_lab/reports/MUTATION_REPORT.md">отчёт</a></td></tr>
+          <tr><td>из них замечены; остальные не меняют ни одного ответа</td><td>{{slips_noticed}}</td></tr>
         </tbody>
       </table>
     </div>
@@ -36,7 +38,7 @@ description: Каждое число «Проверо.Строй»: резуль
 pip install --no-deps --no-build-isolation -e .
 make check
 python scripts/build_evidence.py --verify</code></pre>
-    <p class="calc-note">Пакеты на стенде синтетические, в каждом заранее известна ошибка. Долю переплат в настоящих архивах покажут аудиты 2027 года.</p>
+    <p class="calc-note">Пакеты на стенде синтетические, и правильный ответ на каждый известен заранее. Долю переплат в настоящих архивах покажут аудиты 2027 года.</p>
   </div>
 </section>
 

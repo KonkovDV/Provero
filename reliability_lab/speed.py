@@ -253,8 +253,17 @@ def _of(n: int, word_one: str, word_many: str) -> str:
 
 
 def render_markdown(report: dict) -> str:
+    act, call = report["packages"][0], report["cli"]
     out = [
         "# Скорость проверки: где уходит время",
+        "",
+        f"Проверка занимает {_ms(act['python_ms'])} ({act['label']}), весь вызов из 1С — {_ms(call['ms'])}."
+        + (
+            f" Ядро на Rust ускорило бы вызов не больше чем в {_times(call['call_speedup_bound'])} раза, "
+            "поэтому оно остаётся на Python."
+            if "call_speedup_bound" in call
+            else ""
+        ),
         "",
         "Отчёт собирает `python -m reliability_lab.speed`. Каждое число — отдельные процессы Python без "
         "установленных пакетов. Для проверки — лучшее время из "
@@ -308,9 +317,10 @@ def render_markdown(report: dict) -> str:
             f"Закон Амдала: если проверка занимает долю p вызова и Rust ускоряет её в r раз, вызов ускоряется "
             f"не больше чем в 1 / ((1 − p) + p / r) раз. Здесь p = {_times(cli['check_share'], 2)}, "
             f"r = {_times(cli['rust_check_speedup'])}: вызов стал бы быстрее не больше чем в "
-            f"{_times(cli['call_speedup_bound'])} раза. Поэтому ядро остаётся на стандартном Python: "
-            "его читает аудитор, оно запускается на системном Python Astra Linux, а вторая реализация "
-            "тех же правил на другом языке удвоила бы код, в котором нельзя ошибиться.",
+            f"{_times(cli['call_speedup_bound'])} раза.",
+            "",
+            "Python здесь полезнее: ядро может прочитать аудитор, оно запускается на системном Python Astra "
+            "Linux, и код, который отвечает «можно платить», остаётся один.",
         ]
     return "\n".join(out) + "\n"
 

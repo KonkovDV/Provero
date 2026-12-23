@@ -30,58 +30,84 @@
 
 # Provero.Stroy
 
-**Checks a construction work act (KS-2) before it is paid in 1C and shows how much of it is too much.** The program compares every line of the act with the estimate and the KS-6a journal and finds concrete over the estimate, rebar of another grade, an inflated price, a wrong total. Every finding comes with an amount in roubles and a calculation. And which works to measure on site is chosen by a [draw](docs/LOT.md) that nobody can rig. The program runs at the customer's site, without the internet.
+**Checks a construction work act (KS-2) before it is paid in 1C and shows how much of it is too much.**
 
-**The MVP works:** open the [demo in your browser](https://konkovdv.github.io/Provero/demo.html) and check an act yourself, then [try to inflate one](https://konkovdv.github.io/Provero/lot.html). Paid archive audits start in spring 2027, 48 hours per project.
+A contractor sends an act for 4.6 million roubles. The estimate allows 1,140 m³ of concrete, and together with the past acts the contractor has now claimed 1,560. Provero.Stroy compares the act with the estimate and the KS-6a journal, finds 1,365,000 roubles too many and answers 1C: stop the payment. Another 485,000 roubles wait for a look at the site, because the rebar in the act is of another grade. Under every sum there is a calculation that an estimator can repeat on a pocket calculator.
+
+This is our demo act. **[Check it yourself](https://konkovdv.github.io/Provero/demo.html)** in your browser, then **[try to inflate one](https://konkovdv.github.io/Provero/lot.html)**: what gets measured on site is decided by a draw that nobody can rig. At the customer's the program runs on the customer's own server, without the internet.
 
 <p align="center">
   <a href="https://konkovdv.github.io/Provero/report.html"><img src="docs/assets/demo-report.png" alt="The report on the demo act: 4 598 333,70 roubles claimed, 1 365 000,00 of calculated overpayment, 485 000,06 set aside for a material grade, the decision is to stop the payment" width="760"></a>
 </p>
-<p align="center"><sub>The report for the finance director on the demo act. The data are a model, the report is the program's own output.</sub></p>
+<p align="center"><sub>The top of the report the finance director reads. The data are a model, the report is the program's own output.</sub></p>
 
 > [!NOTE]
 > The Russian documents are the primary ones. [LIMITS.md](LIMITS.md) says what this version guarantees, what people confirm and what comes in 2027.
 
 ## The problem
 
-Every month a developer pays its contractors by KS-2 acts. Someone compares each act with the estimate by hand, in Excel: dozens of lines, different units, the volumes of past months, reversals. At the developer APRI one act took 40–60 minutes ([Napoleon IT's case, in Russian](https://napoleonit.ru/blog/case-apri)). What nobody noticed gets paid: in 2025 the Accounts Chamber found violations worth 7.1 billion roubles in the road contracts of three regions, inflated volumes and payment for undone works among them.
+Every month a developer pays its contractors by KS-2 acts. An estimator compares each act with the estimate in Excel: dozens of lines, different units, the volumes of past months, reversals. At the developer APRI one act took 40–60 minutes ([Napoleon IT's case, in Russian](https://napoleonit.ru/blog/case-apri)). What nobody noticed gets paid. In 2025 the Accounts Chamber found violations worth 7.1 billion roubles in the road contracts of three regions, inflated volumes and payment for undone works among them. Once the money is gone, it comes back through claims and courts.
 
-AI has raised the stakes. It makes a plausible act or a photo of finished works in a minute: in a survey of the Ural Federal University people took 50.6 % of the AI-made construction photos for real ones. So Provero.Stroy checks twice. It compares the documents line by line, and it sends an engineer to measure a few positions that nobody can predict.
+AI has raised the stakes. It makes a plausible act or a photo of finished works in a minute: in a survey of the Ural Federal University people took 50.6 % of the AI-made construction photos for real ones. So Provero.Stroy checks twice: the documents line by line, the volume on site by measurements that nobody can predict.
 
-## What it does
+## How it works
 
-| Step | What happens |
+1. **The customer gives three files:** the estimate, the KS-2 act and the KS-6a journal. XML by the schema of the Russian Ministry of Construction, the way GRAND-Smeta and other estimate programs export it, Excel and CSV from 1C and the official forms all work ([field by field, in Russian](docs/FORMATS.md)).
+2. **The program compares every line:** the volume since the start of the works, the price after unit conversion, the material grade, the arithmetic, VAT on the date of the act, repeated act numbers, reversals. For a line without a code a local AI model shows the three closest estimate positions, and a person chooses.
+3. **The finance director reads the report.** Every finding has a sum, a calculation and the number of a [rule](docs/RULES.md) to quote in the refusal.
+4. **1C gets a protocol,** pay or stop, sealed with a code on the customer's key. A protocol changed on the way fails the check, and only the act it names, for the same sum, opens the payment.
+5. **The engineer goes to the site with a short list** made by the draw: 4–5 positions of an act with 500 lines.
+
+## What it finds
+
+Every example is the program's answer to an act from [examples](examples/), and a test keeps it so.
+
+| What is wrong | Example | What the program answers |
+| --- | --- | --- |
+| Volume over the estimate | 1,140 m³ of concrete in the estimate, 1,560 m³ claimed with the past acts | 1 365 000,00 ₽ of overpayment |
+| Another grade | rebar A500C in the estimate, A400 in the act | 485 000,06 ₽ set aside until someone looks at the site |
+| Inflated price | 200 m³ of masonry at 4,250 ₽, 4,100 ₽ in the estimate | 30 000,00 ₽ of overpayment |
+| A line that does not add up | 45 t at 38,039.22 ₽ make 1,711,764.90 ₽, the act says 1,811,764.90 ₽ | 100 000,00 ₽ of overpayment |
+| The wrong VAT rate | works accepted on 31 December 2025, taxed at 22 % | 85 735,30 ₽ of extra tax |
+| Work outside the estimate | 100 m² of wall tiles at 1,850 ₽ added to the act | 185 000,00 ₽, the whole line stopped |
+| A repeated act | act No. 7 was accepted before | stop the payment |
+
+## The draw: why overstating stops paying off
+
+The documents agree, but were the works done? Only the site can tell, and there is no time to measure everything. Measure the dearest positions every time, and the contractor inflates the others. [Provero.Lot](docs/LOT.md) gives every position a chance to be measured: the dearer it is, the higher the chance. The choice is made by the exchange rates that the Bank of Russia sets after the list is sealed.
+
+| Which two positions of four are measured | What overstating brings on average |
 | --- | --- |
-| Reads | The estimate as XML by the schema of the Russian Ministry of Construction, the way GRAND-Smeta and other estimate programs export it, or as a table in Excel and CSV. The KS-2 act and the KS-6a journal from 1C, as a table or in the official forms |
-| Compares | The cumulative volume with the estimate limit, the price after unit conversion, the material grade, the arithmetic of lines and totals, VAT on the date of the act, repeated act numbers, reversals |
-| Separates | The overpayment that the documents show from what has to be looked at on site, such as the grade of the rebar |
-| Explains | Every finding: the amount, the calculation and the number of the rule in the [catalogue](docs/RULES.md) |
-| Answers 1C | With a protocol "pay" or "stop", sealed with a code on the customer's key: a protocol changed on the way fails the check |
-| Records | Every verdict in a log. Its control number is kept elsewhere, so any edit shows |
-| Draws the lot | [Provero.Lot](docs/LOT.md) chooses a few positions to measure. The dearer the position, the higher its chance, and the choice is made by the exchange rates that the Bank of Russia sets after the list is sealed. Overstating stops paying off for the contractor |
+| the dearest | 1,600,000 ₽ |
+| random ones | 355,882 ₽ |
+| those the draw names | **0 ₽** |
+
+This is a sample act of 4.3 million roubles with a penalty of 1 million; the contractor knows the rules and picks the best plan. The zero is proved for any plan ([theorems 11–13](docs/FORMAL_MODEL.md)).
 
 ## What works now
 
 Every number can be repeated: the command or the source is in the [claims registry](CLAIMS_REGISTRY.md).
 
-| Result | Value | What it means |
-| --- | --- | --- |
-| Test bench | 600 synthetic KS-2 packages | all 406 packages with errors stopped, all 194 clean ones passed for payment; customer archives come next |
-| The draw | the contractor's best plan to overstate earns 0 roubles on average | a sample act of 4.3 million roubles, a penalty of 1 million; when the two dearest positions are measured instead, the same contractor earns 1.6 million. Proved as theorems 11–13 ([calculation](docs/LOT.md)) |
-| Attacks through contractor data | 200 of 200 stopped | text in a contractor's file leaves the checking rules intact |
-| Log tampering | 50 of 50 found | even an edit by the database administrator shows in the control number |
-| Automated tests | 1135 automated tests | pass on every change on Python 3.11–3.14, on Windows and in Docker without a network |
-| Third-party libraries in the core | 0 | the Python standard library is enough: security can read the whole code |
-| Astra Linux 1.8 | the core and the tests pass | the system Python 3.11 from the Astra repository ([`make astra-check`](scripts/astra_check.sh)) |
-| Large archives | 12 acts of 1,000 lines against an estimate of 5,000 positions in under a second | the core with the 1C protocol on one CPU core ([report](reliability_lab/reports/SCALE_REPORT.md)) |
-| Growth of time | twice the lines take twice the time | measured up to 4,000 lines against 20,000 positions ([report](reliability_lab/reports/SCALE_REPORT.md)) |
-| AI module | the right estimate position among the three shown for 155 of 155 lines | synthetic lines in the contractor's own words, the plan written before the run, a person chooses ([model card](docs/MODEL_CARD.md)) |
+| What was checked | What came out |
+| --- | --- |
+| 600 synthetic KS-2 packages | all 406 with errors stopped, all 194 clean ones passed for payment |
+| 200 attacks through contractor files | all stopped: text in a file leaves the checking rules intact |
+| 50 forgeries of the log | all found: the control number is kept elsewhere, so even an edit by the database administrator shows |
+| 1139 automated tests | pass on every change on Python 3.11–3.14, on Windows and on [Astra Linux 1.8](scripts/astra_check.sh) |
+| 1,063 small mistakes we made in the core on purpose, one at a time | all noticed except 13, and those 13 change no answer ([report, in Russian](reliability_lab/reports/MUTATION_REPORT.md)) |
+| The customer's flow in Docker without a network | archive anonymized, checked, protocol verified by a separate command; on every change |
+| Two modules in the 1C language | run in OneScript on real protocols; the BSL Language Server finds nothing to remark on ([how to connect, in Russian](integrations/1c/README.md)) |
+| A year of one project | 12 acts of 1,000 lines against an estimate of 5,000 positions in under a second on one CPU core ([report](reliability_lab/reports/SCALE_REPORT.md)) |
+| The AI module on 155 synthetic lines in the contractor's own words | the right estimate position was among the three shown for all 155 ([model card](docs/MODEL_CARD.md)) |
+| Third-party libraries in the core | zero: the Python standard library is enough, and security can read the whole code |
+
+Customer archives come next.
 
 ## Try it
 
-**1. In the browser, with nothing to install.** The [demo page](https://konkovdv.github.io/Provero/demo.html) runs the program of this repository: Python works inside the browser. Check the demo act or your own files: an estimate in `.gge`, Excel or XML, acts and a journal in Excel, CSV and XML. The page closes its own access to the network before it reads them, so they stay on your computer.
+**In the browser, with nothing to install.** The [demo page](https://konkovdv.github.io/Provero/demo.html) runs the program of this repository: Python works inside the browser. Check the demo act or your own files: an estimate in `.gge`, Excel or XML, acts and a journal in Excel, CSV and XML. The page closes its own access to the network before it reads them, so they stay on your computer.
 
-**2. On your computer.** Python 3.11 or newer.
+**On your computer.** Python 3.11 or newer is all you need.
 
 ```bash
 git clone https://github.com/KonkovDV/Provero.git
@@ -95,25 +121,33 @@ PROVERO_SIGNING_KEY=demo-key-for-examples-only-not-a-secret provero audit \
   --format 1c-json --out protocol_1c.json --report-md report.md
 ```
 
-Exit code 0 means "fine to pay", 2 means "stop the payment", a damaged estimate or act XML included, and 1 means that an Excel, CSV or JSON file was not read; the message in Russian says what to fix. On the demo act the report shows 1 365 000,00 ₽ of calculated overpayment and 485 000,06 ₽ set aside until the material is checked on site.
+`report.md` is the report from the picture above, `protocol_1c.json` is the answer for 1C. Exit code 2 means "stop the payment", 0 means "fine to pay", 1 means that an Excel, CSV or JSON file could not be read, and the message in Russian says why.
 
-The act agrees with the estimate, but are the works done? The program chooses the positions to measure:
+The act agrees with the estimate, but are the works done? The first command seals the list of positions with their chances, the second draws the lot by the rates of the Bank of Russia that were unknown on the day of the list. `order.html` tells the engineer what to measure:
 
 ```bash
 provero lot --gge examples/simple_estimate_sections.xml --ks2 examples/ks2_unified_form.csv \
   --no-prior-acts --loss-limit 1000000 --registered 18.12.2026 --out lot.json
-provero draw --lot lot.json --rates examples/cbr_rates_2026-12-22.xml --out draw.json --report-html order.html
 ```
 
-The first command seals the list with the chances, the second draws the lot by the rates of the Bank of Russia that were unknown on the day of the list. `order.html` tells the engineer what to measure. Two separate commands, `provero verify-protocol` and `provero verify-lot`, repeat the answer without the core of the program.
+```bash
+provero draw --lot lot.json --rates examples/cbr_rates_2026-12-22.xml \
+  --out draw.json --report-html order.html
+```
 
-## Version 0.1 and what comes next
+Two separate commands, `provero verify-protocol` and `provero verify-lot`, repeat the answer without the core of the program.
 
-- **Files.** Today: estimates in the Ministry's XML (checked against the official schema 1.09) and as tables, acts and the journal in `.xlsx` and CSV ([field by field, in Russian](docs/FORMATS.md)). Reading scans comes in the second half of 2027.
-- **A line without a code.** The AI module shows the three closest estimate positions, a person chooses, and the rules check the line. Until then the line holds the payment.
-- **Documents and the site.** The program compares the documents, a construction control engineer confirms the volume on site, and the draw says where to start. The first measurement by lot is part of the pilot.
-- **1C.** A [module in the 1C language](integrations/1c/README.md) lets through only the act named in the protocol and only for the same sum. The extension for 1C:ERP comes in the second half of 2027.
-- **Decision.** A person decides about the payment. A payment above the limit waits for a controller's signature.
+## Now and in 2027
+
+| | Version 0.1 | Next |
+| --- | --- | --- |
+| Files | estimates in the Ministry's XML and as tables, acts and the journal in Excel and CSV | scans, second half of 2027 |
+| 1C | two modules in the 1C language: the protocol and the draw | in spring a run on the 1C platform and on a copy of a customer's database, in the second half of the year an extension for 1C:ERP |
+| Measuring | the draw in the command line, in 1C and on the site | the first measurement on site, in the pilot |
+| AI | shows the three closest positions, a person chooses | a measurement on a customer's archive |
+| Decision | a person decides, a payment above the limit waits for a controller's signature | it stays that way |
+
+Paid archive audits start in spring 2027: 48 hours per project, 200,000 roubles for the first two customers, then 400,000–500,000, credited towards the yearly contract.
 
 ## Team and contacts
 

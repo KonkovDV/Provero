@@ -80,11 +80,14 @@ METHODS = {
 
 # The plan's log of deviations (docs/ai_evaluation_plan.md): the first run that followed the plan,
 # and what changed after it. The report states them, so a rerun is never taken for a fresh test.
-FIRST_RUN = "e4328b1"
+FIRST_RUN = (
+    "https://github.com/KonkovDV/Provero/blob/e4328b1dc94bcc596fd0d5bada050ad0761222b5"
+    "/reliability_lab/reports/AI_MATCHING_REPORT.md"
+)
 DEVIATIONS = (
-    "сверка чисел теряла «гр.2», «толщ.5», «ф110» и римские группы грунта; исправлено",
+    "сверка чисел видит «гр.2», «толщ.5», «ф110» и римские группы грунта, которые раньше теряла",
     "марки («B25», «F200», «А500») сверяются отдельно: противоречие, только если марка есть с обеих сторон",
-    "контрольные векторы модели сверяются целиком, а не по первым 16 числам",
+    "контрольные векторы модели сверяются целиком, раньше сверялись первые 16 чисел",
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -827,7 +830,17 @@ def speed(embedder: Any, rates: Sequence[Rate], count: int = 8) -> dict[str, Any
 
 
 def _pct(value: float | None) -> str:
-    return "—" if value is None else f"{value * 100:.1f}".replace(".", ",") + " %"
+    return "—" if value is None else f"{value * 100:.1f}".replace(".", ",") + "\u00a0%"
+
+
+def _between(low: float, high: float) -> str:
+    """«91,3–97,9 %»."""
+    return f"{_num(low * 100, 1)}–{_pct(high)}"
+
+
+def _limit(share: float) -> str:
+    """A limit of the plan is a round number: «5 %»."""
+    return f"{share:.0%}".replace("%", "\u00a0%")
 
 
 def _plural(n: int, one: str, few: str, many: str) -> str:
@@ -848,16 +861,29 @@ def _num(value: float, digits: int = 3) -> str:
     return f"{value:.{digits}f}".replace(".", ",")
 
 
+def _better(pair: dict[str, Any]) -> str:
+    """Who gives more right answers on the same lines, when McNemar's test tells them apart."""
+    if pair["mcnemar_p"] >= 0.05:
+        return "вровень"
+    return "модель лучше" if pair["only_model"] > pair["only_other"] else "другой лучше"
+
+
+def _p_value(p: float) -> str:
+    """A p-value is never a zero: «0,0347», «< 0,0001»."""
+    return "<\u00a00,0001" if p < 0.0001 else _num(p, 4)
+
+
 def _share_ru(x: dict[str, Any]) -> str:
     """«k из n», with the share and its 95 % interval when n is large enough to say it."""
     if x["n"] == 0:
         return "—"
     if x["n"] < 30:
         return f"{x['k']} из {x['n']}"
-    return f"{_pct(x['share'])} ({x['k']} из {x['n']}; {_pct(x['low_95'])}–{_pct(x['high_95'])})"
+    return f"{_pct(x['share'])} ({x['k']} из {x['n']}; {_between(x['low_95'], x['high_95'])})"
 
 
 WORDINGS = {"rules": "искажения генератора", "llm": "своими словами (языковые модели)"}
+IN_TABLES = {"rules": "искажения генератора", "llm": "своими словами"}
 PRESENT = "строки с позицией в смете"
 ABSENT = "строки без позиции в смете"
 
@@ -890,27 +916,38 @@ def render_markdown(report: dict[str, Any]) -> str:
     model = m["model"]
     rule = model["rule"]["policy"]
     lines_test = {key.split("_", 1)[1]: val for key, val in s["lines"].items() if key.startswith("test_")}
+    tested = [model["test"][kind] for kind in model["test"]]
+    shown = sum(x["in_three"]["n"] for x in tested)
+    in_three, first = (sum(x[key]["k"] for x in tested) for key in ("in_three", "first_right"))
+    wrong = d["wrong_of_present_test"]
     out = [
-        "# Замер модуля provero_ai: строка акта и позиция сметы",
+        "# Замер модуля подсказок `provero_ai`",
         "",
-        "Экспериментальный модуль подсказок. Модель предлагает позицию сметы для строки акта, чей шифр "
-        "не нашёлся в смете. Деньги считают правила ядра. Позицию для проверки строки ядро берёт, только "
-        "когда её подтвердил человек.",
+        "В строке акта нет шифра, а в типичной смете набора "
+        f"{_plural(round(s['positions_per_estimate_median']), 'позиция', 'позиции', 'позиций')}. Модуль показывает "
+        "три самые похожие, и на проверочных строках верная оказалась среди них "
+        + (f"во всех {shown} случаях" if in_three == shown else f"в {in_three} случаях из {shown}")
+        + f", а первой стояла в {first}."
+        + (
+            f" Когда модуль уверен, он предлагает одну позицию сразу: неверных предложений {wrong['k']} на "
+            f"{wrong['n']} строк, {_pct(wrong['share'])} при пределе {_limit(ALPHA_PRESENT)}."
+            if d["proposal_on"]
+            else ""
+        ),
         "",
-        "План замера записан в репозитории до прогона проверочной половины: "
-        "[docs/ai_evaluation_plan.md](../../docs/ai_evaluation_plan.md). Отчёт собран командой "
-        "`python -m provero_ai evaluate`. Команда `python -m provero_ai evaluate --replay` пересчитывает "
-        f"его без модели из списков позиций в `{LINES_FILE}`. Автоматические проверки при каждом изменении "
-        "кода сверяют пересчёт с отчётом.",
+        "Выбирает человек: позицию для проверки строки ядро берёт, только когда он её подтвердил. Деньги считают "
+        "правила ядра.",
         "",
-        "## Отклонения от плана",
+        "## Как сделан замер",
         "",
-        "Первый прогон проверочной половины сделан строго по плану, его отчёт хранится в истории "
-        f"репозитория (`{FIRST_RUN}`). Этот отчёт сделан после исправлений из журнала отклонений плана. "
-        "Проверочная половина к этому моменту уже была открыта, поэтому этот прогон проверяет "
-        "исправления; независимую проверку даст пилот на настоящих актах.",
-        "",
-        *[f"- {d[0].upper() + d[1:]}." for d in DEVIATIONS],
+        "- План записан в репозитории до прогона проверочной половины: "
+        "[docs/ai_evaluation_plan.md](../../docs/ai_evaluation_plan.md).",
+        "- Отчёт собирает `python -m provero_ai evaluate`. Без модели его пересчитывает "
+        f"`python -m provero_ai evaluate --replay` из списков позиций в `{LINES_FILE}`, и CI при каждом изменении "
+        "кода сверяет пересчёт с отчётом.",
+        f"- Это второй прогон. [Первый]({FIRST_RUN}) сделан строго по плану, после него исправлена сверка чисел и "
+        "марок: [что изменилось](#отклонения-от-плана). Проверочная половина к этому моменту уже была открыта, "
+        "поэтому второй прогон проверяет исправления, а независимую проверку даст пилот на настоящих актах.",
         "",
         "## Решения по плану",
         "",
@@ -922,9 +959,9 @@ def render_markdown(report: dict[str, Any]) -> str:
             "три позиции, выбирает человек."
         ),
         f"- {PRESENT[0].upper() + PRESENT[1:]}, получившие неверное предложение: "
-        f"{_share_ru(d['wrong_of_present_test'])}. Предел {_pct(ALPHA_PRESENT)}.",
+        f"{_share_ru(d['wrong_of_present_test'])}. Предел {_limit(ALPHA_PRESENT)}.",
         f"- {ABSENT[0].upper() + ABSENT[1:]}, получившие предложение: {_share_ru(d['absent_proposed_test'])}. "
-        f"Предел {_pct(ALPHA_ABSENT)}.",
+        f"Предел {_limit(ALPHA_ABSENT)}.",
         "- На строках «своими словами» модель "
         + (
             "чаще сравнения по буквам (триграмм) предлагает верную позицию, и точный тест Макнемара это "
@@ -945,11 +982,13 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"Медиана позиций в смете: {round(s['positions_per_estimate_median'])}.",
     ]
     for kind, counts in sorted(lines_test.items(), key=lambda kv: kv[0] != "rules"):
+        present = _plural(counts.get("with_answer", 0), "строка", "строки", "строк")
         out.append(
-            f"- Проверочная половина, {WORDINGS[kind]}: {counts.get('with_answer', 0)} — {PRESENT}, "
-            f"{counts.get('without_answer', 0)} — {ABSENT}."
+            f"- Проверочная половина, {WORDINGS[kind]}: {present} с позицией в смете "
+            f"и {counts.get('without_answer', 0)} без неё."
         )
     out += [
+        "- Часть строк без позиции нарочно взята у соседей: та же таблица ГЭСН, другое число.",
         f"- Начальное число {s['seed']}, SHA-256 данных `{s['data_sha256'][:16]}…`.",
         "",
         "## Модель на проверочной половине",
@@ -963,7 +1002,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
     ]
     kinds = sorted(model["test"], key=lambda k: k != "rules")
-    out += ["| Показатель | " + " | ".join(WORDINGS[k] for k in kinds) + " |"]
+    out += ["| Показатель | " + " | ".join(IN_TABLES[k][0].upper() + IN_TABLES[k][1:] for k in kinds) + " |"]
     out += ["| :--- | " + " | ".join("---:" for _ in kinds) + " |"]
     rows = [
         ("Первая показанная позиция верна", "first_right"),
@@ -980,11 +1019,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "В скобках: сколько из скольких и 95 %-й интервал Уилсона. Интервал бутстрепа по таблицам ГЭСН для "
         "первой позиции: "
-        + "; ".join(
-            f"{WORDINGS[k]} {_pct(model['test'][k]['first_right_by_table_95'][0])}–"
-            f"{_pct(model['test'][k]['first_right_by_table_95'][1])}"
-            for k in kinds
-        )
+        + "; ".join(f"{IN_TABLES[k]} {_between(*model['test'][k]['first_right_by_table_95'])}" for k in kinds)
         + ".",
         "",
         "## Все методы",
@@ -1002,7 +1037,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             x = m[name]["test"][k]
             proposed = _pct(x["proposed"]["share"]) if chosen else "правило не выбрано"
             out.append(
-                f"| {title} | {WORDINGS[k]} | {_pct(x['first_right']['share'])} | {proposed} "
+                f"| {title} | {IN_TABLES[k]} | {_pct(x['first_right']['share'])} | {proposed} "
                 f"| {x['wrong_of_present']['k']} из {x['wrong_of_present']['n']} "
                 f"| {x['absent_proposed']['k']} из {x['absent_proposed']['n']} |"
             )
@@ -1010,10 +1045,11 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "## Модель против других методов на одних строках",
         "",
-        "Точный тест Макнемара: сколько строк верно только у модели и сколько только у другого метода.",
+        "Точный тест Макнемара: сколько строк верно только у модели и сколько только у другого метода. Разница "
+        "считается доказанной при p < 0,05, иначе методы идут вровень.",
         "",
-        "| Строки | Сравнение | Что сравнивается | Только модель | Только другой | p |",
-        "| :--- | :--- | :--- | ---: | ---: | ---: |",
+        "| Строки | Сравнение | Что сравнивается | Только модель | Только другой | p | Вывод |",
+        "| :--- | :--- | :--- | ---: | ---: | ---: | :--- |",
     ]
     for k in sorted(report.get("paired", {}), key=lambda k: k != "rules"):
         for other in (name for name in METHODS if name in report["paired"][k]):
@@ -1026,15 +1062,15 @@ def render_markdown(report: dict[str, Any]) -> str:
             ):
                 c = comparisons[what]
                 out.append(
-                    f"| {WORDINGS[k]} | {METHODS[other]} | {title} | {c['only_model']} | {c['only_other']} "
-                    f"| {_num(c['mcnemar_p'], 4)} |"
+                    f"| {IN_TABLES[k]} | {METHODS[other]} | {title} | {c['only_model']} | {c['only_other']} "
+                    f"| {_p_value(c['mcnemar_p'])} | {_better(c)} |"
                 )
     br = model["test_breakdown"]
     out += [
         "",
         "## Где модель ошибается",
         "",
-        "Первая показанная позиция верна, строки генератора по видам искажения:",
+        "Как часто первая показанная позиция верна при каждом виде искажения:",
         "",
         "| Искажение | Доля |",
         "| :--- | ---: |",
@@ -1045,7 +1081,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         if br["by_step"][step]["n"]
     ]
     worst = sorted(
-        ((c, x) for c, x in br["by_collection"].items() if x["n"] >= 5),
+        ((c, x) for c, x in br["by_collection"].items() if x["n"] >= 5 and x["k"] < x["n"]),
         key=lambda cx: (cx[1]["share"], cx[0]),
     )[:5]
     out += ["", "Сборники, где первая позиция верна реже всего (от пяти строк):", ""]
@@ -1054,15 +1090,16 @@ def render_markdown(report: dict[str, Any]) -> str:
     for k in kinds:
         reasons.update(model["test"][k]["reasons"])
     silent = {r: n for r, n in reasons.items() if r != "предложена"}
-    out += ["", "Почему модель промолчала, все строки проверочной половины:", ""]
+    held = _plural(sum(silent.values()), "строке", "строках", "строках")
+    out += ["", f"На {held} проверочной половины модель промолчала и оставила выбор человеку. Почему:", ""]
     out += [f"- {reason}: {n}" for reason, n in sorted(silent.items(), key=lambda rn: (-rn[1], rn[0]))]
     errors = model["test_mistakes"]
     near = sum(e["same_table"] for e in errors)
     out += [
         "",
         f"Неверных предложений модели на проверочной половине: {len(errors)}. Из них к соседней расценке той же "
-        f"таблицы ГЭСН: {near}. Соседи отличаются числом: группой грунта, мощностью, толщиной. Если строка "
-        "это число потеряла, отличить соседей нельзя.",
+        f"таблицы ГЭСН: {near}. Соседи отличаются числом: группой грунта, мощностью, толщиной. Когда строка это "
+        "число потеряла, соседей различает человек.",
         "",
     ]
     if errors:
@@ -1109,13 +1146,13 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"позиций, векторы считаются заново: медиана {_num(sp.get('seconds_median', 0), 1)} с, наибольшее время "
             f"{_num(sp.get('seconds_max', 0), 1)} с, {_plural(sp.get('acts_timed', 0), 'акт', 'акта', 'актов')}."
             + (
-                f" На одном потоке — {_num(sp['seconds_median_one_thread'], 1)} с; сходства на "
-                f"{_on_threads(sp['threads'])} и на одном совпали бит в бит: "
-                f"{'да' if sp.get('threads_identical') else 'нет'}."
+                f" На одном потоке — {_num(sp['seconds_median_one_thread'], 1)} с, а сходства на "
+                f"{_on_threads(sp['threads'])} и на одном "
+                f"{'совпали бит в бит' if sp.get('threads_identical') else 'разошлись'}."
                 if sp.get("threads", 1) != 1 and "seconds_median_one_thread" in sp
                 else ""
             ),
-            f"- Повторный расчёт дал те же числа: {'да' if sp.get('repeat_identical') else 'нет'}.",
+            f"- Повторный расчёт дал {'те же' if sp.get('repeat_identical') else 'другие'} числа.",
             f"- Процессор: {run.get('cpu', 'не указан')}.",
         ]
     out += [
@@ -1128,17 +1165,22 @@ def render_markdown(report: dict[str, Any]) -> str:
         "- Правило «один метод уверен, второй согласен»: на половине для настройки оно предлагало позицию "
         "чаще, но строки без позиции в смете получали предложение чаще предела. В замер не взято.",
         "",
+        "## Отклонения от плана",
+        "",
+        "После первого прогона исправлены три места, порядок и причины записаны в журнале отклонений плана:",
+        "",
+        *[f"- {d[0].upper() + d[1:]}." for d in DEVIATIONS],
+        "",
         "## Границы замера",
         "",
-        "- Строки синтетические: их написали генератор искажений и языковые модели. Строки подрядчиков "
-        "даст пилот.",
+        "- Строки синтетические: их написали генератор искажений и языковые модели. На строках подрядчиков "
+        "модуль измерит пилот.",
         f"- Сметы собраны из {_plural(s['rates'], 'расценки', 'расценок', 'расценок')} ГЭСН-2020. В настоящей "
         "смете бывают ФСНБ-2022, ТЕР и индивидуальные расценки.",
         "- Гарантия выбора правила считает строки независимыми. Здесь одна расценка записана двумя "
         "способами, поэтому гарантия приблизительная.",
         "- Одна модель на одном процессоре. На другом компьютере модуль сначала сверяет контрольные "
         "векторы и работает, только когда они совпали.",
-        "- Как модуль работает на настоящих актах, покажет пилот.",
         "",
     ]
     return "\n".join(out)

@@ -13,7 +13,7 @@
         universal: {
           cover: "Декабрь 2026 года",
           part: "План на 2027 год",
-          title: "В 2027 году — 3–4 платных аудита, 1–2 пилота и первые годовые контракты",
+          title: "В 2027 году — 3–4 платных аудита, 1–2 пилота\nи первые годовые контракты",
           asks: [
             ["Аудит архива за 48 часов", "Проверяем обезличенные смету, акты КС-2 и журнал КС-6а одного объекта. Если заказчику подошло, дальше годовая подписка за 3,0–7,8 млн ₽."],
             ["Пилоты", "Один-два: у застройщика или в банке. После них делаем расширение для 1С и чтение сканов."],
@@ -23,7 +23,7 @@
         buildup: {
           cover: "Build UP, Сколково и ДОМ.РФ",
           part: "Что предлагаем",
-          title: "Проверим акты КС-2 до выдачи транша: 48 часов, и подключать к 1С ничего не нужно",
+          title: "Проверим акты КС-2 до выдачи транша:\n48 часов, и подключать к 1С ничего не нужно",
           asks: [
             ["Пробная проверка архива", "Смета в XML и акты из Excel проверяются на компьютере заказчика. Через 48 часов он видит, где переплатил и сколько."],
             ["Контроль траншей", "Банк сверяет акт со сметой и прошлыми оплатами, прежде чем выдать деньги. Эскроу покрывает 65 % долга, остальное — его риск."],
@@ -33,7 +33,7 @@
         corp: {
           cover: "МТС StartUp Hub",
           part: "Что предлагаем",
-          title: "Проверим архив вашей стройки за 48 часов. В ERP и 1С ничего менять не нужно",
+          title: "Проверим архив вашей стройки за 48 часов.\nВ ERP и 1С ничего менять не нужно",
           asks: [
             ["Пилот на вашем архиве", "Обезличенные смета и акты КС-2 одного объекта. Финансовый директор получит отчёт, 1С — протокол: платить или остановить."],
             ["Выход на службы капстроя", "Познакомьте нас с теми, кто принимает работы и платит за них. Цель на 2027 год — 3–5 годовых контрактов на 15–25 млн ₽ в год."],
@@ -42,14 +42,27 @@
         }
       };
 
+      // A number stays on one line with its unit, a range in one piece and a dash with the word before it.
+      // A line break in the text starts a new line of the heading.
+      function put(id, text) {
+        const lines = text
+          .replace(/(\d|млн|млрд|тыс\.) (?=[а-яё₽%])/g, "$1\u00a0")
+          .replace(/ —/g, "\u00a0—")
+          .replace(/(\d)–(?=\d)/g, "$1–\u2060")
+          .split("\n");
+        const node = document.getElementById(id);
+        node.textContent = lines[0];
+        lines.slice(1).forEach(function (line) { node.append(document.createElement("br"), line); });
+      }
+
       const target = ASKS[new URLSearchParams(window.location.search).get("target")];
       if (target && document.getElementById("ask-title")) {
-        document.getElementById("cover-part").textContent = target.cover;
-        document.getElementById("ask-part").textContent = target.part;
-        document.getElementById("ask-title").textContent = target.title;
+        put("cover-part", target.cover);
+        put("ask-part", target.part);
+        put("ask-title", target.title);
         target.asks.forEach(function (ask, i) {
-          document.getElementById("ask-" + (i + 1) + "-title").textContent = ask[0];
-          document.getElementById("ask-" + (i + 1) + "-text").textContent = ask[1];
+          put("ask-" + (i + 1) + "-title", ask[0]);
+          put("ask-" + (i + 1) + "-text", ask[1]);
         });
       }
 

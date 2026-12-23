@@ -134,7 +134,7 @@ PROSE = [
     ("временный путь", re.compile(r"(?<![\w$])/tmp/")),
 ]
 
-JURY_PREFIXES = ("academy/", "docs/", "site/", "examples/", "reliability_lab/reports/")
+JURY_PREFIXES = ("academy/", "docs/", "site/", "examples/", "reliability_lab/")
 JURY_FILES = {
     "README.md",
     "LIMITS.md",
@@ -143,6 +143,7 @@ JURY_FILES = {
     "PROVENANCE.md",
     "NOTICE.md",
     "SUPPORT.md",
+    "CHANGELOG.md",
     "integrations/1c/README.md",
     "docs/pilot_legal.md",
     "docs/RULES.md",

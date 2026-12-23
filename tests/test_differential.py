@@ -98,7 +98,7 @@ def _report(**fields: object) -> dict[str, object]:
 def test_the_report_names_every_kind_of_input() -> None:
     text = render_markdown(_report())
     assert "# Сверка версий кода: 9e73f60 и 0a1a2dc" in text
-    assert "--base 9e73f60 --head 0a1a2dc`" in text
+    assert "\npython -m reliability_lab.differential --base 9e73f60 --head 0a1a2dc\n```" in text
     assert "Пакетов: 3, входов разборщиков: 2. Все результаты и все ошибки совпали байт в байт." in text
     assert "| разбор акта | 2 |" in text
 
@@ -108,13 +108,13 @@ def test_the_report_says_what_an_added_rule_changed() -> None:
     text = render_markdown(_report(**rule))
     every = "на 4 входах, и в каждом из них `STORNO_EXCEEDS_REF_ACT` есть в новой версии или был в прежней"
     assert every in text and "других строк изменения не коснулись" in text
-    assert "--expect STORNO_EXCEEDS_REF_ACT`" in text
+    assert "--head 0a1a2dc --expect STORNO_EXCEEDS_REF_ACT\n" in text
     stray = {**rule, "explained": 3, "unexplained": 1, "first_unexplained": ["стенд"]}
     assert "без находки `STORNO_EXCEEDS_REF_ACT` — 1: стенд." in render_markdown(_report(**stray))
     example = "стенд: A строка 2: нет → DOUBLE_BILLING"
     text = render_markdown(_report(**{**rule, "explained": 3, "mixed": 1, "mixed_examples": [example]}))
-    assert "а в 1 изменились и другие строки — их нужно посмотреть глазами." in text
-    assert f"- {example}" in text
+    assert "а в 1 изменились и другие строки: они показаны под таблицей." in text
+    assert f"Как изменились другие строки:\n\n- {example}\n" in text
     text = render_markdown(_report(**{**rule, "expect": ["STORNO_EXCEEDS_REF_ACT", "UNIT_MISMATCH"]}))
     assert "одна из находок `STORNO_EXCEEDS_REF_ACT`, `UNIT_MISMATCH` есть в новой версии" in text
     assert "Только строки с этими находками изменились в 4" in text
@@ -125,7 +125,7 @@ def test_the_report_names_what_no_one_explains() -> None:
         return render_markdown(_report(**classify([_said("a")], [_said("a2")], LABELS[:1], model)))
 
     assert "совпали 1." in text({0: []}) and "Без объяснения" not in text({0: []})
-    assert "--reference-model`" in text({0: []})
+    assert "--reference-model\n" in text({0: []})
     assert "Без объяснения — 1: стенд." in text({0: ["the core missed UNKNOWN_CODE"]})
     assert "Расхождений: 1. Первые: стенд." in text(None)
 

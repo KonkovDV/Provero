@@ -729,6 +729,8 @@ def _line_change(before: Outcome, after: Outcome, key: str) -> str:
         where = "пакет целиком"
     else:
         where = f"{act} строка {line}" if int(line) > 0 else f"{act}, акт целиком"
+    if was == now:
+        return f"{where}: {was}, другая сумма или пояснение"
     return f"{where}: {was} → {now}"
 
 
@@ -841,6 +843,25 @@ def compare(
     }
 
 
+def _int(count: int) -> str:
+    """A count with its thousands apart: 5810 -> «5 810»."""
+    return f"{count:,}".replace(",", "\u00a0")
+
+
+def _on(count: int, one: str, many: str) -> str:
+    """The case a count asks for after «на»: «2 481 входе», «104 входах»."""
+    return f"{_int(count)} {one if count % 10 == 1 and count % 100 != 11 else many}"
+
+
+def _command(report: dict[str, Any]) -> str:
+    """The command that repeats the run, an option of its own on a line when there are many."""
+    options = ["--reference-model"] if report.get("model_agrees") is not None else []
+    options += [f'--expect "{t}"' if " " in t else f"--expect {t}" for t in report["expect"] or []]
+    options += [f"--new-field {name}" for name in report.get("new_fields") or []]
+    run = f"python -m reliability_lab.differential --base {report['base']} --head {report['head']}"
+    return (" \\\n    " if len(options) > 2 else " ").join([run, *options])
+
+
 def _model_verdict(report: dict[str, Any]) -> str:
     """What the reference model said of the changed answers, and what is left without a reason."""
     changed, words = report["differences"], report["words_only"]
@@ -850,13 +871,13 @@ def _model_verdict(report: dict[str, Any]) -> str:
         report["explained"] + report["mixed"],
     )
     text = (
-        f"Изменились ответы на {changed} входах, в {words} из них — только слова или порядок находок. "
-        f"Новые ответы на {asked} пакетах пересчитала независимая модель "
-        f"(`reliability_lab/oracle.py`): совпали {agrees}."
+        f"Изменились ответы на {_on(changed, 'входе', 'входах')}, в {_int(words)} из них — только слова или порядок "
+        f"находок. Новые ответы на {_on(asked, 'пакете', 'пакетах')} пересчитала независимая модель "
+        f"(`reliability_lab/oracle.py`): совпали {_int(agrees)}."
     )
     if others:
         text += (
-            f" Ещё {others} входов несут ожидаемые находки или ошибки: "
+            f" Ожидаемые находки или ошибки есть ещё на {_on(others, 'входе', 'входах')}: "
             + ", ".join(f"`{t}`" for t in report["expect"] or [])
             + "."
         )
@@ -866,7 +887,7 @@ def _model_verdict(report: dict[str, Any]) -> str:
 
 
 def render_markdown(report: dict[str, Any]) -> str:
-    rows = "\n".join(f"| {kind} | {count} |" for kind, count in sorted(report["by_kind"].items()))
+    rows = "\n".join(f"| {kind} | {_int(count)} |" for kind, count in sorted(report["by_kind"].items()))
     expect = report["expect"] or []
     types = ", ".join(f"`{t}`" for t in expect)
     # One type: «`R` есть…»; several: «одна из находок `A`, `B` есть…».
@@ -881,19 +902,19 @@ def render_markdown(report: dict[str, Any]) -> str:
         verdict = _model_verdict(report)
     elif report["unexplained"] == 0:
         verdict = (
-            f"Изменились ответы на {report['differences']} входах, и в каждом из них {found} есть в новой "
+            f"Изменились ответы на {_on(report['differences'], 'входе', 'входах')}, и в каждом из них {found} есть в новой "
             "версии или был в прежней; остальные результаты и ошибки совпали байт в байт."
         )
     else:
         verdict = (
-            f"Изменились ответы на {report['differences']} входах, из них без {without} — "
+            f"Изменились ответы на {_on(report['differences'], 'входе', 'входах')}, из них без {without} — "
             f"{report['unexplained']}: {', '.join(report['first_unexplained'])}."
             if expect
             else f"Расхождений: {report['differences']}. Первые: {', '.join(report['first_unexplained'])}."
         )
     if expect and report["differences"] and agrees is None:
         verdict += f" Только строки {these} изменились в {report['explained']}" + (
-            f", а в {mixed} изменились и другие строки — их нужно посмотреть глазами."
+            f", а в {mixed} изменились и другие строки: они показаны под таблицей."
             if mixed
             else "; других строк изменения не коснулись."
         )
@@ -901,10 +922,6 @@ def render_markdown(report: dict[str, Any]) -> str:
     if fixed:
         verdict += f" Прежняя версия падала на {fixed} из этих входов, новая их проверяет."
     new_fields = report.get("new_fields") or []
-    command = f"python -m reliability_lab.differential --base {report['base']} --head {report['head']}"
-    command += " --reference-model" if agrees is not None else ""
-    command += "".join(f' --expect "{t}"' if " " in t else f" --expect {t}" for t in expect)
-    command += "".join(f" --new-field {name}" for name in new_fields)
     if new_fields:
         verdict += " Не сравнивались поля, которые менялись намеренно: " + ", ".join(
             f"`{name}`" for name in new_fields
@@ -912,15 +929,18 @@ def render_markdown(report: dict[str, Any]) -> str:
         verdict += "."
     text = (
         f"# Сверка версий кода: {report['base']} и {report['head']}\n\n"
-        f"Отчёт собирает `{command}`. Одни и те же входы проходят через обе версии, каждая в своём "
-        "процессе. Сравниваются полный результат проверки — все находки, суммы и проверенные акты, без "
-        "времени — или тип и текст ошибки, и отдельно результат разбора каждой сметы и каждого акта.\n\n"
-        f"Пакетов: {report['packages']}, входов разборщиков: {report['parser_inputs']}. {verdict}\n\n"
+        "Одни и те же входы прошли через обе версии, каждая в своём процессе. "
+        f"Пакетов: {_int(report['packages'])}, входов разборщиков: {_int(report['parser_inputs'])}. {verdict}\n\n"
+        "Сравниваются все находки, суммы и проверенные акты, без времени, а если версия вернула ошибку — "
+        "её тип и текст. Отдельно сравнивается, как прочитаны каждая смета и каждый акт.\n\n"
+        f"Повторить сверку:\n\n```bash\n{_command(report)}\n```\n\n"
+        "Если git не знает ревизию, её принесёт команда из [описания стенда](../../README.md#сверки-версий).\n\n"
         "| Входы | Сколько |\n| --- | ---: |\n"
         f"{rows}\n"
     )
     if examples:
-        text += "\nКак изменились другие строки, первые примеры:\n\n" + "".join(f"- {e}\n" for e in examples)
+        shown = ", первые примеры" if mixed > len(examples) else ""
+        text += f"\nКак изменились другие строки{shown}:\n\n" + "".join(f"- {e}\n" for e in examples)
     return text
 
 

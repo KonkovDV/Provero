@@ -77,6 +77,20 @@ jobs:
           chmod +x "$RUNNER_TEMP/oscript/bin/oscript"
           PROVERO_ONESCRIPT="$RUNNER_TEMP/oscript/bin/oscript" pytest -v tests/test_onec_bsl.py tests/test_lot.py -k "1c"
 
+      # BSL Language Server, the open analyser of 1C code, on its default settings: one remark fails the job.
+      # The jar is cached by its SHA-256; scripts/lint_bsl.py downloads it when the cache is empty and compares
+      # the checksum either way.
+      - name: Cache the BSL Language Server 1.0.7 jar
+        if: matrix.python-version == '3.12'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: var/bsl-language-server
+          key: bsl-language-server-1.0.7-0ccb93c920b25ba0fff1e57f1cdc37771ab6ed510fbe854376980cdc13c1e688
+
+      - name: 1C modules against the development standards of 1C (BSL Language Server, default settings)
+        if: matrix.python-version == '3.12'
+        run: python scripts/lint_bsl.py
+
       - name: Run Provero Reliability Lab (1,050 cases + strict CI gates)
         run: python -m reliability_lab.runner --enforce-gates --out-dir /tmp/provero-bench
 

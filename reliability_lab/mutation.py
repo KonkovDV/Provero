@@ -17,7 +17,7 @@ The modules the reference model works out again are mutated: the rules, the run,
 search for a position and the reading of the journal. So is the lot; no package asks it anything, and its
 judge is its own tests, which go through every outcome of small acts and repeat the draw by the notary's code.
 
-    python -m reliability_lab.mutation            # a few minutes in four processes
+    python -m reliability_lab.mutation            # about ten minutes in four processes
     make mutation                                 # and rewrites reliability_lab/reports/MUTATION_REPORT.md
 """
 
@@ -376,12 +376,6 @@ EQUIVALENT: dict[tuple[str, str, str], str] = {
         )
         for other in ("if True:", "if len(same) < 3:", "if len(same) <= 2:")
     },
-    **{
-        ("linking", "EstimateIndex._named", f"if len(same) < 2: → {other}"): (
-            "двух позиций с одним названием достаточно, чтобы строка назвала номер: меняется только их перечень"
-        )
-        for other in ("if True:", "if len(same) < 3:", "if len(same) <= 2:")
-    },
     (
         "linking",
         "EstimateIndex._by_name",
@@ -476,7 +470,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"| `provero/{module}.py` | {sum(by.values())} | {by['packages']} | {by['tests']} | {by['nobody']} |"
         for module, by in report["by_module"].items()
     ]
-    total = f"| Всего | {report['mutants']} | {caught['packages']} | {caught['tests']} | {caught['nobody']} |"
+    packages, mutants = (f"{report[key]:,}".replace(",", "\u00a0") for key in ("packages", "mutants"))
+    total = f"| Всего | {mutants} | {caught['packages']} | {caught['tests']} | {caught['nobody']} |"
     same: dict[str, list[str]] = {}
     for one in report["equivalent"]:
         same.setdefault(one["reason"], []).append(f"`{one['module']}`, `{one['function']}`: `{one['slip']}`")
@@ -487,14 +482,15 @@ def render_markdown(report: dict[str, Any]) -> str:
         if not left
         else f"Без объяснения — {len(left)}, их нужно разобрать:\n\n" + _bullets(left, indent="")
     )
-    packages = f"{report['packages']:,}".replace(",", "\u00a0")
+    rest = "ни одного ответа не меняют" if not left else "разобраны ниже"
     return f"""# Заметят ли ошибку в ядре
 
-Отчёт собирает `make mutation`. Ядро с хешем `{report["core_sha256"]}`, случайных пакетов {packages}, seed {report["seed"]}.
-
 Тесты проверяют программу, а этот прогон проверяет тесты. В ядро по одной вносят мелкие ошибки: `<` вместо `<=`,
-плюс вместо минуса, «и» вместо «или», допуск на копейку больше, пропущенную ветку, забытое накопление. Каждую
-испорченную версию судят дважды:
+плюс вместо минуса, «и» вместо «или», допуск на копейку больше, пропущенную ветку, забытое накопление.
+
+Испорченных версий {mutants}. Случайные пакеты заметили {caught["packages"]}, тесты — ещё {caught["tests"]}. Оставшиеся {caught["nobody"]} {rest}.
+
+Каждую испорченную версию судят дважды:
 
 1. случайными пакетами, на которых ядро совпало с независимой моделью `reliability_lab/oracle.py`: другой ответ
    хотя бы на один из них и есть расхождение с моделью;
@@ -502,6 +498,9 @@ def render_markdown(report: dict[str, Any]) -> str:
 
 Жребий судят его тесты: они перебирают все исходы для актов до четырёх позиций, а независимый нотариус повторяет
 выбор своим кодом.
+
+Повторить прогон: `make mutation`. Случайных пакетов {packages}, начальное число {report["seed"]}, ядро с хешем
+`{report["core_sha256"]}`.
 
 | Модуль | Испорченных версий | Заметили пакеты | Заметили тесты | Не заметил никто |
 | :--- | ---: | ---: | ---: | ---: |
