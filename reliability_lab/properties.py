@@ -33,7 +33,7 @@ from provero.act import ParsedKS2Act, parse_ks2_act_full
 from provero.anonymizer import ConstructionAnonymizer
 from provero.audit import ConstructionAuditResult, audit_construction_package
 from provero.estimate import parse_estimate_full
-from provero.grades import grade_key
+from provero.grades import grade_figures, grade_key
 from provero.journal import JournalRow, rows_of_mapping
 from provero.keys import act_key
 from provero.linking import EstimateIndex
@@ -135,7 +135,8 @@ def contract_violations(
         # A substitution needs a grade the act states, and two spellings of one (В25, B25) are no swap.
         if f.finding_type in _GRADE_FINDINGS:
             stated, approved = (re.findall(r"'([^']*)'", f.detail) + ["", ""])[:2]
-            if not stated or grade_key(stated) == grade_key(approved):
+            one, other = ({figure[:3] for figure in grade_figures(text)} for text in (stated, approved))
+            if not stated or grade_key(stated) == grade_key(approved) or (one and one == other):
                 found.append("a grade substitution without a different stated grade")
         if f.finding_type == "PRICE_OVERCHARGE":
             prices = re.findall(r"(-?\d+(?:\.\d+)?) / ", f.detail)

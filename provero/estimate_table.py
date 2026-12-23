@@ -33,7 +33,7 @@ from typing import NamedTuple, NoReturn
 
 from provero.estimate import comes_to, total_doubt
 from provero.figures import ZERO, exact, figure_or_none
-from provero.grades import GRADE_IN_NAME
+from provero.grades import grade_in_name
 from provero.spreadsheet import DoubtfulCell, Rows, Sheet, row_number
 from provero.strict_xml import xml_attributes
 from provero.table_layout import (
@@ -430,9 +430,7 @@ def estimate_xml(table: EstimateTable) -> str:
 def _item(table: EstimateTable, position: Position) -> str:
     row, header = table.rows[position.row], table.header
     name = " ".join(cell_at(row, header.only("name")).split())
-    grade = cell_at(row, header.only("grade"))
-    if not grade and (in_name := GRADE_IN_NAME.search(name)):
-        grade = in_name.group(0)
+    grade = cell_at(row, header.only("grade")) or grade_in_name(name)
     return xml_attributes(
         Number=table.number(position.row) or None,
         Code=cell_at(row, header.only("code")) or None,

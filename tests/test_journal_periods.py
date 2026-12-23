@@ -13,6 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from test_tables import Cell, _book, _file
 
 from provero.messages_ru import detail_ru
 from provero.periods import (
@@ -32,7 +33,6 @@ from provero.periods import (
     relation,
 )
 from provero.tabular_io import load_tabular_ks6a
-from tests.test_tables import Cell, _book, _file
 
 
 def _days(first: tuple[int, int, int], after: tuple[int, int, int]) -> tuple[str, date, date]:

@@ -36,7 +36,7 @@ from provero.figures import (
     read_index,
     to_kopeck,
 )
-from provero.grades import GRADE_IN_NAME, grade_key
+from provero.grades import grade_in_name, grade_key
 from provero.keys import code_key, has_no_rate_code, is_rate_code, name_key, position_key
 from provero.strict_xml import (
     attribute,
@@ -238,12 +238,11 @@ def _official_item(item: ET.Element, section: str) -> StatedPosition | None:
     else:
         unit_price = _whole_unit_price(item, body, what, qty)
         worth = unit_price * qty
-    named = GRADE_IN_NAME.search(name)
     position = EstimateItem(
         code=code,
         name=name,
         unit=path_text(body, "Unit") or "",
-        material_grade=named.group(0) if named else "",
+        material_grade=grade_in_name(name),
         approved_qty=qty,
         unit_price=to_kopeck(unit_price),
         section=section,

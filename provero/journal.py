@@ -85,9 +85,10 @@ def read_journal(journal: Journal, index: EstimateIndex) -> Ks6aJournal:
                 volumes[item.key] = volumes.get(item.key, ZERO) + row.qty * sizes[0]
             elif row.qty:
                 other_unit.setdefault(item.key, []).append(row)
-        elif is_rate_code(row.code) and code_key(row.code) in index.by_code:
-            if row.qty:
-                unplaced.setdefault(code_key(row.code), []).append(row)
+        elif is_rate_code(row.code) and (known := index.known(row.code)) in index.by_code:
+            codes = dict.fromkeys(code_key(item.code) for item in index.by_code[known])
+            for code in codes if row.qty else ():
+                unplaced.setdefault(code, []).append(row)
         else:
             strangers.append(row.key)
             if row.qty and not (is_rate_code(row.code) and index.by_code):
@@ -110,10 +111,12 @@ def rows_of_mapping(volumes: Mapping[str, Decimal], index: EstimateIndex) -> lis
     for raw_key, qty in volumes.items():
         section, _, tail = raw_key.rpartition("::")
         section, code, number = section.strip(), tail, ""
-        if code_key(tail) not in index.by_code and "#" in tail:
+        if index.known(tail) not in index.by_code and "#" in tail:
             code, _, number = tail.rpartition("#")
         row = JournalRow(code, qty, section, number.strip())
-        place = (code_key(code), section)
+        # A rate number without its base may be of several rates: then the position it cites tells which.
+        item = index.find(code, section, number) if is_rate_code(code) and number else None
+        place = (index.known(code) if item is None else code_key(item.code), section)
         if position_key(number) or not is_rate_code(code):
             rows.append(row)
             parts[place] = parts.get(place, ZERO) + qty

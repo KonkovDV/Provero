@@ -24,6 +24,7 @@ from typing import NamedTuple
 from provero.act import KS2Line, ParsedKS2Act, parse_ks2_act_full
 from provero.estimate import EstimateItem, ParsedEstimate, parse_estimate_full
 from provero.figures import ZERO, ZERO_RUB, exact, to_kopeck
+from provero.grades import Stated
 from provero.journal import Journal, checked_journal, read_journal, volumes_text
 from provero.keys import act_key, code_key, is_rate_code
 from provero.linking import EstimateIndex
@@ -46,12 +47,12 @@ from provero.rules import (
     correction_within_volume,
     dearest,
     grade_changed,
+    grade_of,
     journal_unit_does_not_convert,
     journal_volume_nameless,
     journal_volume_unplaced,
     line_arithmetic,
     price_above,
-    stated_grade,
     units_do_not_convert,
     vat_of,
     vat_rate_on,
@@ -200,7 +201,7 @@ class _Reading(NamedTuple):
     volume: Decimal
     worth: Decimal  # its quantity times its price, to the kopeck
     wrong_sum: Breach | None  # R-05: its total is not that
-    grade: str | None  # the grade it states, where the estimate names one
+    grade: Stated | None  # the grade it states, where the estimate names one
 
 
 class _Billed:
@@ -270,7 +271,7 @@ class _ActInWork(_File):
     bill: dict[str, _Billed] | None = None
     # The lines checked against a position a person confirmed, as the protocol names them.
     model_matches: list[dict[str, object]] = field(default_factory=list)
-    # The lines that do not name the grade of a material the estimate names it of.
+    # The lines that do not say all of the grade the estimate names, or say two of them.
     without_grade: list[int] = field(default_factory=list)
     # The lines of the positions whose price is taken without some figures of the estimate, with these.
     unread: dict[int, tuple[str, ...]] = field(default_factory=dict)
@@ -440,9 +441,9 @@ class _PackageAudit:
             volume=line.billed_qty * sizes[0],
             worth=worth,
             wrong_sum=wrong_sum,
-            grade=stated_grade(line, item),
+            grade=grade_of(line, item),
         )
-        if reading.grade is None and item.material_grade:
+        if item.material_grade and (reading.grade is None or not reading.grade.whole):
             work.without_grade.append(line.line_no)
         if item.unread:
             work.unread[line.line_no] = item.unread
