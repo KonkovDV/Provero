@@ -26,6 +26,7 @@ from decimal import Decimal
 from pathlib import PurePath
 
 from provero.figures import HALF_KOPECK, LINE_ARITHMETIC_TOLERANCE_RUB, ZERO, figure_or_none
+from provero.keys import act_key
 from provero.spreadsheet import DoubtfulCell, Rows, Sheet, row_number
 from provero.strict_xml import xml_attributes
 from provero.table_layout import (
@@ -193,13 +194,22 @@ class ActTable:
     @functools.cached_property
     def heading(self) -> ActHeading:
         """The number and the date of the act: the block of the unified form, and what it leaves empty
-        from the title."""
+        from the title or from the name of the form."""
         above = self.rows[: self.header.first]
-        block = _block_heading(above)
-        if block.number and block.day:
-            return block
-        title = _title_heading(above)
-        return ActHeading(block.number or title.number, block.day or title.day, (*block.cells, *title.cells))
+        heading = _block_heading(above)
+        for further in (_title_heading, _form_heading):
+            if heading.number and heading.day:
+                break
+            heading = heading.or_else(further(above))
+        return heading
+
+    def another_act_begins(self, i: int) -> bool:
+        """Whether a row between the lines is the title of an act and does not give this act's number.
+        A form may print its own title on every page."""
+        row = self.rows[i : i + 1]
+        title = _title_heading(row, _TITLE_OF_KS2).or_else(_form_heading(row))
+        own = bool(title.number) and act_key(title.number) == act_key(self.heading.number)
+        return bool(title.cells) and not own
 
 
 def find_act_table(sheets: Iterable[Sheet], file: str) -> ActTable:
@@ -269,8 +279,17 @@ class ActHeading:
     day: str = ""
     cells: tuple[tuple[int, int], ...] = ()
 
+    def or_else(self, other: ActHeading) -> ActHeading:
+        """This heading, and what it leaves empty out of another."""
+        return ActHeading(self.number or other.number, self.day or other.day, (*self.cells, *other.cells))
+
 
 _ACT_TITLE = re.compile(r"^\W*акт\b|\bакт о приемке")
+# The title of a KS-2 act and of no other: an act of hidden works or of a survey may be named in a note.
+_TITLE_OF_KS2 = re.compile(
+    r"^\W*акт\W*(?:n\b|\d|(?:по )?форм|кс-?2|выполненных|(?:о |сдачи\W*)?приемки?е? (?!матер|оборуд|груз))"
+    r"|\bакт о приемке выполненных работ"
+)
 _SECOND_TITLE = re.compile(r"\bакт\w* о приемке выполненных работ")
 # The heading goes on with the contract, the site and the parties, each with a number and a date.
 _ANOTHER_SUBJECT = re.compile(
@@ -282,6 +301,14 @@ _FORM_NAME = re.compile(r"кс-?2", re.IGNORECASE)  # an act «№ КС-2/14» h
 _WITHOUT_NUMBER = re.compile(r"б/?н\b", re.IGNORECASE)
 _DATE = re.compile(
     r"\bот\s+([«\"]?\d{1,2}[»\"]?(?:\.\d{1,2}\.|\s+[а-яё]{3,8}\s+)\d{4}|\d{4}-\d{2}-\d{2})", re.I
+)
+# «Форма КС-2 № 7 от 31.01.2026»: the row is the name of the form, and the number stands right behind it.
+# That of the order which approved the form does not: «Унифицированная форма № КС-2, утверждена
+# постановлением Госкомстата России от 11.11.1999 № 100». Nor is the act that «к КС-2 № 3» speaks of.
+_FORM_HEADING = re.compile(
+    r"^\W*(?:[а-я]+ая\s+)?(?:форма\W+(?:№\W*|N\W+)?)?кс-?2\W{0,3}(?:№|\bN(?=\s*\d))\s*"
+    r"([0-9A-Za-zА-Яа-яЁё][^\s,;]*)",
+    re.IGNORECASE,
 )
 _BLOCK = ("номер документа", "дата составления")
 
@@ -296,16 +323,17 @@ def _block_heading(rows: Rows) -> ActHeading:
         for r in range(i + 1, min(i + 4, len(rows))):
             number, day = (cell_at(rows[r], c) for c in columns)
             if number or day:
-                return ActHeading(number, day, tuple((r, c) for c in columns if cell_at(rows[r], c)))
+                cells = tuple((r, c) for c in columns if cell_at(rows[r], c))
+                return ActHeading("" if _WITHOUT_NUMBER.match(number) else number, day, cells)
     return ActHeading()
 
 
-def _title_heading(rows: Rows) -> ActHeading:
+def _title_heading(rows: Rows, title_words: re.Pattern[str] = _ACT_TITLE) -> ActHeading:
     """The title «Акт № 14-03 о приемке выполненных работ от 31.03.2026», two rows at most, up to where
     it begins to speak of the contract."""
     for i, row in enumerate(rows):
         filled = [(i, c) for c, cell in enumerate(row) if cell.strip()]
-        at = next((k for k, (_, c) in enumerate(filled) if _ACT_TITLE.search(caption_key(row[c]))), None)
+        at = next((k for k, (_, c) in enumerate(filled) if title_words.search(caption_key(row[c]))), None)
         if at is None:
             continue
         cells = filled[at:]
@@ -320,6 +348,18 @@ def _title_heading(rows: Rows) -> ActHeading:
     return ActHeading()
 
 
+def _form_heading(rows: Rows) -> ActHeading:
+    """The number and the date behind the name of the form, where no title gives them."""
+    for i, row in enumerate(rows):
+        filled = [(i, c) for c, cell in enumerate(row) if cell.strip()]
+        text = " ".join(" ".join(row[c].split()) for _, c in filled)
+        if named := _FORM_HEADING.match(text):
+            dated = _DATE.search(_ANOTHER_SUBJECT.split(text[named.end() :], maxsplit=1)[0])
+            number = "" if _WITHOUT_NUMBER.match(named.group(1)) else named.group(1).rstrip(".)")
+            return ActHeading(number, dated.group(1) if dated else "", tuple(filled))
+    return ActHeading()
+
+
 # ---- The act -------------------------------------------------------------------------------------------
 
 
@@ -330,8 +370,10 @@ def act_xml(table: ActTable, file: str, number: str = "") -> str:
     day: date | None = parse_form_date(table.heading.day, file)
     lines, is_correction, corrected = _act_lines(table, file)
     total = {kind: figure_cell(table.rows[i], table.total) for kind, i in table.totals.items()}
+    own = number or table.heading.number
     act = xml_attributes(
-        actId=number or table.heading.number or PurePath(file).stem,
+        actId=own or PurePath(file).stem,
+        numberFrom=None if own else "file",
         actType="STORNO" if is_correction else None,
         refActId=corrected if is_correction and corrected else None,
         date=day.isoformat() if day is not None else None,
@@ -376,7 +418,8 @@ def _refuse_another_document(table: ActTable, file: str) -> None:
         texts = {caption_key(cell) for cell in table.rows[i] if cell.strip()}
         if (
             set(_BLOCK) <= texts
-            or any(map(_SECOND_TITLE.search, texts))
+            or (i < table.lines[-1] and table.another_act_begins(i))
+            or (i > table.lines[-1] and any(map(_SECOND_TITLE.search, texts)))
             or len(column_kinds(texts) & {"code", "name", "unit", "qty", "price", "total"}) > 2
         ):
             raise ValueError(

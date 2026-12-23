@@ -162,6 +162,7 @@ def test_the_protocol_names_what_its_answer_depends_on(
         "РанееПринятыеАкты": ["KS2-04", "KS2-05"],
         "СтавкаНДСЗаданаВручнуюПроцент": "22",
         "ДатаПриемки": "",
+        "ЛимитБезПодписиРуб": "5000000.00",
     }
     assert len(core_sha256()) == 64 and journal_sha256(journal) != journal_sha256({})
     assert journal_sha256(None) == ""

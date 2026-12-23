@@ -435,6 +435,8 @@ class _Maker:
         rng = self.rng
         day = date(2025, 11, 1) + timedelta(rng.randint(0, 120)) if rng.random() < self.dated else None
         fields: dict[str, object] = {"actId": number, "date": "" if day is None else day.isoformat()}
+        if rng.random() < 0.05:
+            fields["numberFrom"] = "file"
         if corrects:
             fields.update({"actType": "STORNO", "refActId": corrects})
             day = self.vat_days.get(corrects)
@@ -480,6 +482,9 @@ class _Maker:
                 acts.append(self._act(f"КС-{a + 1}С", lines, named))
         if self.slip(0.1):
             acts.append("<KS2Act actId='broken'><Line")
+        if self.slip(0.1) and acts:  # a file put into the package twice, or its act sent again
+            again = rng.choice(acts)
+            acts.append(again if rng.random() < 0.5 else again.replace("<KS2Act ", "<KS2Act  "))
         rng.shuffle(acts)
         rate = None if self.vat_in_estimate else self.vat_rate
         return Package(

@@ -53,6 +53,7 @@ from provero.rules import (
     journal_volume_unplaced,
     line_arithmetic,
     price_above,
+    repeated_act,
     units_do_not_convert,
     vat_of,
     vat_rate_on,
@@ -109,6 +110,9 @@ class ConstructionAuditResult:
     vat_rate_pct: Decimal | None = None
     total_claimed_vat_rub: Decimal | None = None
     total_claimed_gross_rub: Decimal | None = None
+    # The most the checked acts can be paid by, VAT included, whatever their rates: for the limit above
+    # which a person signs.
+    most_to_pay_rub: Decimal = ZERO_RUB
     storno_adjustments_applied: int = 0
     estimate_format: str = "gge"
     # False when no KS-6a journal was given: the volumes of earlier acts are unknown, so a repeated
@@ -139,6 +143,7 @@ class ConstructionAuditResult:
             "acts_checked": self.acts_checked,
             "acts_clean": self.acts_clean,
             "total_claimed_rub": str(self.total_claimed_rub),
+            "most_to_pay_rub": str(self.most_to_pay_rub),
             "supported_rub": str(self.supported_rub),
             "total_overpayment_rub": str(self.total_overpayment_rub),
             "confirmed_overpayment_rub": str(self.confirmed_overpayment_rub),
@@ -251,6 +256,7 @@ class _File:
 
     act_id: str
     findings: list[AuditFinding] = field(default_factory=list)
+    claimed: Decimal = ZERO_RUB  # what it asks to pay, without VAT
 
 
 @dataclass(kw_only=True)
@@ -263,7 +269,6 @@ class _ActInWork(_File):
     vat_day: date | None  # the day the VAT rate is taken on
     vat_rate: Decimal | None
     matches: Mapping[int, tuple[int, str]]
-    claimed: Decimal = ZERO_RUB
     # The sums over the lines no rule has taken money from: the act's drift is counted on them.
     sound_claimed: Decimal = ZERO_RUB
     sound_expected: Decimal = ZERO_RUB
@@ -310,7 +315,7 @@ class _PackageAudit:
         self._doubted_nameless = False
         # Acts are told apart by `act_key`: a letter of the other alphabet makes no new act.
         self._accepted_acts = {act_key(number) for number in accepted_acts}
-        self._acts_seen: set[str] = set()
+        self._acts_seen: dict[str, list[ParsedKS2Act]] = {}  # by number, every act that has it
         # The ordinary acts of this package by number: a correction undoes lines of the act it names,
         # at the price that act was paid by.
         self._acts: dict[str, _ActInWork] = {}
@@ -365,6 +370,8 @@ class _PackageAudit:
         """A file whose lines are not checked."""
         file = _File(act_id)
         self._add(file, breach, code)
+        # The money of a repeated act was asked for too, and all of it is stopped.
+        file.claimed = to_kopeck(breach.rub)
         return file
 
     def _admit(self, place: int, text: str, parsed: ParsedKS2Act | Exception) -> _File:
@@ -373,17 +380,20 @@ class _PackageAudit:
             breach = Breach("MALFORMED_XML", f"Invalid KS-2 XML: {parsed}")
             return self._refused(f"ACT-{place}", breach, "N/A")
         key, ref_key = act_key(parsed.act_id), act_key(parsed.ref_act_id)
+        same_number = self._acts_seen.setdefault(key, [])
         # A repeated act (a correction too): one the customer has already accepted, or one that is in
         # this package twice. Its volume may still fit the estimate, so the number is the only thing
         # that tells a second payment for the same works from the next month's act.
-        if key in self._accepted_acts or key in self._acts_seen:
-            detail = (
-                f"Act {parsed.act_id!r} is already among the accepted acts (replay blocked)"
-                if key in self._accepted_acts
-                else f"Duplicate actId {parsed.act_id!r} detected in package (replay blocked)"
+        if key in self._accepted_acts or same_number:
+            breach = repeated_act(
+                parsed.act_id,
+                sum((line.claimed_total for line in parsed.lines), ZERO_RUB),
+                accepted=key in self._accepted_acts,
+                copy=any(map(parsed.says_the_same, same_number)),
             )
-            return self._refused(parsed.act_id, Breach("DUPLICATE_ACT_ID", detail), "ACT-ID")
-        self._acts_seen.add(key)
+            same_number.append(parsed)
+            return self._refused(parsed.act_id, breach, "ACT-ID")
+        same_number.append(parsed)
         corrected = self._acts.get(ref_key)
         if parsed.is_storno and corrected is None and ref_key not in self._accepted_acts:
             detail = (
@@ -631,7 +641,7 @@ class _PackageAudit:
     # --- the result ---
 
     def _result(self, files: Sequence[_File], works: Sequence[_ActInWork]) -> ConstructionAuditResult:
-        claimed = to_kopeck(sum((work.claimed for work in works), ZERO_RUB))
+        claimed = to_kopeck(sum((file.claimed for file in files), ZERO_RUB))
         # One VAT rate for the package, unless its acts fall on both sides of 1 January 2026.
         rates = {work.vat_rate for work in works} or {self.estimate.vat_rate_pct}
         rate = next(iter(rates)) if len(rates) == 1 else None
@@ -655,6 +665,7 @@ class _PackageAudit:
             vat_rate_pct=rate,
             total_claimed_vat_rub=vat,
             total_claimed_gross_rub=None if vat is None else claimed + vat,
+            most_to_pay_rub=sum((_most_to_pay(work) for work in works), ZERO_RUB),
             storno_adjustments_applied=self.storno_applied,
             ks6a_not_in_estimate=list(self.journal.strangers),
             not_checked=[gap for work in works for gap in _not_checked(work)],
@@ -691,6 +702,8 @@ def _match_record(line: KS2Line, item: EstimateItem) -> dict[str, object]:
 def _not_checked(work: _ActInWork) -> Iterator[NotChecked]:
     """What an act does not say, and so the rule that would have looked at it."""
     act, rate = work.act, work.vat_rate
+    if not act.numbered:
+        yield NotChecked("NO_ACT_NUMBER", act.act_id)
     if work.without_date:
         yield NotChecked("NO_ACT_DATE", act.act_id, tuple(sorted(work.without_date)))
     if work.unread:
@@ -713,6 +726,18 @@ def _verdict(findings: Sequence[AuditFinding]) -> str:
     if any(RULES[f.finding_type].level == "VAL-0" for f in findings):
         return "BLOCKED_MALFORMED"
     return "BLOCKED_OVERPAYMENT" if findings else "VERIFIED"
+
+
+def _most_to_pay(work: _ActInWork) -> Decimal:
+    """The most an act can be paid by: its lines with VAT at its rate or by its own row, or the «Всего по
+    акту» it prints. A correction returns its sum with VAT as far as that is known."""
+    act, net = work.act, to_kopeck(work.claimed)
+    vat = None if work.vat_rate is None else vat_of(net, work.vat_rate)
+    if act.is_storno:
+        return net + (vat if vat is not None else act.declared_vat_rub or ZERO_RUB)
+    return max(
+        net, net + (vat or ZERO_RUB), net + (act.declared_vat_rub or ZERO_RUB), act.printed_gross or net
+    )
 
 
 def _act_record(work: _ActInWork) -> dict[str, object]:

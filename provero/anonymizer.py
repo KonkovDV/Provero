@@ -227,13 +227,31 @@ Shape = Counter[tuple[str, int | None, tuple[int, ...]]]
 def shape_of(answer: ConstructionAuditResult, acts: Iterable[str]) -> Shape:
     """What the check says about a package in terms that anonymizing must not change (theorem 10 of
     docs/FORMAL_MODEL.md). `acts` are the texts it was given."""
-    place = {text_sha256(text): n for n, text in enumerate(acts, start=1)}
+    place = places_of(acts)
     of_act = {act_key(str(act["act_id"])): place[str(act["sha256"])] for act in answer.checked_acts}
     shape: Shape = Counter(
         (f.finding_type, of_act.get(act_key(f.act_id)), (f.line_no,)) for f in answer.findings
     )
-    shape.update((gap.kind, of_act.get(act_key(gap.act_id)), gap.lines) for gap in answer.not_checked)
+    # The copy writes a number into every act, also into one that has none of its own.
+    gaps = [gap for gap in answer.not_checked if gap.kind != "NO_ACT_NUMBER"]
+    shape.update((gap.kind, of_act.get(act_key(gap.act_id)), gap.lines) for gap in gaps)
     return shape
+
+
+def places_of(acts: Iterable[str]) -> dict[str, int]:
+    """The place of each act in its package, from 1, by its SHA-256. Files that say the same are one act
+    in one place, that of the first: whichever of them the check takes, it takes that act."""
+    places: dict[str, int] = {}
+    met: dict[str, list[tuple[int, ParsedKS2Act]]] = {}
+    for n, text in enumerate(acts, start=1):
+        try:
+            act = parse_ks2_act_full(text)
+        except ValueError:
+            continue
+        same_number = met.setdefault(act_key(act.act_id), [])
+        same_number.append((n, act))
+        places[text_sha256(text)] = next(at for at, other in same_number if act.says_the_same(other))
+    return places
 
 
 def _unlike(original: Shape, copy: Shape) -> str:
@@ -385,12 +403,14 @@ class ConstructionAnonymizer(Masker):
     def _act_rows(self, table: ActTable, act: _Act) -> list[list[str]]:
         out = self._rows_over_the_table(table.rows, table.header)
         of_act = table.heading.number
+        # The number alone: neither the 2 of «КС-2» nor the day of a date.
+        stands = re.compile(rf"(?<![\w/-])(?<!\d\.){re.escape(of_act)}(?![\w/-]|\.\d)")
         for r, c in table.heading.cells:
             cell = table.rows[r][c]
             if cell.strip() == table.heading.day:
                 out[r][c] = self.shift_date_cell(cell)
-            elif of_act and of_act in cell:
-                before, _, after = cell.partition(of_act)
+            elif of_act and (found := stands.search(cell)):
+                before, after = cell[: found.start()], cell[found.end() :]
                 out[r][c] = self.scrub_free_text(before) + self.code_for(ACT, of_act)
                 out[r][c] += self.scrub_free_text(after)
         if of_act:  # the block and the title of the form may both give the number

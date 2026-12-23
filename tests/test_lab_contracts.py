@@ -225,7 +225,7 @@ def test_the_reference_model_catches_an_accepted_act_let_through() -> None:
     acts = [_act("КС-7", 10)]
     passed = audit_construction_package(ESTIMATE, acts)
     found = disagreements(ESTIMATE, acts, passed, known_prior_act_ids={"KC-7"})
-    assert found[0] == "the core missed DUPLICATE_ACT_ID of 0.00 RUB in act КС-7"
+    assert found[0] == "the core missed DUPLICATE_ACT_ID of 1000.00 RUB in act КС-7"
 
 
 @pytest.mark.parametrize(

@@ -29,12 +29,13 @@ def number_order(act_id: str) -> list[object]:
 def _event_key(entry: _ReadEntry) -> tuple[object, ...]:
     """The place of an act among the others, worked out from what it says and nothing else: its day,
     then its number. Two acts with one number and one day are told apart by the works and volumes they
-    bill, which an anonymized copy keeps, and at last by their text."""
+    bill and then by their money, the cheaper first: an anonymized copy keeps both. At last by the text."""
     _, text, act = entry
     works = [
         (code_key(line.code), position_key(line.estimate_position), line.billed_qty) for line in act.lines
     ]
-    return act.act_date is None, act.act_date or date.max, number_order(act.act_id), works, text
+    money = [(line.claimed_total, line.unit_price) for line in act.lines]
+    return act.act_date is None, act.act_date or date.max, number_order(act.act_id), works, money, text
 
 
 def in_order_of_events(entries: list[ActEntry]) -> list[ActEntry]:

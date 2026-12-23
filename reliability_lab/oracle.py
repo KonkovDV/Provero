@@ -65,6 +65,7 @@ class Answer:
     owed: Fraction = Fraction(0)  # by all the lines: what the documents bear out of the claim
     reserve: Fraction = Fraction(0)
     claimed: Fraction = Fraction(0)
+    to_pay: Fraction = Fraction(0)  # the most the acts may be paid by, with VAT
     returned_lines: int = 0
     doubted: set[str] = field(default_factory=set)  # R-21 is one finding for each thing left unsaid
     # By position, in base units: what was billed before the package, and what is after it.
@@ -365,6 +366,7 @@ class ReferenceModel:
                 rate = Fraction(22 if day.year >= 2026 else 20)
             self._sums(placed.act, drift, rate, out)
             out.gaps |= self._gaps(placed, rate, day)
+            out.to_pay += _paid_at_most(placed.act, rate)
         return out
 
     def _admitted(
@@ -377,15 +379,21 @@ class ReferenceModel:
                 read.append((text, parse_ks2_act_full(text)))
             except ValueError:
                 out.add(f"ACT-{place}", 0, "MALFORMED_XML")
-        seen: set[str] = set()
+        seen: dict[str, list[ParsedKS2Act]] = {}  # the acts with a number
         ordinary: list[Placed] = []
         corrections: list[Placed] = []
         for text, act in _in_turn(read):
             number, corrected = act_key(act.act_id), act_key(act.ref_act_id)
-            if number in accepted | seen:
-                out.add(act.act_id, 0, "DUPLICATE_ACT_ID")
+            earlier = seen.setdefault(number, [])
+            earlier.append(act)
+            if number in accepted or len(earlier) > 1:
+                # All of a repeated act is asked for again; what says the same once more asks for nothing.
+                asked = sum((Fraction(line.claimed_total) for line in act.lines), Fraction(0))
+                copied = _contents(act) in map(_contents, earlier[:-1])
+                again = Fraction(0) if copied else kopecks(positive(asked))
+                out.add(act.act_id, 0, "DUPLICATE_ACT_ID", again)
+                out.claimed += again
                 continue
-            seen.add(number)
             confirmed = {at: key for at, (_, key) in matches.get(text_sha256(text), {}).items()}
             items = [
                 self.position(line.code, line.section, line.estimate_position, line.name)
@@ -513,6 +521,7 @@ class ReferenceModel:
         if beside_price:
             gaps.add(("FIGURE_NOT_READ", act.act_id, beside_price))
         for kind, unsaid in (
+            ("NO_ACT_NUMBER", not act.numbered),
             ("GRADE_NOT_STATED", bool(silent)),
             ("NO_ACT_TOTAL", act.printed_total is None and not has_gross),
             ("NO_VAT_RATE", has_vat and rate is None),
@@ -598,16 +607,23 @@ def _grade_of(line: KS2Line, item: EstimateItem) -> tuple[str, bool]:
     return (by_name[0], True) if column == "same" and by_name[0] in ("above", "other") else (column, True)
 
 
+def _contents(act: ParsedKS2Act) -> list[object]:
+    """All an act says besides its number."""
+    of_act = [value for name, value in vars(act).items() if name not in ("act_id", "lines")]
+    return [of_act, [[v for name, v in vars(line).items() if name != "act_id"] for line in act.lines]]
+
+
 def _in_turn(acts: list[tuple[str, ParsedKS2Act]]) -> Iterator[tuple[str, ParsedKS2Act]]:
-    """The acts by day, those without one after the rest; then by number, by the works they bill and by
-    their text. A correction met before the act it corrects waits for it."""
+    """The acts by day, those without one after the rest; then by number, by the works they bill, by their
+    money and by their text. A correction met before the act it corrects waits for it."""
 
     def turn(pair: tuple[str, ParsedKS2Act]) -> tuple[object, ...]:
         text, act = pair
         works = [
             (code_key(line.code), position_key(line.estimate_position), line.billed_qty) for line in act.lines
         ]
-        return act.act_date or date.max, act.act_date is None, number_order(act.act_id), works, text
+        money = [(line.claimed_total, line.unit_price) for line in act.lines]
+        return act.act_date or date.max, act.act_date is None, number_order(act.act_id), works, money, text
 
     queue, waiting = sorted(acts, key=turn), []
     met: set[str] = set()
@@ -637,6 +653,21 @@ def _base_left_out(one: str, other: str) -> bool:
 def _decimal(value: Fraction) -> Decimal:
     """A sum of decimals back as a decimal: its denominator is a power of ten."""
     return Decimal(value.numerator) / Decimal(value.denominator)
+
+
+def _paid_at_most(act: ParsedKS2Act, rate: Fraction | None) -> Fraction:
+    """The largest sum an act can be paid by: what its lines ask with VAT, by the rate or by its own row,
+    or its «Всего по акту». A correction takes its sum back, with the VAT that is known of it."""
+    lines = kopecks(sum((Fraction(line.claimed_total) for line in act.lines), Fraction(0)))
+    by_rate = None if rate is None else kopecks(lines * rate / 100)
+    by_row = Fraction(act.declared_vat_rub or 0)
+    if act.is_storno:
+        return lines + (by_row if by_rate is None else by_rate)
+    return max(lines + vat for vat in (Fraction(0), by_rate or Fraction(0), by_row, *_beyond(act, lines)))
+
+
+def _beyond(act: ParsedKS2Act, lines: Fraction) -> list[Fraction]:
+    return [] if act.printed_gross is None else [Fraction(act.printed_gross) - lines]
 
 
 def _approved(item: EstimateItem) -> Reading:
@@ -694,6 +725,7 @@ def disagreements(
         ("the overpayment", res.confirmed_overpayment_rub, proven),
         ("the reserve", res.estimated_material_risk_rub, answer.reserve),
         ("the sum claimed", res.total_claimed_rub, kopecks(answer.claimed)),
+        ("the most to pay", res.most_to_pay_rub, answer.to_pay),
         ("the lines returned", res.storno_adjustments_applied, answer.returned_lines),
     ):
         if Fraction(core_says) != model_says:

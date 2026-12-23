@@ -202,6 +202,18 @@ def units_do_not_convert(line: KS2Line, item: EstimateItem, asked: Decimal) -> B
     )
 
 
+def repeated_act(act_id: str, asked: Decimal, *, accepted: bool, copy: bool) -> Breach:
+    """R-11: an act whose number the customer has accepted already, or another act of the package has.
+    All of it is asked for a second time; a copy that says the same asks for nothing more."""
+    if copy:
+        return Breach("DUPLICATE_ACT_ID", f"Act {act_id!r} is in the package more than once, word for word")
+    if accepted:
+        detail = f"Act {act_id!r} is already among the accepted acts (replay blocked)"
+    else:
+        detail = f"Duplicate actId {act_id!r} detected in package (replay blocked)"
+    return Breach("DUPLICATE_ACT_ID", detail, max(asked, ZERO_RUB))
+
+
 def grade_of(line: KS2Line, item: EstimateItem) -> Stated | None:
     """The grade the line states for a work the estimate names a grade of, or None when it is silent."""
     return stated_grade(line, item.material_grade) if item.material_grade else None

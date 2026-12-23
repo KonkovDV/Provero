@@ -114,8 +114,8 @@ def rows_of_mapping(volumes: Mapping[str, Decimal], index: EstimateIndex) -> lis
         if index.known(tail) not in index.by_code and "#" in tail:
             code, _, number = tail.rpartition("#")
         row = JournalRow(code, qty, section, number.strip())
-        # A rate number without its base may be of several rates: then the position it cites tells which.
-        item = index.find(code, section, number) if is_rate_code(code) and number else None
+        # A rate number without its base may be of several rates: the place it names tells which.
+        item = index.find(code, section, number) if is_rate_code(code) else None
         place = (index.known(code) if item is None else code_key(item.code), section)
         if position_key(number) or not is_rate_code(code):
             rows.append(row)

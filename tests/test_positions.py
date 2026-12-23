@@ -288,7 +288,7 @@ def test_the_report_asks_for_a_number_where_the_section_is_known() -> None:
 
 def test_a_repeated_act_is_told_from_an_accepted_one() -> None:
     gge, act = _estimate(_item(RATE, "10", "500.00")), _act("КС-7", _line(RATE, "1", "500.00"))
-    (again,) = _audit(gge, act, act).findings
+    (again,) = _audit(gge, act, _act("КС-7", _line(RATE, "2", "500.00"))).findings
     (accepted,) = _audit(gge, act, accepted={"КС-7"}).findings
     assert again.detail == "Duplicate actId 'КС-7' detected in package (replay blocked)"
     assert accepted.detail == "Act 'КС-7' is already among the accepted acts (replay blocked)"
@@ -304,6 +304,19 @@ def test_one_place_of_the_journal_in_two_spellings_adds_up() -> None:
     result = _audit(gge, _act("8", _line(RATE, "10", "500.00")), journal=journal)
     assert _found(result) == [("8", "DOUBLE_BILLING")]
     assert result.total_overpayment_rub == Decimal("5000.00")
+
+
+def test_a_number_without_its_base_adds_to_the_rate_its_place_names() -> None:
+    # Two bases have the rate «06-01-001-01», and only one of them has it outside the sections. The journal
+    # gives that position twice: 25 m3 by the full code with its number, 6 by the bare one. The bare entry
+    # is the whole of the position and the 25 are a part of it, so they are not added up.
+    gge = _estimate(
+        _section("1", _item(RATE, "50", "500.00", "1")), _item("ГЭСНр06-01-001-01", "30", "500.00", "2")
+    )
+    act = _act("8", _line("ГЭСНр06-01-001-01", "5", "500.00", estimatePosition="2"))
+    journal = {"ГЭСНр06-01-001-01#2": "25", "06-01-001-01": "6"}
+    assert _found(_audit(gge, act, journal=journal)) == []
+    assert _found(_audit(gge, act, journal=journal | {"06-01-001-01": "26"})) == [("8", "DOUBLE_BILLING")]
 
 
 def test_the_journal_keeps_positions_of_one_rate_apart() -> None:

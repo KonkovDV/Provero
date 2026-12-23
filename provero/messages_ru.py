@@ -258,6 +258,11 @@ _RULES: tuple[_Wording, ...] = tuple(
             "проверьте список принятых актов и номер этого акта",
         ),
         (
+            rf"^Act (?P<act>{_Q}) is in the package more than once, word for word$",
+            "Акт {act} лежит в пакете больше одного раза, слово в слово. Лишнюю копию уберите: к сумме она "
+            "ничего не добавляет",
+        ),
+        (
             rf"^Storno act (?P<act>{_Q}) references unknown base act (?P<ref>{_Q}) "
             r"\(neither among the accepted acts nor an ordinary act of this package\)$",
             "Сторно-акт {act} исправляет акт {ref}, а его нет ни среди принятых актов, ни среди обычных "
@@ -795,6 +800,11 @@ _RULES: tuple[_Wording, ...] = tuple(
         (
             rf"^Invalid lineNo (?P<line>{_Q}) in KS-2 act (?P<act>.+): a whole number from 1 is needed$",
             "неверный номер строки {line} в акте {act}: нужно целое число от 1",
+        ),
+        (
+            r"^KS-2 act has no number: attribute actId is missing or empty$",
+            "в акте нет номера (actId). По номеру программа узнаёт повторный акт, а 1С находит документ, "
+            "который оплачивают: впишите его",
         ),
         (
             rf"^KS-2 act number is longer than (?P<n>\d+) characters: (?P<act>{_Q})\.\.\.$",

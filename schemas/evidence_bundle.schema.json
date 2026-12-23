@@ -43,6 +43,7 @@
                 "enum": [
                   "NO_JOURNAL",
                   "NO_ACCEPTED_ACTS",
+                  "NO_ACT_NUMBER",
                   "ESTIMATE_TOTAL_APART",
                   "NO_ACT_DATE",
                   "FIGURE_NOT_READ",
