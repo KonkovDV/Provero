@@ -34,7 +34,7 @@
 
 A contractor sends an act for 4.6 million roubles. The estimate allows 1,140 m³ of concrete, and together with the past acts the contractor has now claimed 1,560. Provero.Stroy compares the act with the estimate and the KS-6a journal, finds 1,365,000 roubles too many and answers 1C: stop the payment. Another 485,000 roubles wait for a look at the site, because the rebar in the act is of another grade. Under every sum there is a calculation that an estimator can repeat on a pocket calculator.
 
-This is our demo act. **[Check it yourself](https://konkovdv.github.io/Provero/demo.html)** in your browser, then **[try to inflate one](https://konkovdv.github.io/Provero/lot.html)**: what gets measured on site is decided by a draw that nobody can rig. At the customer's the program runs on the customer's own server, without the internet.
+This is our demo act. **[Check it yourself](https://konkovdv.github.io/Provero/demo.html)** in your browser, then **[try to inflate one](https://konkovdv.github.io/Provero/lot.html)**: what gets measured on site is decided by a draw that nobody can rig. The customer installs the program on its own server, and it works without the internet.
 
 <p align="center">
   <a href="https://konkovdv.github.io/Provero/report.html"><img src="docs/assets/demo-report.png" alt="The report on the demo act: 4 598 333,70 roubles claimed, 1 365 000,00 of calculated overpayment, 485 000,06 set aside for a material grade, the decision is to stop the payment" width="760"></a>
@@ -46,9 +46,9 @@ This is our demo act. **[Check it yourself](https://konkovdv.github.io/Provero/d
 
 ## The problem
 
-Every month a developer pays its contractors by KS-2 acts. An estimator compares each act with the estimate in Excel: dozens of lines, different units, the volumes of past months, reversals. At the developer APRI one act took 40–60 minutes ([Napoleon IT's case, in Russian](https://napoleonit.ru/blog/case-apri)). What nobody noticed gets paid. In 2025 the Accounts Chamber found violations worth 7.1 billion roubles in the road contracts of three regions, inflated volumes and payment for undone works among them. Once the money is gone, it comes back through claims and courts.
+Every month a developer pays its contractors by KS-2 acts. An estimator compares each act with the estimate in Excel: dozens of lines, different units, the volumes of past months, reversals. At the developer APRI one act took 40–60 minutes ([Napoleon IT's case, in Russian](https://napoleonit.ru/blog/case-apri)). What nobody noticed gets paid. In 2025 the Accounts Chamber found 3.1 billion roubles of inflated volumes, undone works and works out of contract in the road contracts of three regions. Once the money is gone, it comes back through claims and courts.
 
-AI has raised the stakes. It makes a plausible act or a photo of finished works in a minute: in a survey of the Ural Federal University people took 50.6 % of the AI-made construction photos for real ones. So Provero.Stroy checks twice: the documents line by line, the volume on site by measurements that nobody can predict.
+AI has raised the stakes. It makes a plausible act or a photo of finished works in a minute: in a survey of the Ural Federal University a construction photo made or altered by AI was taken for a real one in 50.6 % of cases. So Provero.Stroy checks twice: the documents line by line, the volume on site by measurements that nobody can predict.
 
 ## How it works
 
@@ -151,13 +151,13 @@ Paid archive audits start in spring 2027: 48 hours per project, 200,000 roubles 
 
 ## Team and contacts
 
-- **Dmitry Konkov** — project lead and architect. Designed and wrote Provero.Stroy: the check, the draw, the protocol for 1C. Captain of team AeroBIM.
+- **Dmitry Konkov** — project lead and architect. Designed Provero.Stroy and answers for its code: the check, the draw, the protocol for 1C. Leads the first sales.
 - **Elena Konkova** — systems engineer, Bauman Moscow State Technical University. Requirements and risks, measurement method, testing and acceptance.
 
-In September 2026 we worked together on the task of the Moscow construction supervision at the «Лидеры цифровой трансформации» hackathon: comparing design, working and as-built documents ([Kontur](https://github.com/KonkovDV/Kontur)). Our other projects are in the [portfolio](https://konkovdv.github.io/demo/).
+We know construction from our own programs. [AeroBIM](https://github.com/KonkovDV/AeroBIM) compares a building model with drawings and schedules before the state review, and in September 2026, at the «Лидеры цифровой трансформации» hackathon, we worked on the task of the Moscow construction supervision: comparing design, working and as-built documents by 132 parameters ([Kontur](https://github.com/KonkovDV/Kontur)). Our other projects are in the [portfolio](https://konkovdv.github.io/demo/).
 
 Write to [konkov-dmitrij@yandex.ru](mailto:konkov-dmitrij@yandex.ru) or call +7 915 452-88-64. We work in Moscow.
 
 ## Rights
 
-The source is published for evaluation under [LicenseRef-Provero-Evaluation](LICENSE); use in operations, pilots included, is by written agreement with the author. Dmitry Konkov wrote the code and holds the rights to it ([NOTICE.md](NOTICE.md)). «1С», GRAND-Smeta and other product names belong to their owners; Provero.Stroy is an independent product. Companies, tax numbers and amounts in the demo data are fictional.
+The source is published for evaluation under [LicenseRef-Provero-Evaluation](LICENSE); use in operations, pilots included, is by written agreement with the rights holder, Dmitry Konkov ([NOTICE.md](NOTICE.md)). «1С», GRAND-Smeta and other product names belong to their owners; Provero.Stroy is an independent product. Companies, tax numbers and amounts in the demo data are fictional.

@@ -12,9 +12,9 @@ Checked in prose only (Markdown and HTML, code spans and code blocks removed):
 - LaTeX in business text;
 - on jury surfaces (README, LIMITS, academy/, docs/, site/, examples/ and the reports, and what the
   program itself says: Russian strings of its code, the comments of the 1C modules): English
-  jargon where a Russian word exists, buzzwords, claims the project cannot prove, self-deprecation
-  («главный риск», «пока нет», «честно», «не прячем»), slogans in place of facts, and the turns by
-  which readers recognise a text written by a machine («призван обеспечить», «это не про…, это про»);
+  jargon where a Russian word exists, buzzwords, claims the project cannot prove, a limit without
+  a date («пока нет», «не умеет»), slogans in place of facts, and officialese where a verb would do
+  («призван обеспечить», «осуществляется», «это не про…, это про»);
 - in the decks and the forms: service notes (file names, commands, registry ids, commit hashes) and
   the jargon of statistics and repositories; on the site: placeholders left unfilled.
 
@@ -152,9 +152,12 @@ JURY = [
     (
         "жаргон: есть русское слово",
         re.compile(
-            r"(?i)\b(?:SOTA|state-of-the-art|shadow audit|on-premise|файрвол\w*|макротриггер\w*|ConTech|GTM|ARR|SAM|TAM|SOM|"
+            r"(?i)\b(?:SOTA|state-of-the-art|shadow audit|on-premise|файрвол\w*|макротриггер\w*|ConTech|GTM|ARR|"
             r"pre-seed|murder board|wedge|CFO|HITL|boardroom|game-changer|deep-tech|execution assurance|fast-path|deep-path|"
             r"zero-trust|air-gapped|bottom-up|top-down|use case|best practice|roadmap|stakeholder\w*)\b"
+            # The Academy asks for these three by name (Положение, приложение 4, п. 12), so they may stand
+            # in brackets after the Russian words: «весь рынок (TAM)».
+            r"|(?<!\()\b(?:TAM|SAM|SOM)\b|\b(?:TAM|SAM|SOM)\b(?!\))"
         ),
     ),
     (
@@ -174,7 +177,7 @@ JURY = [
     (
         # A limit is stated as scope and plan («версия 0.1 читает XML; сканы — в следующей версии»),
         # not as an apology or a confession.
-        "самобичевание: напишите границу и следующий шаг",
+        "граница без срока: скажите, что версия делает и что выйдет следующим",
         re.compile(
             r"(?i)\bне пряч\w*|(?:пишем|сказано|называ\w*|назван\w*)(?:\s+\w+)?\s+прямо\b|(?<![а-яё])честно(?![а-яё])|"
             r"без прикрас|главн\w+ (?:риск|слабост\w*)|в команде (?:пока )?один человек|команда (?:пока )?из одного человека|"
@@ -185,9 +188,9 @@ JURY = [
         ),
     ),
     (
-        # What gives a machine away in Russian: officialese, promises instead of verbs, false contrasts.
-        # Say what the program does, with a verb and a number.
-        "машинный оборот: скажите глаголом и примером",
+        # Officialese, promises instead of verbs, false contrasts. Say what the program does, with a verb
+        # and a number.
+        "канцелярит: скажите глаголом и примером",
         re.compile(
             r"(?i)(?<![а-яё])призван\w* [а-яё]+ть(?:ся)?(?![а-яё])|"
             r"(?<![а-яё])способ(?:ен|на|но|ны) (?:обеспеч|повы[сш]|сни[зж]|реш|улучш|помоч|стать)\w*|"
@@ -226,7 +229,7 @@ PITCH = [
     (
         "технический термин: напишите простыми словами",
         re.compile(
-            r"\b(?:HMAC[\w-]*|RFC ?\d+|p95|CI|WORM|NDA|OCR|SAM|TAM|SOM)\b"
+            r"\b(?:HMAC[\w-]*|RFC ?\d+|p95|CI|WORM|NDA|OCR)\b"
             r"|(?i:\b(?:seed|коммит\w*|zip-бомб\w*|docker\w*|меркл\w*|merkle|контур\w*|регулярн\w* выражени\w*))"
         ),
     ),
