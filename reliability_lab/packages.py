@@ -27,8 +27,16 @@ from xml.sax.saxutils import escape, quoteattr
 from provero.journal import Journal, JournalRow
 from provero.rules import vat_rate_on
 
-RATES = ("ГЭСН06-01-001-01", "ГЭСН08-02-001-01", "ФЕР11-01-002-04")
-SPELLINGS = {rate: (rate, rate.lower(), rate.replace("Н", "Н ").replace("Р", "Р ")) for rate in RATES}
+# Two rates of one number in different bases: without the letters in front they are told apart by the
+# position number only.
+RATES = ("ГЭСН06-01-001-01", "ГЭСН08-02-001-01", "ФЕР11-01-002-04", "ГЭСНр08-02-001-01")
+# How the acts and the journal write a rate: a space, a long dash, a Latin letter, no letters at all.
+SPELLINGS: dict[str, tuple[str, ...]] = {
+    rate: (rate, rate.lower(), f"{base} {number}", f"{base}-{number}".replace("-", "–"), number)
+    for rate in RATES
+    for base, number in ((rate[:-12], rate[-12:]),)
+}
+SPELLINGS |= {rate: (*ways, rate.replace("С", "C").replace("Н", "H")) for rate, ways in SPELLINGS.items()}
 # What stands in the code column of a work without a rate: the act and the estimate need not agree.
 SPELLINGS |= {"дог. цена": ("дог. цена", "Дог. цена", "КП"), "--": ("--", "—", "")}
 STRANGER = "ГЭСН77-01-001-01"  # a rate of another estimate
@@ -44,8 +52,15 @@ MEASURES: tuple[tuple[tuple[str, Decimal], ...], ...] = tuple(
         (("м2", "1"), ("100 м2", "100"), ("3 м2", "3")),
     )
 )
-# An approved grade, its other spelling, and grades that are something else.
-GRADES = {"B25": ("В25", "B15", "B30", ""), "А500С": ("A500C", "A400", "A600C"), "D500": ("D500", "D400")}
+# An approved grade, another way to write it, and grades that are something else or say less of it.
+GRADES = {
+    "B25": ("БСТ В25 П4 F200 W8", "B15", "B30", "", "B25 B15"),
+    "В25 W8 F200": ("f200 В25-W8", "В25 W2 F50", "B30 W2 F200", "В25 W10 F200", "В25", "В15, ранее В25 W8"),
+    "В25 (М350)": ("М350", "В25", "М300", "В25 М300", "В30"),
+    "А500С": ("A500C", "A400", "A600C", "А500"),
+    "D500": ("Д500", "D400"),
+    "С245": ("C245", "С255"),
+}
 SHARES = tuple(Decimal(share) for share in ("0.1", "0.25", "0.5", "1"))
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
@@ -247,12 +262,14 @@ class _Maker:
         if rng.random() < 0.05:
             return None
         rows: list[JournalRow] = []
+        rates: list[str] = []  # of the rows, however they write it
         as_rows = rng.random() < 0.5
         for p in rng.sample(self.positions, rng.randint(0, len(self.positions))):
             unit, size = rng.choice(MEASURES[p.measure]) if as_rows and rng.random() < 0.6 else ("", p.size)
             share = rng.choice((*SHARES[:3], 2 if self.slip(0.5) else SHARES[0]))
             qty = _in_units(p.qty * p.size * share, size)
             p.left, p.paid = max(p.left - qty * size, ZERO), p.paid + qty * size
+            rates.append(p.code)
             rows.append(
                 JournalRow(
                     self._spelled(p.code),
@@ -269,6 +286,7 @@ class _Maker:
             volume = Decimal(3) if told_apart else ZERO
             rows.append(JournalRow(STRANGER, volume, rng.choice(("", "1")), rng.choice(("", "5"))))
             rows.append(JournalRow(rng.choice(self.positions).code, ZERO, unit="компл" if as_rows else ""))
+            rates += [row.code for row in rows[-2:]]
         if self.slip(0.1):
             rows.append(
                 JournalRow(
@@ -284,18 +302,18 @@ class _Maker:
         volumes: dict[str, Decimal] = {}
         for row in rows:
             volumes[row.key] = volumes.get(row.key, ZERO) + row.qty
-        for row in rows:
+        for row, rate in zip(rows, rates, strict=False):  # the last row may be of no rate at all
             # Beside the positions of a rate may stand its sum: of its section, or of the whole rate.
             # Where the estimate has the rate outside its sections, the bare code means that place.
-            if not (row.code in (*RATES, STRANGER) and row.position and rng.random() < 0.3):
+            if not (rate in (*RATES, STRANGER) and row.position and rng.random() < 0.3):
                 continue
-            same = [r for r in rows if r.code.upper().replace(" ", "") == row.code]
-            whole = not any(p.code == row.code and not p.section for p in self.positions)
+            same = [r for r, of in zip(rows, rates, strict=False) if of == rate]
+            whole = not any(p.code == rate and not p.section for p in self.positions)
             if not whole or rng.random() < 0.5:
                 same = [r for r in same if r.section == row.section]
-                place = f"{row.section}::{row.code}" if row.section else row.code
+                place = f"{row.section}::{rate}" if row.section else rate
             else:
-                place = row.code
+                place = rate
             if place not in volumes and place.lower() not in volumes:
                 stated = sum((r.qty for r in same), ZERO) + (1 if self.slip(0.3) else 0)
                 other = stated / 2 if rng.random() < 0.3 else ZERO  # half of it in another spelling
@@ -417,6 +435,8 @@ class _Maker:
         rng = self.rng
         day = date(2025, 11, 1) + timedelta(rng.randint(0, 120)) if rng.random() < self.dated else None
         fields: dict[str, object] = {"actId": number, "date": "" if day is None else day.isoformat()}
+        if rng.random() < 0.05:
+            fields["numberFrom"] = "file"
         if corrects:
             fields.update({"actType": "STORNO", "refActId": corrects})
             day = self.vat_days.get(corrects)
@@ -462,6 +482,9 @@ class _Maker:
                 acts.append(self._act(f"КС-{a + 1}С", lines, named))
         if self.slip(0.1):
             acts.append("<KS2Act actId='broken'><Line")
+        if self.slip(0.1) and acts:  # a file put into the package twice, or its act sent again
+            again = rng.choice(acts)
+            acts.append(again if rng.random() < 0.5 else again.replace("<KS2Act ", "<KS2Act  "))
         rng.shuffle(acts)
         rate = None if self.vat_in_estimate else self.vat_rate
         return Package(

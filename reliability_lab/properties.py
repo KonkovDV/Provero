@@ -30,10 +30,10 @@ from fractions import Fraction
 from typing import Any
 
 from provero.act import ParsedKS2Act, parse_ks2_act_full
-from provero.anonymizer import ConstructionAnonymizer
+from provero.anonymizer import ConstructionAnonymizer, places_of
 from provero.audit import ConstructionAuditResult, audit_construction_package
 from provero.estimate import parse_estimate_full
-from provero.grades import grade_key
+from provero.grades import grade_figures, grade_key
 from provero.journal import JournalRow, rows_of_mapping
 from provero.keys import act_key
 from provero.linking import EstimateIndex
@@ -135,7 +135,8 @@ def contract_violations(
         # A substitution needs a grade the act states, and two spellings of one (В25, B25) are no swap.
         if f.finding_type in _GRADE_FINDINGS:
             stated, approved = (re.findall(r"'([^']*)'", f.detail) + ["", ""])[:2]
-            if not stated or grade_key(stated) == grade_key(approved):
+            one, other = ({figure[:3] for figure in grade_figures(text)} for text in (stated, approved))
+            if not stated or grade_key(stated) == grade_key(approved) or (one and one == other):
                 found.append("a grade substitution without a different stated grade")
         if f.finding_type == "PRICE_OVERCHARGE":
             prices = re.findall(r"(-?\d+(?:\.\d+)?) / ", f.detail)
@@ -148,8 +149,9 @@ def contract_violations(
     if any(not re.fullmatch(r"[0-9a-f]{64}", str(a["sha256"])) for a in res.checked_acts):
         found.append("a checked act without its SHA-256")
     claimed = sum((Decimal(str(a["claimed_rub"])) for a in res.checked_acts), _ZERO)
+    claimed += sum((rub for kind, rub in money if kind == "DUPLICATE_ACT_ID"), _ZERO)
     if abs(claimed - res.total_claimed_rub) > _CENT * max(1, len(res.checked_acts)):
-        found.append("the checked acts do not add up to the claimed total")
+        found.append("the checked and the repeated acts do not add up to the claimed total")
     if answer_of(res) != answer_of(rerun):
         found.append("a second run gave a different answer")
     return found
@@ -409,13 +411,12 @@ def copy_violations(
     # with VAT of an act of a few roubles may then get another answer.
     known_to_1c = settings.get("vat_rate_pct") or settings.get("accepted_on")
     aside = {"ACT-VAT", "ACT-GROSS"} if known_to_1c else set()
-    number = {text_sha256(text): str(place) for place, text in enumerate(acts)}
-    number |= {text_sha256(text): str(place) for place, text in enumerate(copies)}
-    ids = {act_key(str(a["act_id"])): number[str(a["sha256"])] for r in (res, copy) for a in r.checked_acts}
+    place = places_of(acts) | places_of(copies)
+    ids = {act_key(str(a["act_id"])): place[str(a["sha256"])] for r in (res, copy) for a in r.checked_acts}
 
-    def shape(answer: ConstructionAuditResult) -> Counter[tuple[str, str, int, str]]:
+    def shape(answer: ConstructionAuditResult) -> Counter[tuple[str, int, int, str]]:
         return Counter(
-            (f.finding_type, ids.get(act_key(f.act_id), ""), f.line_no, f.gge_code)
+            (f.finding_type, ids.get(act_key(f.act_id), 0), f.line_no, f.gge_code)
             for f in answer.findings if f.gge_code not in aside
         )  # fmt: skip
 
@@ -423,7 +424,12 @@ def copy_violations(
     found = [f"the anonymized copy (x{scale}) loses {key[0]}" for key in lost]
     found += [f"the anonymized copy (x{scale}) has a new {key[0]}" for key in new]
     gaps = [
-        sorted((g.kind, ids.get(act_key(g.act_id), ""), g.lines) for g in r.not_checked) for r in (res, copy)
+        sorted(
+            (g.kind, ids.get(act_key(g.act_id), 0), g.lines)
+            for g in r.not_checked
+            if g.kind != "NO_ACT_NUMBER"  # the copy writes a number into every act
+        )
+        for r in (res, copy)
     ]
     if gaps[0] != gaps[1]:
         found.append("the anonymized copy leaves other things unchecked")

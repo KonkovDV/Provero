@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -21,6 +21,8 @@ ACT_SUM_FIELDS = ("actTotal",)
 ACT_GROSS_FIELDS = ("actTotalWithVat",)
 ACT_DATE_FIELDS = ("date", "actDate", "docDate")
 ACT_NUMBER_FIELDS = ("actId", "id", "number")
+# «file»: the number is the name of the file, for the table gives none (provero/act_table.py).
+ACT_NUMBER_FROM_FIELDS = ("numberFrom",)
 ACT_TYPE_FIELDS = ("actType", "type")
 ACT_REF_FIELDS = ("refActId", "refAct")
 # The attributes of a KS-2 line, by the field each fills.
@@ -40,7 +42,7 @@ LINE_FIELDS = field_map(
 ACT_FIELDS = frozenset(LINE_FIELDS) | {
     name.lower()
     for names in (
-        *(ACT_NUMBER_FIELDS, ACT_TYPE_FIELDS, ACT_REF_FIELDS, ACT_DATE_FIELDS),
+        *(ACT_NUMBER_FIELDS, ACT_NUMBER_FROM_FIELDS, ACT_TYPE_FIELDS, ACT_REF_FIELDS, ACT_DATE_FIELDS),
         *(ACT_VAT_FIELDS, ACT_SUM_FIELDS, ACT_GROSS_FIELDS),
     )
     for name in names
@@ -120,13 +122,25 @@ class ParsedKS2Act:
     act_date: date | None = None
     printed_total: Decimal | None = None  # «Итого» under the lines
     printed_gross: Decimal | None = None  # «Всего по акту»
+    numbered: bool = True  # False when the act has no number of its own and goes by its file's name
+
+    def says_the_same(self, other: ParsedKS2Act) -> bool:
+        """Whether two acts of one number, however each spells it, are one document in two files."""
+        mine, theirs = (
+            replace(act, act_id="", lines=[replace(line, act_id="") for line in act.lines])
+            for act in (self, other)
+        )
+        return mine == theirs
 
 
 @exact
 def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     """Parse contractor KS-2 (ordinary or explicit STORNO) XML into canonical Decimal lines."""
     root = parse_xml(ks2_xml)
-    act_id = _act_number(attribute(root, *ACT_NUMBER_FIELDS) or "KS2-UNKNOWN")
+    act_id = _act_number(attribute(root, *ACT_NUMBER_FIELDS) or "")
+    if not act_id:
+        # Without it nothing tells an act already accepted from a new one, nor a protocol of this act.
+        raise ValueError("KS-2 act has no number: attribute actId is missing or empty")
     act_type = (attribute(root, *ACT_TYPE_FIELDS) or "REGULAR").upper()
     ref_act_id = _act_number(attribute(root, *ACT_REF_FIELDS) or "")
     is_storno = act_type in STORNO_ACT_TYPES
@@ -198,6 +212,7 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
         act_date=act_date,
         printed_total=printed_total,
         printed_gross=printed_gross,
+        numbered=attribute(root, *ACT_NUMBER_FROM_FIELDS) != "file",
     )
 
 

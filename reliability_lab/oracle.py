@@ -5,10 +5,10 @@ milliseconds. This module answers the same question the slow way: exact fraction
 documents, a scan of the estimate for every line. The lab compares the two on every package it makes,
 finding by finding and kopeck by kopeck, so a slip in either shows as a disagreement.
 
-The documents are read by the core's own parsers, and codes, units, grades and act numbers are compared
-by its normal forms. Everything after that is worked out here again: which position a line means, what
-the journal gives it, which act comes first, which corrections count, how much volume is above the
-estimate, every amount, and what was left unchecked.
+The documents are read by the core's own parsers, and codes, units and act numbers are compared by its
+normal forms. Everything after that is worked out here again: which position a line means, whether its
+grade is the approved one, what the journal gives it, which act comes first, which corrections count, how
+much volume is above the estimate, every amount, and what was left unchecked.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from provero.act import KS2Line, ParsedKS2Act, parse_ks2_act_full
 from provero.audit import ConstructionAuditResult
 from provero.estimate import EstimateItem, ParsedEstimate, parse_estimate_full
 from provero.figures import read_figure
-from provero.grades import billed_grade, grade_above, grade_key
+from provero.grades import grade_figures, grade_key
 from provero.journal import Journal, JournalRow
 from provero.keys import (
     act_key,
@@ -65,6 +65,7 @@ class Answer:
     owed: Fraction = Fraction(0)  # by all the lines: what the documents bear out of the claim
     reserve: Fraction = Fraction(0)
     claimed: Fraction = Fraction(0)
+    to_pay: Fraction = Fraction(0)  # the most the acts may be paid by, with VAT
     returned_lines: int = 0
     doubted: set[str] = field(default_factory=set)  # R-21 is one finding for each thing left unsaid
     # By position, in base units: what was billed before the package, and what is after it.
@@ -132,9 +133,9 @@ class ReferenceModel:
                     self.prior[item.key] = self.prior.get(item.key, Fraction(0)) + volume * size
                 elif volume:
                     self.lost_positions.add(item.key)
-            elif is_rate_code(row.code) and any(code_key(i.code) == code_key(row.code) for i in self.items):
+            elif is_rate_code(row.code) and (alike := self._same_rate(row.code)):
                 if volume:
-                    self.lost_codes.add(code_key(row.code))
+                    self.lost_codes |= {code_key(i.code) for i in alike}
             else:
                 named = row.code or ("" if row.position else row.name or "--")
                 self.strangers.add((code_key(named), row.section, row.position))
@@ -146,7 +147,7 @@ class ReferenceModel:
     def position(self, code: str, section: str, number: str, name: str) -> EstimateItem | None:
         number = position_key(number)
         by_number = [i for i in self._in_scope(section) if number and number in i.numbers]
-        same_code = [i for i in self.items if i.code and code_key(i.code) == code_key(code)]
+        same_code = self._same_rate(code)
         if not same_code:
             meant = self._meant(code, section, number, name)
             return meant[0] if len(meant) == 1 else None
@@ -159,6 +160,21 @@ class ReferenceModel:
         if is_rate_code(code) or not number:
             return None
         return here[0] if len(here) == 1 and not by_number else None
+
+    def _same_rate(self, code: str) -> list[EstimateItem]:
+        """The positions of a rate: those with this very code and, when there are none, those whose code
+        is this one with the letters of the rate base in front, or without them."""
+        priced = [i for i in self.items if i.code]
+        return [i for i in priced if code_key(i.code) == code_key(code)] or [
+            i for i in priced if _base_left_out(code_key(i.code), code_key(code))
+        ]
+
+    def _rate_of(self, code: str, section: str, number: str) -> str:
+        """What two entries of a mapping must share to be of one rate: the code of the estimate they
+        both mean. Of several rates of one number, the position tells which it is."""
+        cited = self.position(code, section, number, "") if is_rate_code(code) else None
+        alike = {code_key(i.code) for i in ([cited] if cited else self._same_rate(code))}
+        return alike.pop() if len(alike) == 1 else code_key(code)
 
     def _in_scope(self, section: str) -> list[EstimateItem]:
         """The positions of a section and those outside any; all of them when there is no such section."""
@@ -187,21 +203,27 @@ class ReferenceModel:
         if not isinstance(journal, Mapping):
             return list(journal)
         entries: list[tuple[str, str, str, Fraction]] = []  # code, section, number, volume
+        rates: list[str] = []  # the rate each of them speaks of
         for key, qty in journal.items():
             section, _, tail = str(key).rpartition("::")
-            whole_code = any(code_key(i.code) == code_key(tail) for i in self.items) or "#" not in tail
+            whole_code = "#" not in tail or bool(self._same_rate(tail))
             code, _, number = (tail, "", "") if whole_code else tail.rpartition("#")
             entries.append((code, section.strip(), number, Fraction(read_figure(qty, "ks6a"))))
+            rates.append(self._rate_of(code, section.strip(), number))
 
         def stated(code: str, section: str) -> tuple[Fraction, Fraction]:
             """What is said of a rate in a section: in one sum, and by position numbers."""
-            same = [e for e in entries if code_key(e[0]) == code and e[1] == section]
+            same = [e for e, of in zip(entries, rates, strict=True) if of == code and e[1] == section]
             return (
                 sum((e[3] for e in same if not position_key(e[2])), Fraction(0)),
                 sum((e[3] for e in same if position_key(e[2])), Fraction(0)),
             )
 
-        summed = {(code_key(e[0]), e[1]) for e in entries if is_rate_code(e[0]) and not position_key(e[2])}
+        summed = {
+            (of, e[1])
+            for e, of in zip(entries, rates, strict=True)
+            if is_rate_code(e[0]) and not position_key(e[2])
+        }
 
         rows = [
             JournalRow(code, _decimal(qty), section, number)
@@ -211,8 +233,8 @@ class ReferenceModel:
         for code, section in summed:
             one_sum, by_number = stated(code, section)
             rest = one_sum - by_number
-            if not section and not any(code_key(i.code) == code and not i.section for i in self.items):
-                sections = {e[1] for e in entries if code_key(e[0]) == code and e[1]}
+            if not section and not any(not i.section for i in self._same_rate(code)):
+                sections = {e[1] for e, of in zip(entries, rates, strict=True) if of == code and e[1]}
                 rest -= sum((max(stated(code, s)) for s in sections), Fraction(0))
             if rest > 0 or not one_sum:  # a work written down with no volume is still named
                 rows.append(JournalRow(code, _decimal(positive(rest)), section))
@@ -270,7 +292,7 @@ class ReferenceModel:
                     out.owed += min(total, due)
                     continue
                 out.owed += min(total, worth) if wrong_sum else total
-                if self._other_grade(line, reading.item) is not None:
+                if _grade_of(line, reading.item)[0] not in ("", "same"):
                     out.add(act.act_id, line.line_no, "STORNO_MATERIAL_MISMATCH")
                     continue
                 key = reading.item.key
@@ -324,10 +346,10 @@ class ReferenceModel:
                     out.owed += owed
                 if not any(broken for _, broken, _ in steps):
                     sound[act.act_id] = sound.get(act.act_id, Fraction(0)) + total - worth
-                stated = self._other_grade(line, reading.item)
-                if stated is not None and grade_above(stated, reading.item.material_grade):
+                grade, _ = _grade_of(line, reading.item)
+                if grade == "above":
                     out.add(*where, "GRADE_ABOVE_ESTIMATE")
-                elif stated is not None:
+                elif grade == "other":
                     reserve = kopecks(owed * Fraction(risk_ratio))
                     out.reserve += reserve
                     out.add(*where, "MATERIAL_SUBSTITUTION", reserve)
@@ -344,6 +366,7 @@ class ReferenceModel:
                 rate = Fraction(22 if day.year >= 2026 else 20)
             self._sums(placed.act, drift, rate, out)
             out.gaps |= self._gaps(placed, rate, day)
+            out.to_pay += _paid_at_most(placed.act, rate)
         return out
 
     def _admitted(
@@ -356,15 +379,21 @@ class ReferenceModel:
                 read.append((text, parse_ks2_act_full(text)))
             except ValueError:
                 out.add(f"ACT-{place}", 0, "MALFORMED_XML")
-        seen: set[str] = set()
+        seen: dict[str, list[ParsedKS2Act]] = {}  # the acts with a number
         ordinary: list[Placed] = []
         corrections: list[Placed] = []
         for text, act in _in_turn(read):
             number, corrected = act_key(act.act_id), act_key(act.ref_act_id)
-            if number in accepted | seen:
-                out.add(act.act_id, 0, "DUPLICATE_ACT_ID")
+            earlier = seen.setdefault(number, [])
+            earlier.append(act)
+            if number in accepted or len(earlier) > 1:
+                # All of a repeated act is asked for again; what says the same once more asks for nothing.
+                asked = sum((Fraction(line.claimed_total) for line in act.lines), Fraction(0))
+                copied = _contents(act) in map(_contents, earlier[:-1])
+                again = Fraction(0) if copied else kopecks(positive(asked))
+                out.add(act.act_id, 0, "DUPLICATE_ACT_ID", again)
+                out.claimed += again
                 continue
-            seen.add(number)
             confirmed = {at: key for at, (_, key) in matches.get(text_sha256(text), {}).items()}
             items = [
                 self.position(line.code, line.section, line.estimate_position, line.name)
@@ -386,7 +415,7 @@ class ReferenceModel:
         total = Fraction(line.claimed_total)
         out.claimed += total
         if item is None:
-            known = any(i.code and code_key(i.code) == code_key(line.code) for i in self.items)
+            known = bool(self._same_rate(line.code))
             meant = self._meant(line.code, line.section, position_key(line.estimate_position), line.name)
             kind = "AMBIGUOUS_SECTION_CODE" if known or len(meant) > 1 else "UNKNOWN_CODE"
             out.add(act.act_id, line.line_no, kind, positive(total))
@@ -474,19 +503,14 @@ class ReferenceModel:
         return {("NO_ACT_DATE", act, tuple(sorted(lines))) for act, lines in named.items()}
 
     @staticmethod
-    def _other_grade(line: KS2Line, item: EstimateItem) -> str | None:
-        stated = billed_grade(line, item.material_grade) if item.material_grade else None
-        return stated if stated is not None and grade_key(stated) != grade_key(item.material_grade) else None
-
-    @staticmethod
     def _gaps(placed: Placed, rate: Fraction | None, day: date | None) -> set[Gap]:
         """What the act leaves unsaid of its lines' grades, its totals and its VAT."""
         act, gaps = placed.act, set()
         silent = [
             line.line_no
             for line, item in zip(act.lines, placed.items, strict=True)
-            if item is not None and item.material_grade and size_of(line.unit, item.unit) is not None
-            and billed_grade(line, item.material_grade) is None
+            if item is not None and size_of(line.unit, item.unit) is not None
+            and not _grade_of(line, item)[1]
         ]  # fmt: skip
         has_vat, has_gross = act.declared_vat_rub is not None, act.printed_gross is not None
         beside_price = tuple(
@@ -497,6 +521,7 @@ class ReferenceModel:
         if beside_price:
             gaps.add(("FIGURE_NOT_READ", act.act_id, beside_price))
         for kind, unsaid in (
+            ("NO_ACT_NUMBER", not act.numbered),
             ("GRADE_NOT_STATED", bool(silent)),
             ("NO_ACT_TOTAL", act.printed_total is None and not has_gross),
             ("NO_VAT_RATE", has_vat and rate is None),
@@ -532,16 +557,73 @@ class ReferenceModel:
                 out.add(act.act_id, 0, "ACT_TOTAL_MISMATCH", positive(min(extras)))
 
 
+def _grade_of(line: KS2Line, item: EstimateItem) -> tuple[str, bool]:
+    """How the grade a line states stands to the approved one («same», «above», «other», or "" when the
+    line says nothing of it), and whether the line has said all there is to say."""
+    if not item.material_grade:
+        return "", True
+    approved: dict[str, tuple[Decimal, frozenset[str]]] = {}
+    for letter, number, make, _ in grade_figures(item.material_grade.upper()):
+        approved.setdefault(letter, (number, make))
+
+    def stands(letter: str, number: Decimal, make: frozenset[str]) -> str:
+        asked, letters = approved[letter]
+        if number == asked and make == letters:
+            return "same"
+        lower = number < asked or letters - make
+        return "other" if lower or letter == "D" else "above"
+
+    def answer(text: str, by_doubt: bool) -> tuple[str, bool]:
+        """By every letter of the approved grade, of the two of a strength by one. A letter given twice
+        is taken as the approved one if that is there; in a column of grades, as the one that is not."""
+        said: dict[str, list[str]] = {}
+        for letter, number, make, _ in grade_figures(text):
+            if letter in approved:
+                said.setdefault(letter, []).append(stands(letter, number, make))
+        letters = set(approved)
+        if {"B", "M"} <= letters:
+            letters.remove("B" if "M" in said and "B" not in said else "M")
+        taken = [
+            next((s for s in said[letter] if (s != "same") == by_doubt), said[letter][0])
+            for letter in letters & said.keys()
+        ]
+        # A grade with no figure to read («С245») is compared by a column of grades only.
+        clear = bool(approved) and all(len(set(said.get(letter, ()))) == 1 for letter in letters)
+        return next((s for s in ("other", "above", "same") if s in taken), ""), clear
+
+    by_name = answer(line.name, by_doubt=False)
+    if not (line.material_grade or line.grade_stated):
+        return by_name
+    in_column = line.material_grade.upper()
+    if grade_key(in_column) == grade_key(item.material_grade):
+        column = "same"
+    else:
+        column, _ = answer(in_column, by_doubt=True)
+        spoken = {figure.letter for figure in grade_figures(in_column)}
+        missing = {"B" if letter == "M" and "B" in spoken else letter for letter in approved} - spoken
+        if not approved or missing - ({"B"} if "M" in spoken and "M" in approved else set()):
+            column = "other"
+    # The column speaks for the line, unless the name gives only another grade beside it.
+    return (by_name[0], True) if column == "same" and by_name[0] in ("above", "other") else (column, True)
+
+
+def _contents(act: ParsedKS2Act) -> list[object]:
+    """All an act says besides its number."""
+    of_act = [value for name, value in vars(act).items() if name not in ("act_id", "lines")]
+    return [of_act, [[v for name, v in vars(line).items() if name != "act_id"] for line in act.lines]]
+
+
 def _in_turn(acts: list[tuple[str, ParsedKS2Act]]) -> Iterator[tuple[str, ParsedKS2Act]]:
-    """The acts by day, those without one after the rest; then by number, by the works they bill and by
-    their text. A correction met before the act it corrects waits for it."""
+    """The acts by day, those without one after the rest; then by number, by the works they bill, by their
+    money and by their text. A correction met before the act it corrects waits for it."""
 
     def turn(pair: tuple[str, ParsedKS2Act]) -> tuple[object, ...]:
         text, act = pair
         works = [
             (code_key(line.code), position_key(line.estimate_position), line.billed_qty) for line in act.lines
         ]
-        return act.act_date or date.max, act.act_date is None, number_order(act.act_id), works, text
+        money = [(line.claimed_total, line.unit_price) for line in act.lines]
+        return act.act_date or date.max, act.act_date is None, number_order(act.act_id), works, money, text
 
     queue, waiting = sorted(acts, key=turn), []
     met: set[str] = set()
@@ -559,9 +641,33 @@ def _in_turn(acts: list[tuple[str, ParsedKS2Act]]) -> Iterator[tuple[str, Parsed
             waiting = [w for w in waiting if act_key(w[1].ref_act_id) != number]
 
 
+def _base_left_out(one: str, other: str) -> bool:
+    """Whether two code keys are one rate that only one of the documents names the base of:
+    «ГЭСН06-01-001-01» and «06-01-001-01». The number of a rate has several parts."""
+    short, long = sorted((one, other), key=len)
+    base, parts = long.removesuffix(short), short.replace(".", "-").split("-")
+    several = len(parts) > 1 and parts[0].isdigit() and parts[1][:1].isdigit()
+    return several and base.isalpha() and long.endswith(short)
+
+
 def _decimal(value: Fraction) -> Decimal:
     """A sum of decimals back as a decimal: its denominator is a power of ten."""
     return Decimal(value.numerator) / Decimal(value.denominator)
+
+
+def _paid_at_most(act: ParsedKS2Act, rate: Fraction | None) -> Fraction:
+    """The largest sum an act can be paid by: what its lines ask with VAT, by the rate or by its own row,
+    or its «Всего по акту». A correction takes its sum back, with the VAT that is known of it."""
+    lines = kopecks(sum((Fraction(line.claimed_total) for line in act.lines), Fraction(0)))
+    by_rate = None if rate is None else kopecks(lines * rate / 100)
+    by_row = Fraction(act.declared_vat_rub or 0)
+    if act.is_storno:
+        return lines + (by_row if by_rate is None else by_rate)
+    return max(lines + vat for vat in (Fraction(0), by_rate or Fraction(0), by_row, *_beyond(act, lines)))
+
+
+def _beyond(act: ParsedKS2Act, lines: Fraction) -> list[Fraction]:
+    return [] if act.printed_gross is None else [Fraction(act.printed_gross) - lines]
 
 
 def _approved(item: EstimateItem) -> Reading:
@@ -619,6 +725,7 @@ def disagreements(
         ("the overpayment", res.confirmed_overpayment_rub, proven),
         ("the reserve", res.estimated_material_risk_rub, answer.reserve),
         ("the sum claimed", res.total_claimed_rub, kopecks(answer.claimed)),
+        ("the most to pay", res.most_to_pay_rub, answer.to_pay),
         ("the lines returned", res.storno_adjustments_applied, answer.returned_lines),
     ):
         if Fraction(core_says) != model_says:

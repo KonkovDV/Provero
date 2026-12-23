@@ -64,13 +64,19 @@ class Caption:
     """What the header says over one column.
 
     `own` is the lowest caption of the column, `stack` all captions that stand in the column itself,
-    `full` also those of the groups it belongs to; `shown` is the full caption as the file writes it.
+    `full` also those of the groups it belongs to; `parts` is the full caption as the file writes it, from
+    the top group to the column's own caption.
     """
 
     own: str = ""
     stack: str = ""
     full: str = ""
-    shown: str = ""
+    parts: tuple[str, ...] = ()
+
+    @property
+    def shown(self) -> str:
+        """The caption for a message."""
+        return " / ".join(self.parts)
 
     @property
     def group(self) -> str:
@@ -82,6 +88,7 @@ MONTH = (
     r"\b(?:январ|феврал|март|апрел|ма[йяе]\b|июн|июл|август|сентябр|октябр|ноябр|декабр"
     r"|(?:янв|фев|мар|апр|авг|сент?|окт|нояб?|дек)\b)"
 )
+_MONTH_AND_YEAR = r"(?:0[1-9]|1[0-2])\.(?:19|20)\d\d"  # «01.2026»
 # What a column holds, by its caption; the first match decides.
 _KINDS = tuple(
     (kind, re.compile(pattern))
@@ -119,11 +126,11 @@ _KINDS = tuple(
         (
             "done",
             r"\bвыполнен(?:о|ы|н\w+)\b|^выполнение\b|\bнакоплен|\bпринято\b"
-            rf"|^{MONTH}\w*(?: \d{{4}}(?: ?г\w*\.?)?)?$",
+            rf"|^{MONTH}\w*\.?(?: ?(?:\d{{4}}|\d\d)(?: ?г\w*\.?)?)?$|^{_MONTH_AND_YEAR}$",
         ),
     )
 )
-_MONEY = re.compile(r"\bстоимост|\bсумм|\bруб")
+_MONEY = re.compile(r"\bстоимост|\bсумм|\bруб|\bв (?:\w+ )?цен(?:ах|е)\b")
 # Captions that say what a column holds only together with the group above them.
 _SAYS_LITTLE = re.compile(
     r"(?:всего|итого|руб\w*\.?|(?:за|на) (?:1 |одну )?ед\w*\.?(?: ?изм\w*\.?)?|единицы|по \w+|план|факт"
@@ -151,7 +158,7 @@ def column_kinds(texts: Iterable[str]) -> set[str]:
 _HEADER_SEARCH_ROWS = 60
 _HEADER_ROWS = 5
 _FIGURE = re.compile(r"[-+\u2212]?\d[\d \u00a0\u2007\u2009\u202f]*(?:[.,]\d+)?")
-_YEAR = re.compile(r"(?:19|20)\d\d")
+_YEAR = re.compile(rf"(?:19|20)\d\d|{_MONTH_AND_YEAR}")
 
 
 def is_figure(cell: str) -> bool:
@@ -159,14 +166,23 @@ def is_figure(cell: str) -> bool:
     return _FIGURE.fullmatch(cell.strip()) is not None
 
 
+# «7», «7=5*6», «8 = 6х7», «9 (7+8)».
+_COLUMN_NUMBER = re.compile(r"(\d{1,3})(?: ?[=(][\d ()=+*/xXхХ×·,.:-]*)?")
+
+
 def is_column_number_row(row: Sequence[str]) -> bool:
-    """The row of column numbers (1, 2, 3 ...) that the unified forms print under their header."""
-    values = [cell.strip() for cell in row if cell.strip()]
-    return len(values) >= 3 and values == [str(n) for n in range(1, len(values) + 1)]
+    """The row of column numbers (1, 2, 3 ...) that the unified forms print under their header, with the
+    way a column is counted («7=5*6») or without."""
+    n = 0
+    for cell in filter(None, map(str.strip, row)):
+        n += 1
+        if cell != str(n) and not ((m := _COLUMN_NUMBER.fullmatch(cell)) and int(m[1]) == n):
+            return False
+    return n >= 3
 
 
-def _is_caption_row(row: Sequence[str]) -> bool:
-    """A row with words and without figures; a year alone («2026») may name a group of months."""
+def is_caption_row(row: Sequence[str]) -> bool:
+    """A row with words and without figures; a year («2026») or a month («01.2026») may be a caption."""
     cells = [cell.strip() for cell in row if cell.strip()]
     return bool(cells) and not any(is_figure(cell) and not _YEAR.fullmatch(cell) for cell in cells)
 
@@ -196,7 +212,7 @@ def _captions(rows: Rows, first: int, last: int) -> tuple[Caption, ...]:
                 own=caption_key(block[lowest[k]][k]),
                 stack=caption_key(" ".join(filter(None, stack))),
                 full=caption_key(" ".join(filter(None, shown))),
-                shown=" / ".join(" ".join(part.split()) for part in shown if part),
+                parts=tuple(" ".join(part.split()) for part in shown if part),
             )
         )
     return tuple(captions)
@@ -224,6 +240,16 @@ class Header:
         cells = [(k, caption_key(cell)) for k, cell in enumerate(row) if cell.strip()]
         return bool(cells) and all(cell in self._texts for cell in cells)
 
+    def is_numbered_by(self, row: Sequence[str]) -> bool:
+        """Whether a row gives the columns their numbers. The numbers begin at the first caption, and a
+        column of words has one too: 1, 2 and 3 under the months alone are volumes."""
+        if not is_column_number_row(row):
+            return False
+        first = next((k for k, caption in enumerate(self.captions) if caption.own), 0)
+        begins = next(k for k, cell in enumerate(row) if cell.strip())
+        words = [k for kind in ("code", "name", "unit") for k in self.columns(kind)]
+        return begins <= first and any(cell_at(row, k) for k in words)
+
 
 def _header(rows: Rows, first: int, last: int) -> Header:
     captions = _captions(rows, first, last)
@@ -247,7 +273,7 @@ def _is_header_row(row: Sequence[str]) -> bool:
     """A row next to a header that belongs to it: two known captions or more, and no figures."""
     texts = [caption_key(cell) for cell in row if cell.strip()]
     known = sum(bool(_GROUP.search(text) or _kind(Caption(text, text, text))) for text in texts)
-    return known >= 2 and _is_caption_row(row)
+    return known >= 2 and is_caption_row(row)
 
 
 def _is_row_above(row: Sequence[str], header: Header) -> bool:
@@ -269,7 +295,7 @@ def find_header(rows: Rows, needs: Callable[[set[str]], bool]) -> Header | None:
     """
     for last in range(min(len(rows), _HEADER_SEARCH_ROWS)):
         for first in range(last, max(last - _HEADER_ROWS, -1), -1):
-            if not _is_caption_row(rows[first]):
+            if not is_caption_row(rows[first]):
                 break
             header = _header(rows, first, last)
             if not needs(set(header.kinds)):
@@ -285,6 +311,20 @@ def find_header(rows: Rows, needs: Callable[[set[str]], bool]) -> Header | None:
                 last += 1
             return _header(rows, first, last)
     return None
+
+
+def with_rows_below(rows: Rows, header: Header, belongs: Callable[[Caption, str], bool]) -> Header:
+    """The header together with the rows right under it in which every caption belongs to the column it
+    stands in, as `belongs` says of the caption and of the kind it gives the column."""
+    for below in range(header.last + 1, min(len(rows), header.first + _HEADER_ROWS)):
+        filled = [k for k, cell in enumerate(rows[below]) if cell.strip()]
+        if not filled or header.is_repeated_by(rows[below]):
+            break
+        longer = _header(rows, header.first, below)
+        if not all(belongs(longer.captions[k], longer.kinds[k]) for k in filled):
+            break
+        header = longer
+    return header
 
 
 # ---- What a figure column is of --------------------------------------------------------------------------
@@ -316,9 +356,14 @@ _THIS_PERIOD = re.compile(
 _DONE = re.compile(r"\bвыполнен|\bпринят|\bфакт|\bпо акту")
 
 
+def is_text_of_the_estimate(text: str) -> bool:
+    """Whether a caption speaks of the estimate, the contract or the design."""
+    return _OF_THE_ESTIMATE.search(text) is not None
+
+
 def is_of_the_estimate(caption: Caption) -> bool:
-    """Whether a volume is the one the estimate, the contract or the design gives, not work done."""
-    return _OF_THE_ESTIMATE.search(caption.full) is not None
+    """Whether a figure is the one the estimate, the contract or the design gives, not work done."""
+    return is_text_of_the_estimate(caption.full)
 
 
 def _work_rank(caption: Caption) -> int | None:

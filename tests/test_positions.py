@@ -83,7 +83,9 @@ def _found(result: ConstructionAuditResult) -> list[tuple[str, str]]:
 # ---- An act the customer has already accepted -------------------------------------------------------
 
 
-@pytest.mark.parametrize("accepted", ["КС2-07", "KC2-07", " кс2-07 ", "№ КС2-07", "№КС2-07"])
+@pytest.mark.parametrize(
+    "accepted", ["КС2-07", "KC2-07", " кс2-07 ", "№ КС2-07", "№КС2-07", "КС2–07", "КС2 − 07", "КС2‑07"]
+)
 def test_an_accepted_act_cannot_be_billed_again(accepted: str) -> None:
     # The estimate still has room for the volume, so nothing but the number tells a second payment
     # for August from an act for September. «КС» typed in Latin letters is the same number.
@@ -95,6 +97,63 @@ def test_an_accepted_act_cannot_be_billed_again(accepted: str) -> None:
     assert again.checked_acts == []
     assert "уже есть среди принятых" in detail_ru(again.findings[0].detail)
     assert _found(_audit(gge, act, journal={RATE: "30"}, accepted={"КС2-06"})) == []
+
+
+# ---- One rate in several spellings ----------------------------------------------------------------------
+
+SPELLED = [
+    "ГЭСН 06-01-001-01",
+    "гэсн06–01–001–01",  # a word processor puts dashes
+    "ГЭСН-06-01-001-01",
+    "ГЭСН06‑01‑001‑01",  # hyphens that do not break a line
+    "ГЭCH06-01-001-01",  # Latin C and H
+    "06-01-001-01",  # the base is named once, above the table
+]
+
+
+@pytest.mark.parametrize("spelled", SPELLED)
+def test_a_paid_volume_is_seen_however_the_journal_writes_the_rate(spelled: str) -> None:
+    gge = _estimate(_section("1", _item(RATE, "100", "500.00", "3")))
+    act = _act("7", _line(RATE, "30", "500.00", section="1"))
+    for key in (spelled, f"1::{spelled}", f"1::{spelled}#3"):
+        paid = _audit(gge, act, journal={key: "100"})
+        assert [(f.finding_type, f.overpayment_rub) for f in paid.findings] == [
+            ("DOUBLE_BILLING", Decimal("15000.00"))
+        ], key
+        assert _found(_audit(gge, act, journal={key: "70"})) == []
+    # An act that writes the rate this way bills the same position, and so does an estimate.
+    assert _found(_audit(gge, _act("7", _line(spelled, "100", "500.00")))) == []
+    assert _found(_audit(gge.replace(RATE, spelled), act, journal={RATE: "71"})) == [("7", "DOUBLE_BILLING")]
+
+
+def test_a_rate_of_another_base_is_another_rate() -> None:
+    gge = _estimate(_item(RATE, "100", "500.00"))
+    foreign = _audit(gge, _act("1", _line("ФЕР06-01-001-01", "30", "500.00")))
+    assert _found(foreign) == [("1", "UNKNOWN_CODE")]
+    journal = _audit(gge, _act("1", _line(RATE, "30", "500.00")), journal={"ФЕР06-01-001-01": "100"})
+    assert _found(journal) == [] and journal.ks6a_not_in_estimate == ["ФЕР06-01-001-01"]
+
+
+def test_a_number_that_two_bases_have_waits_for_the_position() -> None:
+    # Erection by ГЭСН and repair by ГЭСНр may have one number: without the letters it is either.
+    repair, bare = "ГЭСНр06-01-001-01", "06-01-001-01"
+    gge = _estimate(_section("1", _item(RATE, "10", "500.00", "3"), _item(repair, "5", "700.00", "17")))
+    assert _found(_audit(gge, _act("1", _line(bare, "5", "700.00")))) == [("1", "AMBIGUOUS_SECTION_CODE")]
+    for number, price in (("3", "500.00"), ("17", "700.00")):
+        assert _found(_audit(gge, _act("1", _line(bare, "5", price, estimatePosition=number)))) == []
+    # A journal that does not say which of the two it means puts both in doubt.
+    index = EstimateIndex(parse_estimate_full(gge).items)
+    journal = read_journal([JournalRow(bare, Decimal(4))], index)
+    assert set(journal.unplaced) == {code_key(RATE), code_key(repair)} and not any(journal.volumes.values())
+    for rate, price in ((RATE, "500.00"), (repair, "700.00")):
+        doubt = _audit(gge, _act("1", _line(rate, "5", price)), journal={bare: "4"})
+        assert _found(doubt) == [("KS6A", "KS6A_UNPLACED_VOLUME")]
+    # With the numbers of the positions it is clear.
+    parts = {f"1::{bare}#3": "4", f"1::{bare}#17": "1"}
+    assert _found(_audit(gge, _act("1", _line(RATE, "6", "500.00")), journal=parts)) == []
+    assert _found(_audit(gge, _act("1", _line(RATE, "6.5", "500.00")), journal=parts)) == [
+        ("1", "DOUBLE_BILLING")
+    ]
 
 
 # ---- One rate several times in a section --------------------------------------------------------------
@@ -229,7 +288,7 @@ def test_the_report_asks_for_a_number_where_the_section_is_known() -> None:
 
 def test_a_repeated_act_is_told_from_an_accepted_one() -> None:
     gge, act = _estimate(_item(RATE, "10", "500.00")), _act("КС-7", _line(RATE, "1", "500.00"))
-    (again,) = _audit(gge, act, act).findings
+    (again,) = _audit(gge, act, _act("КС-7", _line(RATE, "2", "500.00"))).findings
     (accepted,) = _audit(gge, act, accepted={"КС-7"}).findings
     assert again.detail == "Duplicate actId 'КС-7' detected in package (replay blocked)"
     assert accepted.detail == "Act 'КС-7' is already among the accepted acts (replay blocked)"
@@ -245,6 +304,19 @@ def test_one_place_of_the_journal_in_two_spellings_adds_up() -> None:
     result = _audit(gge, _act("8", _line(RATE, "10", "500.00")), journal=journal)
     assert _found(result) == [("8", "DOUBLE_BILLING")]
     assert result.total_overpayment_rub == Decimal("5000.00")
+
+
+def test_a_number_without_its_base_adds_to_the_rate_its_place_names() -> None:
+    # Two bases have the rate «06-01-001-01», and only one of them has it outside the sections. The journal
+    # gives that position twice: 25 m3 by the full code with its number, 6 by the bare one. The bare entry
+    # is the whole of the position and the 25 are a part of it, so they are not added up.
+    gge = _estimate(
+        _section("1", _item(RATE, "50", "500.00", "1")), _item("ГЭСНр06-01-001-01", "30", "500.00", "2")
+    )
+    act = _act("8", _line("ГЭСНр06-01-001-01", "5", "500.00", estimatePosition="2"))
+    journal = {"ГЭСНр06-01-001-01#2": "25", "06-01-001-01": "6"}
+    assert _found(_audit(gge, act, journal=journal)) == []
+    assert _found(_audit(gge, act, journal=journal | {"06-01-001-01": "26"})) == [("8", "DOUBLE_BILLING")]
 
 
 def test_the_journal_keeps_positions_of_one_rate_apart() -> None:

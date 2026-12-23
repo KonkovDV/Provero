@@ -191,6 +191,7 @@ class ProveroKernel:
         # code, journal, list of accepted acts and VAT rate and gets the same answer.
         inputs = {
             "core_sha256": core_sha256(),
+            "approval_limit_rub": f"{active_guard.hard_ruin_limit_rub:.2f}",
             "ks6a_sha256": journal_sha256(prior_ks6a_cumulative),
             "known_prior_act_ids": sorted(known_prior_act_ids or ()),
             "vat_rate_pct": "" if vat_rate_pct is None else format(vat_rate_pct, "f"),
@@ -198,13 +199,9 @@ class ProveroKernel:
         }
 
         # 2. CaMeL payment/document authorization gate + mandatory Hard Ruin Boundary check (N-10)
-        # The amount to pay carries VAT: an act of 4,9 million plus 22 % is a payment of 6 million.
-        claimed_to_pay = (
-            audit.total_claimed_gross_rub
-            if audit.total_claimed_gross_rub is not None
-            else audit.total_claimed_rub
-        )
-        effective_amount = claimed_to_pay if payment_amount_rub is None else payment_amount_rub
+        # The amount to pay carries VAT: an act of 4,9 million plus 22 % is a payment of 6 million. When
+        # the rate is not known or the acts have two, the sums they print say it.
+        effective_amount = audit.most_to_pay_rub if payment_amount_rub is None else payment_amount_rub
         exceeds_hard_ruin = (
             effective_amount.is_finite() and effective_amount > active_guard.hard_ruin_limit_rub
         )

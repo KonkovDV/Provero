@@ -258,6 +258,11 @@ _RULES: tuple[_Wording, ...] = tuple(
             "проверьте список принятых актов и номер этого акта",
         ),
         (
+            rf"^Act (?P<act>{_Q}) is in the package more than once, word for word$",
+            "Акт {act} лежит в пакете больше одного раза, слово в слово. Лишнюю копию уберите: к сумме она "
+            "ничего не добавляет",
+        ),
+        (
             rf"^Storno act (?P<act>{_Q}) references unknown base act (?P<ref>{_Q}) "
             r"\(neither among the accepted acts nor an ordinary act of this package\)$",
             "Сторно-акт {act} исправляет акт {ref}, а его нет ни среди принятых актов, ни среди обычных "
@@ -469,8 +474,9 @@ _RULES: tuple[_Wording, ...] = tuple(
             "{file}: таблица акта КС-2 есть на нескольких листах ({n}). Сохраните каждый акт отдельным файлом",
         ),
         (
-            r"^(?P<file>.+) has (?P<n>\d+) sheets with a KS-6a table: save the whole journal as one sheet$",
-            "{file}: журнал КС-6а разложен по нескольким листам ({n}). Соберите его на одном листе",
+            r"^(?P<file>.+) has (?P<n>\d+) sheets with a KS-6a table \((?P<sheets>.+)\): save the whole "
+            r"journal as one sheet$",
+            "{file}: журнал КС-6а разложен по нескольким листам: {sheets}. Соберите его на одном листе",
         ),
         (
             r"^KS-2 table (?P<file>.+?) does not state the (?:quantity of the work|unit price|cost of the work): "
@@ -630,6 +636,61 @@ _RULES: tuple[_Wording, ...] = tuple(
             "{file}, строка {row}: объём есть, а работа не названа",
         ),
         (
+            rf"^KS-6a journal (?P<file>.+?), row (?P<row>\d+): (?P<reason>(?:the captions )?{_Q} .+)$",
+            "{file}, строка {row}: {reason}",
+        ),
+        (
+            rf"^the captions (?P<column>{_Q}) and (?P<columns>{_Q}) do not tell whether one volume is inside "
+            r"the other$",
+            "из заголовков {column} и {columns} не видно, входит ли один объём в другой. Допишите в них сроки "
+            "или добавьте графу «Выполнено с начала строительства»",
+        ),
+        (
+            rf"^(?P<column>{_Q}) is (?P<own>{_NUM}) and the other columns come to (?P<total>{_NUM}): name its "
+            r"time$",
+            "в графе {column} объём {own}, а остальные графы дают {total}. Напишите в заголовке, за какое "
+            "время этот объём: «Выполнено с начала строительства» или, например, «Выполнено за март 2026»",
+        ),
+        (
+            rf"^(?P<column>{_Q}) is (?P<own>{_NUM}) and the other columns come to (?P<total>{_NUM}): name what "
+            r"it is of$",
+            "в графе {column} объём {own}, а остальные графы дают {total}. Напишите в заголовке, что это за "
+            "объём, например «Количество по смете»",
+        ),
+        (
+            rf"^(?P<column>{_Q}) is (?P<own>{_NUM}) and the columns before it come to (?P<total>{_NUM}): name "
+            r"their year$",
+            "в графе {column} объём {own}, а графы перед ней дают {total}. Допишите год в их заголовках, "
+            "например «Декабрь 2025»",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+), row (?P<row>\d+) begins another table: save the whole journal as "
+            r"one table$",
+            "{file}: со строки {row} начинается другая таблица с объёмами. Соберите журнал в одну таблицу с "
+            "общей шапкой",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+): column (?P<letter>\w+) \((?P<column>.+)\) holds figures and its "
+            r"caption does not say what they are$",
+            "{file}: в графе {letter} ({column}) стоят числа, а заголовок не говорит, какие. Подпишите графу, "
+            "например «Выполнено за март 2026», или удалите её",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+): column (?P<letter>\w+) holds figures and has no caption$",
+            "{file}: в графе {letter} стоят числа, а заголовка у неё нет. Подпишите графу, например "
+            "«Выполнено за март 2026», или удалите её",
+        ),
+        (
+            rf"^KS-6a journal (?P<file>.+?), row (?P<row>\d+) counts in (?P<one>{_Q}) and the caption of the "
+            rf"volume in (?P<other>{_Q})$",
+            "{file}, строка {row}: единица измерения {one}, а в заголовке графы с объёмом указано {other}. "
+            "Приведите их к одной",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) counts the volumes in several units: (?P<columns>.+)$",
+            "{file}: в графах с объёмом разные единицы измерения: {columns}. Приведите их к одной",
+        ),
+        (
             r"^(?:--price-scale must be a positive Decimal|price_scale must be a finite Decimal > 0)$",
             "--price-scale: укажите число больше нуля",
         ),
@@ -739,6 +800,11 @@ _RULES: tuple[_Wording, ...] = tuple(
         (
             rf"^Invalid lineNo (?P<line>{_Q}) in KS-2 act (?P<act>.+): a whole number from 1 is needed$",
             "неверный номер строки {line} в акте {act}: нужно целое число от 1",
+        ),
+        (
+            r"^KS-2 act has no number: attribute actId is missing or empty$",
+            "в акте нет номера (actId). По номеру программа узнаёт повторный акт, а 1С находит документ, "
+            "который оплачивают: впишите его",
         ),
         (
             rf"^KS-2 act number is longer than (?P<n>\d+) characters: (?P<act>{_Q})\.\.\.$",
@@ -1191,9 +1257,11 @@ def _fields(groups: dict[str, str], figures: tuple[str, ...]) -> dict[str, str]:
             fields[of_another_message] = detail_ru(groups[of_another_message])
     if "volume" in fields:  # of the journal, which the message has named already
         fields["volume"] = detail_ru(groups["volume"]).removeprefix("журнал КС-6а, ")
-    for captions in ("column", "columns"):
+    for captions in ("column", "columns", "sheets"):
         if captions in fields:
             fields[captions] = _QUOTED.sub(lambda m: _unquote(m.group(0)), groups[captions])
+    if "sheets" in fields:
+        fields["sheets"] = fields["sheets"].replace("» (hidden)", "» (скрыт)")
     if "column" in fields:
         for english, russian in _UNFIT.items():
             fields["column"] = fields["column"].replace(f"» is {english}", f"» {russian}")

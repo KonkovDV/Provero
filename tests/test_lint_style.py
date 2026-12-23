@@ -120,7 +120,7 @@ def test_pitch_texts_explain_technical_words_while_engineering_docs_may_use_them
     assert ("SECURITY.md", pitch_rule) not in by_file
 
 
-def test_flags_self_deprecation_slogans_service_notes_and_placeholders(tmp_path: Path) -> None:
+def test_flags_limits_without_a_date_slogans_service_notes_and_placeholders(tmp_path: Path) -> None:
     files = _write(
         tmp_path,
         {
@@ -139,7 +139,7 @@ def test_flags_self_deprecation_slogans_service_notes_and_placeholders(tmp_path:
     )
     rules = {hit.rule for hit in lint_style.scan(tmp_path, files)}
     assert {
-        "самобичевание: напишите границу и следующий шаг",
+        "граница без срока: скажите, что версия делает и что выйдет следующим",
         "лозунг вместо факта",
         "служебная пометка",
         "жаргон статистики и репозитория",
@@ -158,8 +158,13 @@ def test_flags_self_deprecation_slogans_service_notes_and_placeholders(tmp_path:
         "Это только предположение.",
         "Увы, сканы не читаем.",
     ):
-        assert verdicts(line) == {"самобичевание: напишите границу и следующий шаг"}, line
-    # The turns by which a reader recognises a text written by a machine.
+        assert verdicts(line) == {"граница без срока: скажите, что версия делает и что выйдет следующим"}, (
+            line
+        )
+    # The Academy names the market by three English abbreviations; they follow the Russian words in brackets.
+    assert verdicts("Весь рынок (TAM) — 8–20 млрд ₽ в год, Москва (SAM), цель на 2027 год (SOM).") == set()
+    assert verdicts("TAM — 8–20 млрд ₽ в год.") == {"жаргон: есть русское слово"}
+    # Officialese where a verb would do.
     for line in (
         "Сервис призван повысить прозрачность расчётов.",
         "Платформа способна обеспечить контроль.",
@@ -171,7 +176,7 @@ def test_flags_self_deprecation_slogans_service_notes_and_placeholders(tmp_path:
         "Таким образом, переплата исчезает.",
         "Аудит значительно снижает потери.",
     ):
-        assert verdicts(line) == {"машинный оборот: скажите глаголом и примером"}, line
+        assert verdicts(line) == {"канцелярит: скажите глаголом и примером"}, line
 
 
 def test_what_the_program_says_is_read_as_well(tmp_path: Path) -> None:

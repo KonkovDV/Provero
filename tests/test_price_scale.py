@@ -9,6 +9,7 @@ and the cases that once went wrong are written out.
 from __future__ import annotations
 
 import csv
+import itertools
 import random
 from collections import Counter
 from decimal import Decimal
@@ -228,6 +229,35 @@ def test_what_stood_on_the_edge_of_a_tolerance_stays_there(edge: str, scale: str
     copy = audit_construction_package(estimate, copies)
     codes = {key: code for (prefix, key), code in anonymizer._codes.items() if prefix == "АКТ"}
     assert _findings(copy, {}) == _findings(original, codes)
+
+
+@pytest.mark.parametrize("scale", ["0.2", "3"])
+@pytest.mark.parametrize("vat", ["", "10", "20", "22"])
+def test_the_total_of_an_act_of_a_few_roubles_gets_the_same_answer(vat: str, scale: str) -> None:
+    """«Всего по акту» without a VAT row, a kopeck at a time past every sum the check compares it with.
+    A scheduled run found one the copy lost: -0,52 beside -0,50, two kopecks of rounding taken for a tax."""
+    answers: Counter[tuple[str, ...]] = Counter()
+    for kopecks, sign in itertools.product((15, 50, 201), (1, -1)):
+        cost = Decimal(kopecks) / 100
+        gge = _estimate(("1", "м3", str(cost)), vat=vat).replace(' vatRate=""', "")
+        for more in range(-4, kopecks // 4 + 4):
+            line = ("1", "м3", str(sign), str(cost), str(sign * cost))
+            gross = f' actTotalWithVat="{sign * (cost + Decimal(more) / 100)}"'
+            acts = [_act("1", line, ref="0" if sign < 0 else "", totals=gross)]
+            anonymizer = ConstructionAnonymizer(price_scale=Decimal(scale))
+            estimate, copies, accepted = anonymizer.anonymize_texts(gge, acts, ["0"])
+            was, now = (
+                tuple(f.finding_type for f in answer.findings)
+                for answer in (
+                    audit_construction_package(gge, acts, {"ГЭСН06-01-001-01": 1}, known_prior_act_ids={"0"}),
+                    audit_construction_package(
+                        estimate, copies, {"ГЭСН06-01-001-01": 1}, known_prior_act_ids=set(accepted)
+                    ),
+                )
+            )
+            assert was == now, (acts, copies)
+            answers[was] += 1
+    assert set(answers) == {(), ("ACT_TOTAL_MISMATCH",)}
 
 
 def test_a_replay_of_an_accepted_act_is_seen_in_the_copy() -> None:

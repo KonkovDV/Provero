@@ -14,6 +14,7 @@ from provero.keys import (
     name_key,
     names_agree,
     position_key,
+    rate_number,
 )
 
 MAX_NAME_SHOWN = 120
@@ -23,10 +24,12 @@ class EstimateIndex:
     """The estimate as an act line finds its position in it.
 
     The rate code decides, within the section the line names; a section the estimate does not have
-    says nothing. The position number the line cites tells apart positions of one rate, and links a line
-    without a rate code. A position without a code, as every one of a contract estimate is, has a name
-    beside its number, and the two must not speak of different works. Each lookup reads dicts: a scan of
-    the estimate would cost O(lines x positions), minutes for a crafted act of 50 000 lines.
+    says nothing. One document may write the code without the letters of its base («06-01-001-01»), and
+    then the number of the rate decides. The position number the line cites tells apart positions of one
+    rate, and links a line without a rate code. A position without a code, as every one of a contract
+    estimate is, has a name beside its number, and the two must not speak of different works. Each
+    lookup reads dicts: a scan of the estimate would cost O(lines x positions), minutes for a crafted
+    act of 50 000 lines.
     """
 
     def __init__(self, items: Mapping[str, EstimateItem]) -> None:
@@ -36,8 +39,37 @@ class EstimateIndex:
         self.in_section: dict[tuple[str, str], list[EstimateItem]] = {}
         for item in items.values():
             if key := code_key(item.code):
-                self.by_code.setdefault(key, []).append(item)
-                self.in_section.setdefault((key, item.section), []).append(item)
+                self._file(key, item)
+        # A rate number written without its base names the rate of the estimate that has it. When there
+        # are several («ГЭСН06-01-001-01» and «ГЭСНр06-01-001-01»), it names the positions of them all.
+        self._known: dict[str, str] = {}
+        self._several: dict[str, str] = {}
+        rates: dict[str, list[str]] = {}
+        for key in self.by_code:
+            if (number := rate_number(key)) and number not in self.by_code:
+                rates.setdefault(number, []).append(key)
+        self._without_base = frozenset(key for key in self.by_code if rate_number(key) == key)
+        for number, keys in rates.items():
+            if len(keys) == 1:
+                self._known[number] = keys[0]
+                continue
+            for key in keys:
+                self._several[key] = number
+                for item in self.by_code[key]:
+                    self._file(number, item)
+
+    def _file(self, key: str, item: EstimateItem) -> None:
+        self.by_code.setdefault(key, []).append(item)
+        self.in_section.setdefault((key, item.section), []).append(item)
+
+    def known(self, code: str) -> str:
+        """The key of `by_code` for a code of an act or a journal; its own key when the estimate does
+        not have it."""
+        key = code_key(code)
+        if key in self.by_code:
+            return key
+        number = rate_number(key)
+        return number if number in self._without_base else self._known.get(key, key)
 
     @functools.cached_property
     def _sections(self) -> frozenset[str]:
@@ -50,7 +82,8 @@ class EstimateIndex:
         found: dict[tuple[str | None, str | None, str], list[EstimateItem]] = {}
         for item in self.items.values():
             for number in item.numbers:
-                for code in (code_key(item.code), None):
+                key = code_key(item.code)
+                for code in dict.fromkeys((key, self._several.get(key), None)):
                     for section in (item.section, None):
                         same = found.setdefault((code, section, number), [])
                         if len(same) < 2:
@@ -91,7 +124,7 @@ class EstimateIndex:
 
     def find(self, code: str, section: str = "", position: str = "", name: str = "") -> EstimateItem | None:
         """The one position that this code, section, position number and name mean together, or None."""
-        number, key = position_key(position), code_key(code)
+        number, key = position_key(position), self.known(code)
         in_section = self.in_section.get((key, section))
         here = in_section or self.by_code.get(key, [])
         if not here:
@@ -138,7 +171,7 @@ class EstimateIndex:
 
     def why_not_found(self, line: KS2Line) -> tuple[str, str]:
         """The finding type and its detail for a line `find_line` gives no position for."""
-        code, key = line.code, code_key(line.code)
+        code, key = line.code, self.known(line.code)
         if key not in self.by_code:
             return self._why_without_a_code(line)
         apart_by, names = self._told_apart(

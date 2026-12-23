@@ -32,6 +32,7 @@
     "onec_bridge.py",
     "order.py",
     "page.py",
+    "periods.py",
     "price_scale.py",
     "report_generator.py",
     "rules.py",
@@ -43,8 +44,8 @@
     "unit_normalizer.py",
     "wdl.py"
   ],
-  "package_module_count": 38,
-  "pytest_tests": 1139,
+  "package_module_count": 39,
+  "pytest_tests": 1346,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,

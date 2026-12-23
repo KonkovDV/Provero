@@ -381,7 +381,8 @@ def test_kopecks_held_back_in_every_line_of_a_correction_add_up() -> None:
 def test_of_two_acts_with_one_number_the_same_is_checked_in_any_order() -> None:
     fair, dear = _act("5", _line("10", "100.00")), _act("5", _line("10", "130.00"))
     answers = [_money(_audit(_estimate(), *acts)) for acts in itertools.permutations((fair, dear))]
-    assert answers[0] == answers[1] and ("5", "DUPLICATE_ACT_ID", Decimal("0.00")) in answers[0]
+    # The fair one is taken, and all the money of the other is stopped.
+    assert answers[0] == answers[1] == [("5", "DUPLICATE_ACT_ID", Decimal("1300.00"))]
     # The one with a date comes first here as well.
     dated = _act("5", _line("10", "130.00"), day="2025-10-31")
     for acts in itertools.permutations((fair, dated)):

@@ -58,10 +58,12 @@ class SheetRow(list[str]):
 
 
 class Sheet(list[SheetRow]):
-    """The rows of one table, with its name in the workbook and what of it a person does not see:
-    row numbers of the file and columns from 0. Both are empty unless hidden cells were asked for."""
+    """The rows of one table, with its name in the workbook and what of it a person does not see: the
+    sheet itself, row numbers of the file and columns from 0. They say so only where hidden cells were
+    asked for."""
 
     name: str = ""
+    hidden: bool = False
     hidden_rows: frozenset[int] = frozenset()
     hidden_columns: frozenset[int] = frozenset()
 
@@ -69,6 +71,16 @@ class Sheet(list[SheetRow]):
 def row_number(rows: Rows, index: int) -> int:
     """The number of a row for a message, as the file counts its rows (from 1)."""
     return getattr(rows[index], "number", 0) or index + 1
+
+
+def column_letters(index: int) -> str:
+    """The name of a column as Excel shows it: 0 is «A», 26 is «AA»."""
+    letters = ""
+    index += 1
+    while index:
+        index, rest = divmod(index - 1, 26)
+        letters = chr(ord("A") + rest) + letters
+    return letters
 
 
 class DoubtfulCell(str):
@@ -94,7 +106,8 @@ def values_only(sheet: Sheet) -> Sheet:
     for row in sheet:
         copy.append(SheetRow(map(str, row)))
         copy[-1].number = row.number
-    copy.name, copy.hidden_rows, copy.hidden_columns = sheet.name, sheet.hidden_rows, sheet.hidden_columns
+    copy.name, copy.hidden = sheet.name, sheet.hidden
+    copy.hidden_rows, copy.hidden_columns = sheet.hidden_rows, sheet.hidden_columns
     return copy
 
 
@@ -287,11 +300,11 @@ def _read_xlsx_archive(raw: bytes, hidden: bool) -> list[Sheet]:
             _number_formats(styles) if styles is not None else {},
             _day_zero(workbook),
         )
-        visible = _visible_sheets(workbook, part_root("xl/_rels/workbook.xml.rels"), names)
-        if visible is not None and not visible:
+        listed = _listed_sheets(workbook, part_root("xl/_rels/workbook.xml.rels"), names)
+        if listed is not None and all(unseen for _, _, unseen in listed):
             raise ValueError("XLSX workbook has no visible worksheet")
-        found = visible or [
-            ("", part)
+        found = [sheet for sheet in listed or () if hidden or not sheet[2]] or [
+            ("", part, False)
             for part in sorted(
                 (n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")),
                 key=lambda n: (len(n), n),  # sheet2 before sheet10
@@ -300,10 +313,10 @@ def _read_xlsx_archive(raw: bytes, hidden: bool) -> list[Sheet]:
         if not found:
             raise ValueError("XLSX workbook contains no worksheet XML")
         sheets = []
-        for title, part in found:
+        for title, part, unseen in found:
             root = part_root(part)
             sheet = _parse_sheet_xml(root, book, hidden) if root is not None else Sheet()
-            sheet.name = title
+            sheet.name, sheet.hidden = title, unseen
             sheets.append(sheet)
         return sheets
 
@@ -316,10 +329,10 @@ def _day_zero(workbook: ET.Element | None) -> date:
     return date(1899, 12, 30)
 
 
-def _visible_sheets(
+def _listed_sheets(
     book: ET.Element | None, rels: ET.Element | None, names: set[str]
-) -> list[tuple[str, str]] | None:
-    """The names and parts of the worksheets in the workbook's tab order with hidden ones left out;
+) -> list[tuple[str, str, bool]] | None:
+    """The names and parts of the worksheets in the workbook's tab order, each with whether it is hidden;
     None if the file has no workbook part to say (then every worksheet is read, by its number)."""
     if book is None or rels is None:
         return None
@@ -329,13 +342,14 @@ def _visible_sheets(
             target = rel.attrib.get("Target", "")
             part = target[1:] if target.startswith("/") else "xl/" + target
             targets[rel.attrib.get("Id", "")] = posixpath.normpath(part)
-    sheets: list[tuple[str, str]] = []
+    sheets: list[tuple[str, str, bool]] = []
     for sheet in book.iter():
-        if _local(sheet) != "sheet" or sheet.attrib.get("state", "visible") != "visible":
+        if _local(sheet) != "sheet":
             continue
         rel_id = next((v for k, v in sheet.attrib.items() if k.rsplit("}", 1)[-1] == "id"), "")
         if targets.get(rel_id) in names:
-            sheets.append((sheet.attrib.get("name", ""), targets[rel_id]))
+            unseen = sheet.attrib.get("state", "visible") != "visible"
+            sheets.append((sheet.attrib.get("name", ""), targets[rel_id], unseen))
     return sheets
 
 

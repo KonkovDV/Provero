@@ -35,7 +35,7 @@ from provero.figures import (
     shown,
     to_kopeck,
 )
-from provero.grades import billed_grade, grade_above, grade_key
+from provero.grades import ABOVE, SAME, Stated, stated_grade
 from provero.linking import listed
 
 
@@ -202,9 +202,21 @@ def units_do_not_convert(line: KS2Line, item: EstimateItem, asked: Decimal) -> B
     )
 
 
-def stated_grade(line: KS2Line, item: EstimateItem) -> str | None:
+def repeated_act(act_id: str, asked: Decimal, *, accepted: bool, copy: bool) -> Breach:
+    """R-11: an act whose number the customer has accepted already, or another act of the package has.
+    All of it is asked for a second time; a copy that says the same asks for nothing more."""
+    if copy:
+        return Breach("DUPLICATE_ACT_ID", f"Act {act_id!r} is in the package more than once, word for word")
+    if accepted:
+        detail = f"Act {act_id!r} is already among the accepted acts (replay blocked)"
+    else:
+        detail = f"Duplicate actId {act_id!r} detected in package (replay blocked)"
+    return Breach("DUPLICATE_ACT_ID", detail, max(asked, ZERO_RUB))
+
+
+def grade_of(line: KS2Line, item: EstimateItem) -> Stated | None:
     """The grade the line states for a work the estimate names a grade of, or None when it is silent."""
-    return billed_grade(line, item.material_grade) if item.material_grade else None
+    return stated_grade(line, item.material_grade) if item.material_grade else None
 
 
 # --- a line of an ordinary act ----------------------------------------------------------------------
@@ -245,7 +257,7 @@ def volume_above(
 
 
 def grade_changed(
-    stated: str | None, item: EstimateItem, owed: Decimal, risk_ratio: Decimal
+    stated: Stated | None, item: EstimateItem, owed: Decimal, risk_ratio: Decimal
 ) -> Breach | None:
     """R-04: another grade than the approved one; R-19: a better one, without money.
 
@@ -254,17 +266,17 @@ def grade_changed(
     price costs the customer nothing, but it is not what the design says: the designer agrees to the
     change before payment.
     """
-    if stated is None or grade_key(stated) == grade_key(item.material_grade):
+    if stated is None or stated.relation == SAME:
         return None
-    if grade_above(stated, item.material_grade):
+    if stated.relation == ABOVE:
         return Breach(
             "GRADE_ABOVE_ESTIMATE",
-            f"Material grade above the estimate: billed {stated!r} vs approved .gge "
+            f"Material grade above the estimate: billed {stated.text!r} vs approved .gge "
             f"{item.material_grade!r} (no overpayment; the designer approves the change)",
         )
     return Breach(
         "MATERIAL_SUBSTITUTION",
-        f"Material grade substituted: billed {stated!r} vs approved .gge {item.material_grade!r} "
+        f"Material grade substituted: billed {stated.text!r} vs approved .gge {item.material_grade!r} "
         f"(estimated {shown(risk_ratio * 100)}% risk reserve)",
         to_kopeck(max(owed, ZERO_RUB) * risk_ratio),
         reserve=True,
@@ -312,13 +324,13 @@ def correction_price(
     )
 
 
-def correction_grade(stated: str | None, item: EstimateItem) -> Breach | None:
+def correction_grade(stated: Stated | None, item: EstimateItem) -> Breach | None:
     """R-15: a correction returns the material the estimate names."""
-    if stated is None or grade_key(stated) == grade_key(item.material_grade):
+    if stated is None or stated.relation == SAME:
         return None
     return Breach(
         "STORNO_MATERIAL_MISMATCH",
-        f"Storno material grade {stated!r} does not match approved {item.material_grade!r}",
+        f"Storno material grade {stated.text!r} does not match approved {item.material_grade!r}",
     )
 
 

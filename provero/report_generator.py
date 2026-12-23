@@ -74,6 +74,10 @@ GAPS_RU = {
     "NO_ACCEPTED_ACTS": (
         "Список принятых актов не передан: если акт с таким номером уже приняли, программа этого не увидит."
     ),
+    "NO_ACT_NUMBER": (
+        "В шапке акта нет номера, и программа взяла его из имени файла. Не принят ли этот акт раньше под "
+        "своим номером, сверьте по реестру принятых актов."
+    ),
     "ESTIMATE_TOTAL_APART": (
         "Итог сметы не равен сумме её позиций: в нём есть затраты вне позиций, индекс или коэффициент к "
         "итогу. Акт сверен с ценами позиций, как они стоят в смете."
@@ -87,7 +91,8 @@ GAPS_RU = {
         "цены позиций взяты без них."
     ),
     "GRADE_NOT_STATED": (
-        "Смета называет марку материала, а строка акта — нет. Сверьте марку по документам о качестве."
+        "Смета называет марку материала, а строка акта молчит о ней или о её показателе: «Бетон В25» при "
+        "сметной В25 W8 F200. Сверьте марку по документам о качестве."
     ),
     "NO_ACT_TOTAL": "В акте нет «Итого» и «Всего по акту»: строки проверены, итог сверить не с чем.",
     "NO_VAT_ROW": "НДС в акте не выделен: начисление налога не проверено.",
@@ -179,10 +184,10 @@ def _verdict_ru(report: dict[str, Any]) -> tuple[str, str]:
     if verdict == "ESCALATED_HITL":
         reasons = []
         if (report.get("policy") or {}).get("requires_hitl"):
-            reasons.append("сумма выше лимита")
+            reasons.append(_above_the_limit(report))
         if not report["audit"].get("prior_volumes_known", False):
             reasons.append("журнал КС-6а не передан")
-        return f"Нужна подпись контролёра: {', '.join(reasons) or 'сумма выше лимита'}", "doubt"
+        return f"Нужна подпись контролёра: {'; '.join(reasons) or 'сумма выше лимита'}", "doubt"
     if verdict == "BLOCKED_OVERPAYMENT":
         return "Оплату остановить: найдены расхождения", "stop"
     if verdict == "BLOCKED_MALFORMED":
@@ -190,6 +195,15 @@ def _verdict_ru(report: dict[str, Any]) -> tuple[str, str]:
     if verdict.startswith("BLOCKED_SECURITY"):
         return "Оплату остановить: сработала защита", "stop"
     return f"Оплату остановить ({verdict})", "stop"
+
+
+def _above_the_limit(report: dict[str, Any]) -> str:
+    """«к оплате 5 229 853,45 ₽, а без подписи проходит до 5 000 000,00 ₽», when that is the reason."""
+    asked = Decimal(report["audit"].get("most_to_pay_rub", "0"))
+    limit = Decimal((report.get("inputs") or {}).get("approval_limit_rub") or "Infinity")
+    if asked <= limit:
+        return "сумма выше лимита"
+    return f"к оплате {rub(asked)}, а без подписи проходит до {rub(limit)}"
 
 
 def _paid_before(report: dict[str, Any]) -> str:

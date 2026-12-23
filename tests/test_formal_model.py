@@ -44,7 +44,7 @@ def test_the_theorems_are_all_checked_in_the_table() -> None:
     # Every rule that looks at a line or an act has its formula; the rest are about files and numbers.
     formulas = MODEL[MODEL.index("## 2.") : MODEL.index("## 8.")]
     left_out = {rule.number for rule in RULES.values()} - set(re.findall(r"R-\d\d", formulas))
-    assert left_out == {"R-11", "R-12", "R-16", "R-17", "R-18"}
+    assert left_out == {"R-12", "R-16", "R-17", "R-18"}
 
 
 def test_the_tolerances_of_the_model_are_those_of_the_code() -> None:

@@ -104,6 +104,7 @@ def test_the_summary_adds_up_and_says_what_the_documents_bear_out() -> None:
 GAPS = {
     "NO_JOURNAL": dict(acts=[_act()], journal=None),
     "NO_ACCEPTED_ACTS": dict(acts=[_act()], journal={RATE: Decimal(1)}),
+    "NO_ACT_NUMBER": dict(acts=[_act(head=' numberFrom="file"')]),
     "ESTIMATE_TOTAL_APART": dict(gge=_official(total="15000"), acts=[_act()]),
     "NO_ACT_DATE": dict(acts=[_act("1", "60"), _act("2", "60")]),
     "FIGURE_NOT_READ": dict(gge=_estimate().replace("/>", ' K="1.15"/>'), acts=[_act()]),

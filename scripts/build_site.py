@@ -303,7 +303,7 @@ def svg_returned(width: int = 1152) -> str:
         f"7,1{NBSP}млрд{NBSP}₽</text>"
         f'<text x="{width}" y="80" font-size="18" fill="#394656" text-anchor="end">'
         "нарушений в дорожных контрактах</text></svg>"
-        '<p class="phone-only">В бюджет пришли 794 млн ₽ из этих 7,1 млрд ₽.</p>'
+        '<p class="phone-only">В бюджет пришли 794 млн ₽.</p>'
     )
 
 

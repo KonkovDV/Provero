@@ -96,7 +96,5 @@ def test_the_readme_table_shows_the_answers_of_this_program(
         assert [row[0] for row in found] == [kind], name
         answers[name] = found[0][1]
 
-    assert rows.pop("Повторный акт") == "оплату остановить"
-    assert answers.pop("Повторный акт") == "0.00"
     for name, answer in answers.items():
         assert rows[name].startswith(f"{_rub(Decimal(answer))} ₽"), (name, answer, rows[name])
