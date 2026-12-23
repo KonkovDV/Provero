@@ -88,6 +88,7 @@ _SUBMODULES = frozenset(
         "onec_bridge",
         "order",
         "page",
+        "periods",
         "price_scale",
         "report_generator",
         "rules",

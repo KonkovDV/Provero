@@ -78,6 +78,8 @@ class ScaledAct(NamedTuple):
 _VAT_RATES = tuple(map(Decimal, (0, 5, 7, 10, 20, 22)))
 # A price before and after scaling.
 _Pair = tuple[Price, Price]
+# A sum of an act before and after scaling.
+_Sum = tuple[Decimal, Decimal]
 # Lines of one position: the price and the volume in base units.
 _Lines = Sequence[tuple[Price, Decimal]]
 
@@ -254,15 +256,15 @@ class PriceScale:
             total = _beside(after, self._gap(stated - before, allowance), storno=act.is_storno)
             asked.append((stated, total))
         if (stated := act.printed_gross) is not None:
-            base, base_after = asked[-1] if total is not None else asked[0]
-            tax, tax_after = act.declared_vat_rub, vat
-            if tax is None or tax_after is None:  # the total holds no VAT, or the VAT at the act's rate
+            base = asked[-1] if total is not None else asked[0]
+            if act.declared_vat_rub is not None and vat is not None:
+                compared = charged = [(base[0] + act.declared_vat_rub, base[1] + vat)]
+            else:  # the total holds no VAT, or the VAT at the act's rate
+                compared = _with_vat(base, (ZERO, due) if known else (ZERO,))
                 # Only 1C may know the rate, or the day of acceptance that makes 20 % of it 22 %.
-                rates = (ZERO, due) if known and due not in GENERAL_VAT_RATES else _VAT_RATES
-                taxes = [(vat_of(base, rate), vat_of(base_after, rate)) for rate in rates]
-                tax, tax_after = min(taxes, key=lambda pair: (stated - base - pair[0]).copy_abs())
-            gap = self._gap(stated - base - tax, LINE_ARITHMETIC_TOLERANCE_RUB)
-            gross = _beside(base_after + tax_after, gap, storno=act.is_storno)
+                fixed = known and due not in GENERAL_VAT_RATES
+                charged = compared if fixed else _with_vat(base, _VAT_RATES)
+            gross = self._gross(stated, compared, charged, storno=act.is_storno)
             asked.append((stated, gross))
         return ScaledAct(lines, total, vat, gross, max(asked))
 
@@ -270,6 +272,31 @@ class PriceScale:
         scaled = (gap * self._factor).quantize(KOPECK, rounding=ROUND_HALF_UP)
         beyond = min(gap.copy_abs(), scaled.copy_abs()) > tolerance
         return scaled if beyond else gap
+
+    def _gross(
+        self, stated: Decimal, compared: Sequence[_Sum], charged: Sequence[_Sum], *, storno: bool
+    ) -> Decimal:
+        """«Всего по акту»: accepted in the copy when the check accepts it in the act, and refused when not.
+
+        The check accepts what is beside one of the `compared` sums, and such a total stays beside the
+        same one. The sum without VAT goes first: at any rate that 1C may know it is among them. Any other
+        total was made of one of the `charged` sums and stays beside it. In the copy of an act of a few
+        roubles that may be beside a `compared` sum too: then the total goes to where none of them is."""
+        for before, after in compared:
+            if (stated - before).copy_abs() <= LINE_ARITHMETIC_TOLERANCE_RUB:
+                return _beside(after, stated - before, storno=storno)
+
+        def beside(sums: Sequence[_Sum]) -> tuple[Decimal, Decimal]:
+            before, after = min(sums, key=lambda pair: (stated - pair[0]).copy_abs())
+            return after, self._gap(stated - before, LINE_ARITHMETIC_TOLERANCE_RUB)
+
+        accepted = [after for _, after in compared]
+        for sums in (charged, compared):
+            total = _beside(*beside(sums), storno=storno)
+            if all((total - after).copy_abs() > LINE_ARITHMETIC_TOLERANCE_RUB for after in accepted):
+                return total
+        gap = beside(compared)[1].copy_abs()
+        return min(accepted) - gap if storno else max(accepted) + gap
 
     def _vat(self, stated: Decimal, before: Decimal, after: Decimal, due: Decimal) -> tuple[Decimal, Decimal]:
         """The VAT row as a tax and a gap from it: the tax is at the rate the row was charged at, or,
@@ -327,6 +354,12 @@ class _Place(NamedTuple):
     approved: _Pair
     price: Price
     volume: Decimal
+
+
+def _with_vat(base: _Sum, rates: Iterable[Decimal]) -> list[_Sum]:
+    """A sum with the VAT at each of the rates."""
+    before, after = base
+    return [(before + vat_of(before, rate), after + vat_of(after, rate)) for rate in rates]
 
 
 def _beside(worth: Decimal, gap: Decimal, *, storno: bool) -> Decimal:

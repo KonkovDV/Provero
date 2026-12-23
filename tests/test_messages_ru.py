@@ -117,6 +117,11 @@ IN_BRACES = {
         "table.where(i)": "Estimate table смета.csv, row 7",
         "_COLUMNS[kind][1]": "cost",
     },
+    "journal_table.py": {
+        "apart": "'Кол-во' is 1000 and the other columns come to 200",
+        "doubt": "'Кол-во' is 1000 and the other columns come to 200: name what it is of",
+        "where": "KS-6a journal журнал.csv, row 7",
+    },
     "lot.py": {
         "rates.day": "2026-12-23",
         "registered": "2026-12-22",

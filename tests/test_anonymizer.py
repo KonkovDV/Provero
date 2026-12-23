@@ -225,21 +225,25 @@ def test_an_act_without_a_number_gets_one_in_the_copy(tmp_path: Path) -> None:
     assert files["act_001.csv"].splitlines()[:2] == ["Акт № АКТ-0001", HEAD]
 
 
-def test_the_journal_keeps_its_volumes_and_loses_its_money_and_names(tmp_path: Path) -> None:
+def test_the_copy_of_a_journal_is_the_works_and_their_volumes(tmp_path: Path) -> None:
+    # Neither names, nor money, nor the months: beside shifted dates they would give the shift away.
     journal = [
-        *("Подрядчик: ООО «Ромашка»;;;;;;;", "Шифр;Наименование;Ед.;Цена;Выполнено;;Стоимость, руб.;"),
-        *(";;;;ноябрь;декабрь;ноябрь;декабрь", "GESN-01;Бетон;м3;3250;500;495;1625000;1608750"),
-        "Сдал;Иванов И. И.;;;;;;",
+        "Подрядчик: ООО «Ромашка»;;;;;;;;",
+        "№ по смете;Шифр;Наименование;Ед.;Цена;Выполнено;;Стоимость, руб.;",
+        ";;;;;на 01.12.2025;декабрь 2025;ноябрь;декабрь",
+        "1;2;3;4;5;6;7;8;9",
+        "Раздел 1. Фундаменты;;;;;;;;",
+        "1;GESN-01;Бетон, прораб Кузнецов Олег;м3;3250;500;495;1625000;1608750",
+        "Сдал;Иванов И. И.;;;;;;;",
     ]
     _, files = _package(tmp_path, [TITLE, HEAD, WORK], journal=journal)
     assert files["ks6a.csv"].splitlines() == [
-        "Подрядчик: ОРГ-0001;;;;;;;",
-        "Шифр;Наименование;Ед.;Цена;Выполнено;;Стоимость, руб.;",
-        ";;;;ноябрь;декабрь;ноябрь;декабрь",
-        "GESN-01;Бетон;м3;2600.00;500;495;1300000.00;1287000.00",
-        "Сдал;ПОДПИСАНТ-0001;;;;;;",
+        "Журнал учёта выполненных работ (КС-6а)",
+        "Раздел;№ позиции по смете;Шифр;Наименование работ;Ед. изм.;Выполнено с начала строительства",
+        "1;1;GESN-01;Бетон, прораб ФИО-0001;м3;995",
     ]
-    assert [row.qty for row in load_tabular_ks6a(tmp_path / "copy" / "ks6a.csv")] == [995]
+    (row,) = load_tabular_ks6a(tmp_path / "copy" / "ks6a.csv")
+    assert (row.section, row.position, row.code, row.unit, row.qty) == ("1", "1", "GESN-01", "м3", 995)
 
 
 # ---- Files ------------------------------------------------------------------------------------------------

@@ -12,6 +12,8 @@ findings as the original, with every amount multiplied by the factor the custome
   file is the money the parser reads (`gge_parser.MONEY_FIELDS`), and the rows and columns of a table
   are the ones of `provero.act_table` and `provero.journal_table`. A table the check cannot read is
   refused here too: a cell that nobody recognized could keep a name or the true price.
+- Of a journal only the works and their volumes leave the customer: its months would give away by how
+  many days the dates are shifted.
 - A document's own identifiers are replaced on its root element (an estimate's object code and title,
   an act's number); a `code` deeper down is a public normative code (ГЭСН ...) and stays.
 - Hidden sheets, rows and columns of a workbook do not leave the customer.
@@ -51,8 +53,8 @@ from provero.gge_parser import (
     ACT_VAT_FIELDS,
     MONEY_FIELDS,
 )
-from provero.journal import Journal, journal_of_json
-from provero.journal_table import JournalTable, find_journal_table, journal_rows
+from provero.journal import Journal, JournalRow, journal_of_json
+from provero.journal_table import find_journal_table, journal_rows
 from provero.keys import act_key
 from provero.masking import ACT, Masker, is_inn, is_sum_alone, number
 from provero.order import in_order_of_events, number_order
@@ -62,7 +64,6 @@ from provero.spreadsheet import (
     SheetRow,
     parse_csv,
     read_xlsx_sheets,
-    row_number,
     values_only,
 )
 from provero.strict_json import loads_strict
@@ -155,6 +156,11 @@ _ESTIMATE_COST = "сметная (договорная) стоимость"
 # Under a «Сдал» / «Принял» label the captions stay; every position and name in the row is coded.
 _SIGNER_CAPTIONS = ("(", "м.п", "м. п")
 
+_JOURNAL_COLUMNS = (
+    *("Раздел", "№ позиции по смете", "Шифр", "Наименование работ", "Ед. изм."),
+    "Выполнено с начала строительства",
+)
+
 _Mask = Callable[[str], str]
 
 
@@ -200,15 +206,15 @@ def _read_act(name: str, raw: bytes) -> _Act:
     raise ValueError(f"Unsupported KS-2 anonymization format {suffix!r} (supported: .xml, .csv, .tsv, .xlsx)")
 
 
-def _read_journal(name: str, raw: bytes) -> tuple[JournalTable | None, Journal]:
-    """A journal as the check reads it, and its table, unless the file is JSON."""
+def _read_journal(name: str, raw: bytes) -> tuple[list[JournalRow] | None, Journal]:
+    """The rows of a journal, unless the file is JSON, and the journal as the check reads it."""
     suffix = Path(name).suffix
     if suffix.lower() == ".json":
         return None, journal_of_json(loads_strict(raw.decode("utf-8"), exact_fractions=True))
     if suffix.lower() in TABLE_SUFFIXES:
         sheets = read_xlsx_sheets(raw, hidden=True) if suffix.lower() == ".xlsx" else [parse_csv(raw)[0]]
-        table = find_journal_table(sheets, name)
-        return table, journal_rows(table, name)
+        rows = journal_rows(find_journal_table(sheets, name), name)
+        return rows, rows
     raise ValueError(
         f"Unsupported KS-6a anonymization format {suffix!r} (supported: .json, .csv, .tsv, .xlsx)"
     )
@@ -371,7 +377,8 @@ class ConstructionAnonymizer(Masker):
     ) -> list[list[str]]:
         """The rows of the act or the journal that the sheets hold, found the way the check finds it."""
         if journal:
-            return self._rows_of_journal(find_journal_table(sheets, file or "table"))
+            name = file or "table"
+            return self._journal_table(journal_rows(find_journal_table(sheets, name), name))
         table = find_act_table(map(values_only, sheets), file or "table")
         return self._act_rows(table, _open_act(table, file or "table"))
 
@@ -426,19 +433,14 @@ class ConstructionAnonymizer(Masker):
             if under and (amount := table.amount(i)) is not None:
                 put(i, table.total, scaled.part(amount))
 
-    def _rows_of_journal(self, table: JournalTable) -> list[list[str]]:
-        sheet, header = table.rows, table.header
-        out = self._rows_over_the_table(sheet, header)
-        masks = self._column_masks(header)
-        for column in table.volumes.columns:
-            masks[column] = self._figure_as_it_is
-        for i in range(header.last + 1, len(sheet)):
-            row = sheet[i]
-            out.append(self._masked_row(row, masks, layout=header.is_repeated_by(row)))
-        # What a person does not see stays behind, unless the journal is counted by it.
-        unseen = sheet.hidden_columns - {*table.volumes.columns, *table.columns_of_a_work.values()}
-        shown = [i for i in range(len(sheet)) if row_number(sheet, i) not in sheet.hidden_rows]
-        return [["" if c in unseen else cell for c, cell in enumerate(out[i])] for i in shown]
+    def _journal_table(self, journal: Sequence[JournalRow]) -> list[list[str]]:
+        """A journal as the works and what was done of each since the start."""
+        hidden = self.scrub_free_text
+        works = [
+            [*map(hidden, (row.section, row.position, row.code, row.name)), row.unit, format(row.qty, "f")]
+            for row in journal
+        ]
+        return [["Журнал учёта выполненных работ (КС-6а)"], list(_JOURNAL_COLUMNS), *works]
 
     def _column_masks(self, header: Header) -> dict[int, _Mask]:
         """How the cells of each column under the header are hidden."""
@@ -583,11 +585,11 @@ class ConstructionAnonymizer(Masker):
         copies_of_acts = [_read_act(name, text.encode("utf-8")) for _, name, text in copies[1:]]
         journal = journal_copy = None
         if ks6a_path is not None:
-            table, journal = _read_journal(ks6a_path.name, raw := ks6a_path.read_bytes())
-            if table is None:
+            rows, journal = _read_journal(ks6a_path.name, raw := ks6a_path.read_bytes())
+            if rows is None:
                 name, text = "ks6a.json", self.anonymize_ks6a_json_str(raw.decode("utf-8"))
             else:
-                name, text = "ks6a.csv", _csv(self._rows_of_journal(table))
+                name, text = "ks6a.csv", _csv(self._journal_table(rows))
             copies.append((ks6a_path, name, text))
             _, journal_copy = _read_journal(name, text.encode("utf-8"))
         known_copies = [self.code_for(ACT, act_id) for act_id in known_acts]
