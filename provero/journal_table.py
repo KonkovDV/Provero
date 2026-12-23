@@ -13,8 +13,6 @@ since the start. All of them come to one number a row.
 - «Выполнено» that names no time is the whole when it stands alone or comes to what the others say.
 - The volume of the estimate is not work done, and the volume of one period is not all of it: a journal
   that says no more is refused.
-- A journal goes on month by month, and by the time an act is checked it may hold the volumes of that act.
-  Then the caller names the day before which the volumes count (`Cut`).
 
 A volume that is lost here lets the same work be paid for twice. So nothing is passed over in silence: a
 row that has a volume and names no work, a hidden row with a volume, a column of figures whose caption
@@ -253,7 +251,7 @@ class Volumes:
     ) -> None:
         self.times = times
         self.columns = sorted(times)
-        self.shown = shown
+        self._shown = shown
         self._guessed = guessed
         self.whole = [k for k in self.columns if times[k].kind == WHOLE]
         self._unnamed = [k for k in self.columns if times[k].kind in (DONE, PLAIN)]
@@ -292,7 +290,7 @@ class Volumes:
         parts = sum((worth[k] for k in before), ZERO)
         if before and own != parts:
             raise _DoubtError(
-                f"{self.shown[node.column]!r} is {own:f} and the columns before it come to {parts:f}: "
+                f"{self._shown[node.column]!r} is {own:f} and the columns before it come to {parts:f}: "
                 f"name their year"
             )
 
@@ -306,7 +304,7 @@ class Volumes:
             return total
         if done and WHOLE in kinds:
             return max(own, total)
-        apart = f"{self.shown[column]!r} is {own:f} and the other columns come to {total:f}"
+        apart = f"{self._shown[column]!r} is {own:f} and the other columns come to {total:f}"
         raise _DoubtError(f"{apart}: name its time" if done else f"{apart}: name what it is of")
 
     def _plan(self, filled: tuple[int, ...]) -> tuple[list[_Node], tuple[int, ...]]:
@@ -344,7 +342,7 @@ class Volumes:
         pairs = ((a, b) for n, a in enumerate(columns) for b in columns[n + 1 :])
         one, other = next(pair for pair in pairs if pair[1] not in self._apart[pair[0]])
         return _DoubtError(
-            f"the captions {self.shown[one]!r} and {self.shown[other]!r} do not tell whether one volume "
+            f"the captions {self._shown[one]!r} and {self._shown[other]!r} do not tell whether one volume "
             f"is inside the other"
         )
 
@@ -383,67 +381,6 @@ def _standing(
             apart[one].add(other)
             apart[other].add(one)
     return holders, apart
-
-
-class Cut:
-    """The columns of a journal on the two sides of a day: what of a row was done before it.
-
-    «С начала строительства» takes in both sides, and the later columns are taken off it. So a volume that
-    nobody can place stays among the earlier ones, where it can only stop an act."""
-
-    def __init__(self, volumes: Volumes, day: date) -> None:
-        self.day = day
-        self._volumes = volumes
-        dated = {k: time for k, time in volumes.times.items() if time.dated}
-        ends = {k: time.end for k, time in dated.items() if time.kind in (SPAN, UNTIL, PERIOD)}
-        up_to = {k: end for k, end in ends.items() if dated[k].kind == UNTIL}
-        self._earlier = frozenset(k for k, end in ends.items() if end <= day)
-        self._later = frozenset(k for k, t in dated.items() if t.kind != UNTIL and t.start >= day)
-        self._up_to_it = frozenset(k for k, end in up_to.items() if end == day)
-        self._up_to_later = frozenset(k for k, end in up_to.items() if end > day)
-        self._parted = self._leaves_no_day_out([dated[k] for k in self._later], ends.values())
-
-    def _leaves_no_day_out(self, later: Iterable[Period], ends: Iterable[date]) -> bool:
-        """Whether the later columns take in all the time from the day to the last one the journal names."""
-        reached = self.day
-        for time in sorted(later, key=lambda time: time.start):
-            if time.start <= reached:
-                reached = date.max if time.kind == SINCE else max(reached, time.end)
-        return max(ends, default=date.max) <= reached
-
-    def of(self, stated: Mapping[int, Decimal]) -> Decimal:
-        """The volume of a row done before the day, out of the figures of its cells."""
-        whole, earlier, later = self._sums(stated)
-        if whole == earlier + later or self._up_to_it & stated.keys():
-            return earlier
-        if self._parted and whole >= later:
-            return whole - later
-        sides = self._earlier | self._later
-        column = next((k for k in sorted(stated) if stated[k] and k not in sides), min(stated))
-        raise _DoubtError(
-            f"{self._volumes.shown[column]!r} is {stated[column]:f}, and no column tells how much of it was "
-            f"done before {self.day}"
-        )
-
-    def _sums(self, stated: Mapping[int, Decimal]) -> tuple[Decimal, Decimal, Decimal]:
-        earlier, later = (
-            {k: stated[k] for k in stated if k in side} for side in (self._earlier, self._later)
-        )
-        return self._volumes.of(stated), self._volumes.of(earlier), self._volumes.of(later)
-
-    def beyond(self, stated: Mapping[int, Decimal]) -> set[int]:
-        """The columns that surely state work done on the day or after it."""
-        found = {k for k in self._later if stated.get(k)}
-        if up_to_later := {k for k in self._up_to_later if stated.get(k)}:
-            whole, earlier, _ = self._sums(stated)
-            found |= up_to_later if whole != earlier else set()
-        return found
-
-    def after(self, columns: Iterable[int]) -> date:
-        """The first of a month by which all that these columns state was done."""
-        ends = [t.end if t.kind != SINCE else self.day for t in map(self._volumes.times.__getitem__, columns)]
-        last = max(*ends, self.day + timedelta(days=1))
-        return last if last.day == 1 else (last.replace(day=1) + timedelta(days=32)).replace(day=1)
 
 
 def _volume_columns(header: Header, hidden: frozenset[int], file: str) -> Volumes:
@@ -672,19 +609,10 @@ _RATE = re.compile(r"\D{0,8}\d\d(?:-\d\d-\d{3}-\d\d|\.\d+\.\d\d\.\d\d-\d{4})")
 # ---- The rows ----------------------------------------------------------------------------------------------
 
 
-def journal_rows(
-    table: JournalTable, file: str, *, before: date | None = None, first_act: tuple[str, date] | None = None
-) -> list[JournalRow]:
-    """The rows of a journal: each work with its volume, in the unit the row or the caption states.
-
-    `before` leaves out what was done on that day and after it. Without it a journal that goes on into the
-    time of the acts under check is refused: `first_act` is the number of the earliest of them and the day
-    its works may have begun."""
+def journal_rows(table: JournalTable, file: str) -> list[JournalRow]:
+    """The rows of a journal: each work with its volume, in the unit the row or the caption states."""
     volumes, column = table.volumes, table.columns_of_a_work
     of_the_caption = _unit_of_the_captions(table, file)
-    done = volumes if before is None else Cut(volumes, before)
-    of_the_acts = Cut(volumes, first_act[1]) if first_act and before is None else None
-    of_their_time: set[int] = set()
     rows: list[JournalRow] = []
     section = ""
     for i in range(table.header.last + 1, len(table.rows)):
@@ -700,8 +628,7 @@ def journal_rows(
             raise ValueError(f"{where}: a volume of no named work")
         stated = {k: _quantity(cell, work) for k in volumes.columns if (cell := table.volume(row, k))}
         try:
-            qty = done.of(stated)
-            of_their_time |= of_the_acts.beyond(stated) if of_the_acts else set()
+            qty = volumes.of(stated)
         except _DoubtError as doubt:
             raise ValueError(f"{where}: {doubt}") from None
         if qty < ZERO:
@@ -713,20 +640,7 @@ def journal_rows(
                 )
             text["unit"] = of_the_caption
         rows.append(JournalRow(**{**text, "section": text["section"] or section}, qty=qty))
-    if first_act and of_the_acts and of_their_time:
-        captions = [volumes.shown[k] for k in sorted(of_their_time)]
-        raise ValueError(
-            f"KS-6a journal {file} has volumes of the time of the acts under check: "
-            f"{', '.join(map(repr, captions[:4]))}{', ...' if len(captions) > 4 else ''}, "
-            f"and act {first_act[0]!r} begins with {_month_or_day(first_act[1])}. Add --ks6a-before "
-            f"{_month_or_day(first_act[1])} to count what was done before it, or --ks6a-before "
-            f"{_month_or_day(of_the_acts.after(of_their_time))} when these acts are not in the journal yet"
-        )
     return rows
-
-
-def _month_or_day(day: date) -> str:
-    return f"{day:%Y-%m}" if day.day == 1 else day.isoformat()
 
 
 # «Выполнено, 100 м3», «Объём (м2)», «Принято в тоннах», «Выполнено м3».

@@ -20,7 +20,6 @@ ACT_VAT_FIELDS = ("vatTotal", "ndsTotal")
 ACT_SUM_FIELDS = ("actTotal",)
 ACT_GROSS_FIELDS = ("actTotalWithVat",)
 ACT_DATE_FIELDS = ("date", "actDate", "docDate")
-ACT_PERIOD_FIELDS = ("periodFrom",)  # the first day of «Отчетный период»
 ACT_NUMBER_FIELDS = ("actId", "id", "number")
 # «file»: the number is the name of the file, for the table gives none (provero/act_table.py).
 ACT_NUMBER_FROM_FIELDS = ("numberFrom",)
@@ -43,8 +42,8 @@ LINE_FIELDS = field_map(
 ACT_FIELDS = frozenset(LINE_FIELDS) | {
     name.lower()
     for names in (
-        *(ACT_NUMBER_FIELDS, ACT_NUMBER_FROM_FIELDS, ACT_TYPE_FIELDS, ACT_REF_FIELDS),
-        *(ACT_DATE_FIELDS, ACT_PERIOD_FIELDS, ACT_VAT_FIELDS, ACT_SUM_FIELDS, ACT_GROSS_FIELDS),
+        *(ACT_NUMBER_FIELDS, ACT_NUMBER_FROM_FIELDS, ACT_TYPE_FIELDS, ACT_REF_FIELDS, ACT_DATE_FIELDS),
+        *(ACT_VAT_FIELDS, ACT_SUM_FIELDS, ACT_GROSS_FIELDS),
     )
     for name in names
 }
@@ -124,13 +123,6 @@ class ParsedKS2Act:
     printed_total: Decimal | None = None  # «Итого» under the lines
     printed_gross: Decimal | None = None  # «Всего по акту»
     numbered: bool = True  # False when the act has no number of its own and goes by its file's name
-    period_from: date | None = None  # where its reporting period begins
-
-    @property
-    def works_since(self) -> date | None:
-        """The first day its works may be of: that of the reporting period, else of the month of its date."""
-        of_the_month = self.act_date.replace(day=1) if self.act_date else None
-        return min(filter(None, (self.period_from, of_the_month)), default=None)
 
     def says_the_same(self, other: ParsedKS2Act) -> bool:
         """Whether two acts of one number, however each spells it, are one document in two files."""
@@ -161,8 +153,6 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     )
     raw_date = attribute(root, *ACT_DATE_FIELDS)
     act_date = parse_act_date(raw_date, f"KS-2 act {act_id}") if raw_date and raw_date.strip() else None
-    raw_since = attribute(root, *ACT_PERIOD_FIELDS)
-    period_from = parse_act_date(raw_since, f"KS-2 act {act_id}") if raw_since and raw_since.strip() else None
     raw_sum, raw_gross = attribute(root, *ACT_SUM_FIELDS), attribute(root, *ACT_GROSS_FIELDS)
     printed_total = read_figure(raw_sum, f"{act_id}.actTotal", allow_negative=is_storno) if raw_sum else None
     printed_gross = (
@@ -223,7 +213,6 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
         printed_total=printed_total,
         printed_gross=printed_gross,
         numbered=attribute(root, *ACT_NUMBER_FROM_FIELDS) != "file",
-        period_from=period_from,
     )
 
 

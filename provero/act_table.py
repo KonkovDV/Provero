@@ -273,18 +273,15 @@ def _unfit(captions: Sequence[Caption]) -> str:
 @dataclass(frozen=True)
 class ActHeading:
     """The number and the date of an act as its heading writes them, «» where it has none, and the
-    cells they were read from; the day its reporting period begins, when the form states one."""
+    cells they were read from."""
 
     number: str = ""
     day: str = ""
     cells: tuple[tuple[int, int], ...] = ()
-    period_from: date | None = None
 
     def or_else(self, other: ActHeading) -> ActHeading:
         """This heading, and what it leaves empty out of another."""
-        cells = (*self.cells, *other.cells)
-        since = self.period_from or other.period_from
-        return ActHeading(self.number or other.number, self.day or other.day, cells, since)
+        return ActHeading(self.number or other.number, self.day or other.day, (*self.cells, *other.cells))
 
 
 _ACT_TITLE = re.compile(r"^\W*акт\b|\bакт о приемке")
@@ -314,9 +311,6 @@ _FORM_HEADING = re.compile(
     re.IGNORECASE,
 )
 _BLOCK = ("номер документа", "дата составления")
-_PERIOD = "отчетный период"  # over «с» and «по»
-# «01.01.2026 – 31.01.2026» in one cell; the dashes of 2026-01-01 part no days.
-_TO_ANOTHER_DAY = re.compile(r"\s(?:-|–|—|по)\s|(?<=\.\d{4})\s*[-–—]")
 
 
 def _block_heading(rows: Rows) -> ActHeading:
@@ -330,21 +324,8 @@ def _block_heading(rows: Rows) -> ActHeading:
             number, day = (cell_at(rows[r], c) for c in columns)
             if number or day:
                 cells = tuple((r, c) for c in columns if cell_at(rows[r], c))
-                since = _period_from(rows[r], labels, [caption_key(cell) for cell in rows[i + 1]])
-                return ActHeading("" if _WITHOUT_NUMBER.match(number) else number, day, cells, since)
+                return ActHeading("" if _WITHOUT_NUMBER.match(number) else number, day, cells)
     return ActHeading()
-
-
-def _period_from(row: Sequence[str], labels: Sequence[str], below: Sequence[str]) -> date | None:
-    """The first day of «Отчетный период» out of a row of the block: under «с», else under the caption."""
-    if _PERIOD not in labels:
-        return None
-    column = labels.index(_PERIOD)
-    column = below.index("с", column) if "с" in below[column:] else column
-    try:
-        return parse_form_date(_TO_ANOTHER_DAY.split(cell_at(row, column).strip(), maxsplit=1)[0], _PERIOD)
-    except ValueError:  # «январь 2026»: the date of the act tells the month
-        return None
 
 
 def _title_heading(rows: Rows, title_words: re.Pattern[str] = _ACT_TITLE) -> ActHeading:
@@ -396,7 +377,6 @@ def act_xml(table: ActTable, file: str, number: str = "") -> str:
         actType="STORNO" if is_correction else None,
         refActId=corrected if is_correction and corrected else None,
         date=day.isoformat() if day is not None else None,
-        periodFrom=table.heading.period_from.isoformat() if table.heading.period_from else None,
         vatTotal=total.get("vat"),
         actTotal=total.get("sum"),
         actTotalWithVat=total.get("gross"),
