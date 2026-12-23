@@ -143,6 +143,7 @@ JURY_FILES = {
     "PROVENANCE.md",
     "NOTICE.md",
     "SUPPORT.md",
+    "CHANGELOG.md",
     "integrations/1c/README.md",
     "docs/pilot_legal.md",
     "docs/RULES.md",
