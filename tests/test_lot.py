@@ -737,15 +737,16 @@ def test_the_document_shows_this_program(tmp_path: Path) -> None:
 # --- the same draw in 1C ------------------------------------------------------------------------------------
 
 
-def _in_1c(folder: Path, cases: Sequence[tuple[dict[str, Any], Rates | None]]) -> list[list[str]]:
-    """What integrations/1c/provero_lot.bsl answers about each lot, run in OneScript: a list it draws, a
-    drawn lot it checks. The rates come out of the base of 1C."""
+def _in_1c(folder: Path, cases: Sequence[tuple[dict[str, Any] | str, Rates | None]]) -> list[list[str]]:
+    """What integrations/1c/provero_lot.bsl answers about each lot or raw text, run in OneScript: a list
+    it draws, a drawn lot it checks. The rates come out of the base of 1C."""
     module = folder / "provero_lot.os"
     shutil.copyfile(ROOT / "integrations" / "1c" / "provero_lot.bsl", module)
     listing: list[dict[str, Any]] = []
     for number, (lot, rates) in enumerate(cases):
         path = folder / f"{number}.json"
-        path.write_text(json.dumps(lot, ensure_ascii=False), encoding="utf-8")
+        text = lot if isinstance(lot, str) else json.dumps(lot, ensure_ascii=False)
+        path.write_text(text, encoding="utf-8")
         of_the_base = {} if rates is None else {
             "day": rates.day.strftime("%Y%m%d"), **{name.lower(): rate for name, rate in rates.rub.items()}
         }  # fmt: skip
@@ -792,7 +793,7 @@ def test_1c_draws_the_same_positions_and_refuses_the_rest(tmp_path: Path) -> Non
         ("Список/ДатаРегистрации", "2026-11-22", True, "не подходят списку"),
         ("Список/ДатаРегистрации", "2026-12-18", True, "Будни без курсов"),
         ("Список/Позиции/0/СуммаНаСловеРуб", 1200000, True, "Вместо текста"),
-        ("Список/Позиции/1", "работа", True, "Поля позиции"),
+        ("Список/Позиции/1", "работа", True, "Поля в перечне Позиции"),
         ("Список/Комментарий", "после", True, "Поля списка"),
         ("Список", ..., True, "Поля файла"),
         ("Жребий/ПозицииКОбмеру", [1, 2], True, "следуют другие позиции"),
@@ -807,6 +808,21 @@ def test_1c_draws_the_same_positions_and_refuses_the_rest(tmp_path: Path) -> Non
     refused = _in_1c(tmp_path, [(_changed(path, value, sealed=s), RATES) for path, value, s, _ in wrong])
     for (path, value, _, reason), answer in zip(wrong, refused, strict=True):
         assert answer[0] == "0" and reason in answer[3], (path, value, answer)
+
+    # The reader of 1C takes the last of two fields with one name and stops where the first object ends.
+    drawn_text = json.dumps(DRAWN, ensure_ascii=False)
+    texts = [
+        (drawn_text.replace("{", '{"ВерсияПрограммы": "0", ', 1), "записано дважды"),
+        (drawn_text + drawn_text, "что-то кроме жребия"),
+        (drawn_text + " " * 8 * 1024 * 1024, "длиннее 8 МиБ"),
+        ("", "Текст файла пуст"),
+        ("[]", "Это не файл жребия"),
+    ]
+    for (raw, reason), answer in zip(
+        texts, _in_1c(tmp_path, [(raw, RATES) for raw, _ in texts]), strict=True
+    ):
+        assert not verify_lot_independently(raw).ok
+        assert answer[0] == "0" and reason in answer[3], (raw[:60], answer)
 
 
 @pytest.mark.skipif(not ONESCRIPT, reason="OneScript (oscript) is not installed here")

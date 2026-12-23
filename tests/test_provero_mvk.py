@@ -811,7 +811,7 @@ def test_f11_1c_distinct_statuses_and_tamper_detection() -> None:
 
 
 def _canonical_json_as_1c_writes_it(value: object) -> str:
-    """КаноническийJSONЗначение() of provero_client.bsl: Формат(Число, "ЧРД=.; ЧГ=0; ЧН=0") writes
+    """ТекстЗначения() of provero_client.bsl: Формат(Число, "ЧРД=.; ЧГ=0; ЧН=0") writes
     a decimal without exponent or trailing zeros, keys go in code-point order."""
     if value is None:
         return "null"

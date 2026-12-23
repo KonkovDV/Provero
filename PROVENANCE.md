@@ -35,6 +35,7 @@
 | Что | Откуда решения |
 | :--- | :--- |
 | [integrations/1c/provero_client.bsl](integrations/1c/provero_client.bsl), [tests/test_onec_bsl.py](tests/test_onec_bsl.py) | Модуль написан с нуля. Приём — выполнять код 1С в OneScript при каждом изменении — из интеграций с 1С в проектах основателя. |
+| [scripts/lint_bsl.py](scripts/lint_bsl.py) | Код новый, анализатор — [BSL Language Server](https://github.com/1c-syntax/bsl-language-server) сообщества разработчиков 1С. |
 | [reliability_lab/](reliability_lab/): [packages.py](reliability_lab/packages.py), [oracle.py](reliability_lab/oracle.py), [properties.py](reliability_lab/properties.py), [small.py](reliability_lab/small.py), [mutation.py](reliability_lab/mutation.py), [differential.py](reliability_lab/differential.py), [scale.py](reliability_lab/scale.py), [speed.py](reliability_lab/speed.py), [runner.py](reliability_lab/runner.py) | Написано с нуля: случайные пакеты, вторая реализация правил по формулам, обещания программы как проверки, полный перебор маленьких пакетов, внесение ошибок в ядро, сверка версий, время и скорость. Граница интервала Уилсона — из `KonkovDV/AeroBIM` (`study_design.py`). |
 | [schemas/](schemas/) | JSON-схемы протокола и сводки доказательств — по образцу `KonkovDV/Kontur` (`contracts/schemas/`). |
 | [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md), [BANNED_CLAIMS.txt](BANNED_CLAIMS.txt), [evidence.json](evidence.json), `scripts/lint_claims.py`, `scripts/build_evidence.py` | Правило «каждое число можно воспроизвести» — из `KonkovDV/Mandat`, `KonkovDV/SynAPS-ProgramPlan` и `KonkovDV/Etalon`; общий запрет заявлений о точности — из `KonkovDV/Kontur` (`check_claims.py`), код новый. |
@@ -54,5 +55,6 @@ QR-код со ссылкой на сайт (`site/assets/qr-provero.svg`, по�
 
 * **Ядро:** только стандартная библиотека Python.
 * **Проверки и CI:** `pytest`, `ruff`, `mypy`, `bandit`, `setuptools`; для сайта — `playwright` и `axe-core`, для аудита зависимостей — `pip-audit` и `cyclonedx-bom`. Версии и хеши закреплены в [requirements/](requirements/) и [scripts/package-lock.json](scripts/package-lock.json), в поставку эти программы не входят.
+* **Модули 1С:** OneScript 2.2.1 выполняет их (MPL-2.0), BSL Language Server 1.0.7 проверяет код (LGPL-3.0). Оба закреплены по SHA-256, работают только в проверках и в поставку не входят.
 * **Сайт:** странице демо нужен Pyodide (CPython в WebAssembly, MPL-2.0), закреплённый там же; условия — в [NOTICE.md](NOTICE.md).
 * **Контейнер:** `python:3.12-slim`, закреплён по SHA-256 в [Dockerfile](Dockerfile).

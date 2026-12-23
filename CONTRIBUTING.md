@@ -55,11 +55,17 @@
     каждый изменившийся ответ должна дать и эталонная модель. Отчёт — в
     `reliability_lab/reports/differential/`.
 
+15. Модули на языке 1С (`integrations/1c/*.bsl`) проходят анализатор BSL Language Server с настройками по
+    умолчанию без единого замечания: `make bsl`. Замечание снимают правкой кода, настройки анализатора остаются
+    как есть. Всё, что отклоняет `provero/notary.py`, отклоняет и модуль, а пример кода на странице или на слайде
+    выполняет `tests/test_onec_bsl.py`.
+
 ## Проверки перед отправкой
 
 ```bash
 pip install -e ".[dev]"
 make check        # ruff, mypy, bandit, pytest, тест-стенд, evidence.json, утверждения, стиль
+make bsl          # модули 1С: BSL Language Server, настройки по умолчанию (нужна Java 21)
 make site-check   # сборка сайта, запрещённые утверждения в _site, браузер на 8 ширинах и в 2 темах, axe
 make differential BASE=<ревизия>  # те же входы через прежнюю и эту версию: ответы совпадают байт в байт
 python scripts/check_links.py && python scripts/check_repo.py && python scripts/check_application.py

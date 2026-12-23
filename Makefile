@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: astra-check astra-image scale speed differential mutation install install-site check lint types security test bench lab-report evidence evidence-update claims ai-demo ai-replay \
+.PHONY: astra-check astra-image scale speed differential mutation install install-site check lint types security test bench bsl lab-report evidence evidence-update claims ai-demo ai-replay \
 	site site-check examples deck submission docker-smoke hooks clean
 
 # Tools only from hash-pinned locks, the package itself on top without dependencies (requirements/README.md).
@@ -31,6 +31,12 @@ security:
 # A text read or written without its encoding is an error here: on Windows it would be cp1252.
 test:
 	$(PYTHON) -X warn_default_encoding -W error::EncodingWarning -m pytest
+
+# The modules for 1C against the development standards of 1C: BSL Language Server on its default settings, one
+# remark is a failure. Needs Java 21. The jar is downloaded once to var/ and compared with its pinned SHA-256;
+# BSL_JAR=<file> takes one that is there already.
+bsl:
+	$(PYTHON) scripts/lint_bsl.py $(if $(BSL_JAR),--jar $(BSL_JAR))
 
 # The 1 050-case lab with CI gates; the committed report is left alone (see lab-report).
 bench:
