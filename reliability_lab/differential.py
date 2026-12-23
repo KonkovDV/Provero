@@ -848,6 +848,11 @@ def _int(count: int) -> str:
     return f"{count:,}".replace(",", "\u00a0")
 
 
+def _on(count: int, one: str, many: str) -> str:
+    """The case a count asks for after «на»: «2 481 входе», «104 входах»."""
+    return f"{_int(count)} {one if count % 10 == 1 and count % 100 != 11 else many}"
+
+
 def _command(report: dict[str, Any]) -> str:
     """The command that repeats the run, an option of its own on a line when there are many."""
     options = ["--reference-model"] if report.get("model_agrees") is not None else []
@@ -866,13 +871,13 @@ def _model_verdict(report: dict[str, Any]) -> str:
         report["explained"] + report["mixed"],
     )
     text = (
-        f"Изменились ответы на {_int(changed)} входах, в {_int(words)} из них — только слова или порядок "
-        f"находок. Новые ответы на {_int(asked)} пакетах пересчитала независимая модель "
+        f"Изменились ответы на {_on(changed, 'входе', 'входах')}, в {_int(words)} из них — только слова или порядок "
+        f"находок. Новые ответы на {_on(asked, 'пакете', 'пакетах')} пересчитала независимая модель "
         f"(`reliability_lab/oracle.py`): совпали {_int(agrees)}."
     )
     if others:
         text += (
-            f" Ещё {others} входов несут ожидаемые находки или ошибки: "
+            f" Ожидаемые находки или ошибки есть ещё на {_on(others, 'входе', 'входах')}: "
             + ", ".join(f"`{t}`" for t in report["expect"] or [])
             + "."
         )
@@ -897,12 +902,12 @@ def render_markdown(report: dict[str, Any]) -> str:
         verdict = _model_verdict(report)
     elif report["unexplained"] == 0:
         verdict = (
-            f"Изменились ответы на {report['differences']} входах, и в каждом из них {found} есть в новой "
+            f"Изменились ответы на {_on(report['differences'], 'входе', 'входах')}, и в каждом из них {found} есть в новой "
             "версии или был в прежней; остальные результаты и ошибки совпали байт в байт."
         )
     else:
         verdict = (
-            f"Изменились ответы на {report['differences']} входах, из них без {without} — "
+            f"Изменились ответы на {_on(report['differences'], 'входе', 'входах')}, из них без {without} — "
             f"{report['unexplained']}: {', '.join(report['first_unexplained'])}."
             if expect
             else f"Расхождений: {report['differences']}. Первые: {', '.join(report['first_unexplained'])}."
