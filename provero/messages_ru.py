@@ -640,6 +640,20 @@ _RULES: tuple[_Wording, ...] = tuple(
             "{file}, строка {row}: {reason}",
         ),
         (
+            rf"^(?P<column>{_Q}) is (?P<own>{_NUM}), and no column tells how much of it was done before "
+            r"(?P<day>\S+)$",
+            "в графе {column} стоит {own}, и по графам не видно, сколько из этого сделано до {day}. Разделите "
+            "объём по месяцам или дайте журнал на этот день",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) has volumes of the time of the acts under check: (?P<columns>.+), "
+            rf"and act (?P<act>{_Q}) begins with (?P<begins>\S+)\. Add --ks6a-before (?P<before>\S+) to count what "
+            r"was done before it, or --ks6a-before (?P<after>\S+) when these acts are not in the journal yet$",
+            "в журнале КС-6а {file} уже записано время проверяемых актов: {columns}, а акт {act} начинается с "
+            "{begins}. Добавьте ключ --ks6a-before {before}, чтобы взять только сделанное раньше, или "
+            "--ks6a-before {after}, если этих актов в журнале нет",
+        ),
+        (
             rf"^the captions (?P<column>{_Q}) and (?P<columns>{_Q}) do not tell whether one volume is inside "
             r"the other$",
             "из заголовков {column} и {columns} не видно, входит ли один объём в другой. Допишите в них сроки "

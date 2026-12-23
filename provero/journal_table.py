@@ -717,7 +717,7 @@ def journal_rows(
         captions = [volumes.shown[k] for k in sorted(of_their_time)]
         raise ValueError(
             f"KS-6a journal {file} has volumes of the time of the acts under check: "
-            f"{', '.join(map(repr, captions[:4]))}{f' and {len(captions) - 4} more' if len(captions) > 4 else ''}, "
+            f"{', '.join(map(repr, captions[:4]))}{', ...' if len(captions) > 4 else ''}, "
             f"and act {first_act[0]!r} begins with {_month_or_day(first_act[1])}. Add --ks6a-before "
             f"{_month_or_day(first_act[1])} to count what was done before it, or --ks6a-before "
             f"{_month_or_day(of_the_acts.after(of_their_time))} when these acts are not in the journal yet"
