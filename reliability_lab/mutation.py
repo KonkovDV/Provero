@@ -306,16 +306,19 @@ def _judge(numbered: tuple[int, Mutant]) -> tuple[int, str]:
     for name in [name for name in sys.modules if name.split(".")[0] in ("provero", "reliability_lab")]:
         del sys.modules[name]
     sys.meta_path.insert(0, _Swapped(f"provero.{mutant.module}", mutant.source))
-    signal.signal(signal.SIGALRM, _stop)
+    if sys.platform != "win32":
+        signal.signal(signal.SIGALRM, _stop)
     if mutant.module not in OWN_TESTS:
-        signal.alarm(SECONDS)
+        if sys.platform != "win32":
+            signal.alarm(SECONDS)
         try:
             for said, expected in zip(_answers(pickle.loads(packages)), right, strict=True):  # noqa: S301  # nosec B301
                 if said != expected:
                     return number, "packages"
         except (Exception, _TooLong):  # whatever it is, a check that breaks down is noticed
             return number, "packages"
-    signal.alarm(SECONDS)
+    if sys.platform != "win32":
+        signal.alarm(SECONDS)
     try:
         return number, "tests" if _tests_fail(OWN_TESTS.get(mutant.module, TESTS)) else "nobody"
     except _TooLong:

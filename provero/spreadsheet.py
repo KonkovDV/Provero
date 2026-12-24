@@ -33,6 +33,8 @@ from datetime import date, timedelta
 from decimal import Context, Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
+from provero.strict_xml import MAX_XML_DEPTH, xml_depth_exceeds
+
 if TYPE_CHECKING:
     import zipfile
 
@@ -211,9 +213,12 @@ def _safe_xml_from_bytes(data: bytes) -> ET.Element:
         raise ValueError("Disallowed DOCTYPE/ENTITY inside XLSX XML part")
     # DOCTYPE/ENTITY were rejected above after the streaming byte cap.
     try:
-        return ET.fromstring(text)  # nosec B314
+        root = ET.fromstring(text)  # nosec B314
     except ET.ParseError as exc:
         raise ValueError(f"Malformed XML inside XLSX: {exc}") from exc
+    if xml_depth_exceeds(root):
+        raise ValueError(f"XML nesting exceeds safety limit ({MAX_XML_DEPTH} levels)")
+    return root
 
 
 def _local(node: ET.Element) -> str:
@@ -266,17 +271,16 @@ def _read_xlsx_archive(raw: bytes, hidden: bool) -> list[Sheet]:
             raise ValueError(f"XLSX archive exceeds entry count limit ({MAX_XLSX_ENTRIES})")
         # Two parts of one name (Office compares part names without case): Excel may show one and
         # the check would read the other, the last one in the archive.
-        seen_parts: set[str] = set()
+        parts_by_lower: dict[str, str] = {}
         for info in infos:
             part = info.filename.lower()
-            if part in seen_parts:
+            if part in parts_by_lower:
                 raise ValueError(f"XLSX workbook holds two parts named {info.filename!r}")
-            seen_parts.add(part)
-
-        names = set(zf.namelist())
+            parts_by_lower[part] = info.filename
 
         def part_root(part: str) -> ET.Element | None:
-            return _safe_xml_from_bytes(_read_zip_member_limited(zf, part, budget)) if part in names else None
+            actual = parts_by_lower.get(part.lower())
+            return _safe_xml_from_bytes(_read_zip_member_limited(zf, actual, budget)) if actual else None
 
         strings = part_root("xl/sharedStrings.xml")
         styles = part_root("xl/styles.xml")
@@ -284,20 +288,24 @@ def _read_xlsx_archive(raw: bytes, hidden: bool) -> list[Sheet]:
         book = _Book(
             [
                 "".join(t.text or "" for t in si.iter() if _local(t) == "t")
-                for si in (strings.iter() if strings is not None else ())
+                for si in (strings if strings is not None else ())
                 if _local(si) == "si"
             ],
             _number_formats(styles) if styles is not None else {},
             _day_zero(workbook),
         )
-        listed = _listed_sheets(workbook, part_root("xl/_rels/workbook.xml.rels"), names)
+        listed = _listed_sheets(workbook, part_root("xl/_rels/workbook.xml.rels"), parts_by_lower)
         if listed is not None and all(unseen for _, _, unseen in listed):
             raise ValueError("XLSX workbook has no visible worksheet")
         found = [sheet for sheet in listed or () if hidden or not sheet[2]] or [
-            ("", part, False)
-            for part in sorted(
-                (n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")),
-                key=lambda n: (len(n), n),  # sheet2 before sheet10
+            ("", actual, False)
+            for low, actual in sorted(
+                (
+                    (low, actual)
+                    for low, actual in parts_by_lower.items()
+                    if low.startswith("xl/worksheets/sheet") and low.endswith(".xml")
+                ),
+                key=lambda item: (len(item[0]), item[0]),  # sheet2 before sheet10
             )
         ]
         if not found:
@@ -320,7 +328,7 @@ def _day_zero(workbook: ET.Element | None) -> date:
 
 
 def _listed_sheets(
-    book: ET.Element | None, rels: ET.Element | None, names: set[str]
+    book: ET.Element | None, rels: ET.Element | None, parts_by_lower: Mapping[str, str]
 ) -> list[tuple[str, str, bool]] | None:
     """The names and parts of the worksheets in the workbook's tab order, each with whether it is hidden;
     None if the file has no workbook part to say (then every worksheet is read, by its number)."""
@@ -337,9 +345,10 @@ def _listed_sheets(
         if _local(sheet) != "sheet":
             continue
         rel_id = next((v for k, v in sheet.attrib.items() if k.rsplit("}", 1)[-1] == "id"), "")
-        if targets.get(rel_id) in names:
+        actual = parts_by_lower.get(targets.get(rel_id, "").lower())
+        if actual is not None:
             unseen = sheet.attrib.get("state", "visible") != "visible"
-            sheets.append((sheet.attrib.get("name", ""), targets[rel_id], unseen))
+            sheets.append((sheet.attrib.get("name", ""), actual, unseen))
     return sheets
 
 

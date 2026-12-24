@@ -85,6 +85,15 @@ def _require_bool(raw: Any, field_name: str) -> bool:
     return raw
 
 
+def _parse_confidence(raw: Any, field_name: str = "charter_extraction_confidence") -> float:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        raise ValueError(f"Invalid decimal for {field_name}: {raw!r}")
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise ValueError(f"Invalid decimal for {field_name}: {raw!r}") from exc
+
+
 # RFC 2104, section 3: an HMAC key shorter than the hash output (32 bytes for SHA-256) weakens it, and
 # a word such as «demo-key» is found by trying a dictionary against one signed protocol. The rule is
 # for keys that sign: an older, shorter key still verifies the protocols it signed.
@@ -673,7 +682,7 @@ def _mandat(args: argparse.Namespace) -> int:
         second_signature_present=_require_bool(
             raw_pkg["second_signature_present"], "second_signature_present"
         ),
-        charter_extraction_confidence=float(raw_pkg.get("charter_extraction_confidence", 1.0)),
+        charter_extraction_confidence=_parse_confidence(raw_pkg.get("charter_extraction_confidence", 1.0)),
         check_date=check_dt,
     )
     contract = WDLContract(

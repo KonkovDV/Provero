@@ -1158,6 +1158,10 @@ _RULES: tuple[_Wording, ...] = tuple(
             "это не файл курсов Банка России на день (XML_daily.asp)",
         ),
         (r"^The rate of (?P<name>\S+) must be above zero$", "курс {name} должен быть больше нуля"),
+        (
+            r"^The rate of (?P<name>\S+) is not an official rate$",
+            "курс {name} не похож на официальный курс Банка России",
+        ),
         (r"^The file of rates has no (?P<names>.+)$", "в файле курсов нет: {names}"),
         (
             r"^The file has a field missing, extra or of another type$",

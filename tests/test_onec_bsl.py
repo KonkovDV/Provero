@@ -293,6 +293,9 @@ def test_1c_compares_the_files_it_keeps_with_the_contract_and_the_act(tmp_path: 
     assert act != checked["КонтрольнаяСуммаАктаSHA256"]
 
     kept = _to_pay(protocol, СметаSHA256=estimate, АктSHA256=act)
+    without_file_sha = dict(protocol)
+    without_file_sha.pop("КонтрольнаяСуммаФайлаСметыSHA256", None)
+    without_file_sha = _reseal(without_file_sha, KEY)
     got = _run(
         tmp_path,
         [
@@ -302,11 +305,20 @@ def test_1c_compares_the_files_it_keeps_with_the_contract_and_the_act(tmp_path: 
                 ("another_estimate", {"СметаSHA256": journal}),
                 ("another_act", {"АктSHA256": journal}),
             )
+        ]
+        + [
+            {
+                "name": "legacy_mismatch",
+                "protocol": without_file_sha,
+                "key": KEY,
+                "act": _to_pay(without_file_sha, СметаSHA256=journal),
+            }
         ],
     )
     assert got["kept"] == ("1", "1", ""), got
     assert got["another_estimate"][:2] == got["another_act"][:2] == ("0", "0"), got
     assert "другой смете" in got["another_estimate"][2] and "другой файл акта 3" in got["another_act"][2]
+    assert got["legacy_mismatch"][:2] == ("0", "0") and "другой смете" in got["legacy_mismatch"][2], got
 
 
 def test_every_protocol_of_the_program_is_accepted_and_only_a_verified_one_pays(tmp_path: Path) -> None:

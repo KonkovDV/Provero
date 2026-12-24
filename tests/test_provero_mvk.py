@@ -1547,6 +1547,22 @@ def test_n07_cli_signing_key_file_removes_cli_secret_and_strict_bool_mandat(tmp_
     )
     rc_mandat = cli_main(["mandat", "--package", str(bad_mandat)])
     assert rc_mandat == 1
+    # Non-numeric charter_extraction_confidence (null, bool, list) must fail as input error, not TypeError.
+    base_mandat = {
+        "inn": VALID_INN,
+        "company_status": "ACTIVE",
+        "transaction_amount_rub": "100000",
+        "mchd_valid_signature": True,
+        "mchd_chain_continuous": True,
+        "mchd_subdelegation_used": False,
+        "charter_allows_subdelegation": True,
+        "second_signature_present": False,
+    }
+    for bad_conf in (None, True, []):
+        bad_mandat.write_text(
+            json.dumps({**base_mandat, "charter_extraction_confidence": bad_conf}), encoding="utf-8"
+        )
+        assert cli_main(["mandat", "--package", str(bad_mandat)]) == 1
 
 
 def test_n08_onec_bridge_empty_key_require_hmac_and_replay_window() -> None:
@@ -1589,6 +1605,11 @@ def test_n08_onec_bridge_empty_key_require_hmac_and_replay_window() -> None:
         True,
         "OK",
     )
+    upper_sha = {
+        **signed,
+        "КонтрольнаяСуммаПротоколаSHA256": signed["КонтрольнаяСуммаПротоколаSHA256"].upper(),
+    }
+    assert verify_1c_protocol(upper_sha, signing_key=b"secret-key") == (True, "OK")
 
     # Tampered stale timestamp fails freshness check (even if checksum is recomputed)
     stale = dict(signed)
