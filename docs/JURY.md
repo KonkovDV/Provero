@@ -4,7 +4,7 @@
 
 ## Путь на 10 минут
 
-1. Презентация: [для Академии](https://konkovdv.github.io/Provero/pitch.html) или [для «1С / AI StartUP Challenge»](https://konkovdv.github.io/Provero/pitch-1c.html).
+1. Презентация: [для Академии](https://konkovdv.github.io/Provero/pitch.html) или [для «1С / AI StartUP Challenge»](https://konkovdv.github.io/Provero/pitch-1c.html) ([техническое приложение](https://konkovdv.github.io/Provero/pitch-1c-tech.html)).
 2. [Демо в браузере](https://konkovdv.github.io/Provero/demo.html): сама программа проверяет демо-акт или ваши файлы на вашем компьютере.
 3. [Попробуйте завысить акт](https://konkovdv.github.io/Provero/lot.html): вы играете за подрядчика, а что измерить на объекте, выбирает жребий. Доказательство и пример, который можно повторить, — в [документе о жребии](LOT.md).
 4. [Образец отчёта](../examples/sample_shadow_audit_report.md) для финансового директора.
@@ -103,7 +103,7 @@ python -m reliability_lab.runner --enforce-gates --out-dir var/bench
 | Интеграция с платформой и продуктами 1С | слайд 10; [как 1С принимает протокол](../integrations/1c/README.md); у анализатора кода 1С к обоим модулям ноль замечаний, повторить — `make bsl` |
 | Как продукт усиливает решения 1С | слайд 10; [трудные вопросы, раздел «ИИ и 1С»](QUESTIONS.md) |
 | Включение в экосистему 1С | слайды 10 и 13 |
-| Безопасность, данные, качество, масштабируемость и промышленная готовность | слайд 11 и [техническое приложение](../academy/3-other-programs/1c-ai-challenge/provero-1c-tech-appendix.pdf); [проверка на Astra Linux 1.8](../scripts/astra_check.sh), [большие акты](../reliability_lab/reports/SCALE_REPORT.md), [скорость вызова из 1С](../reliability_lab/reports/SPEED_REPORT.md), [тест-стенд и сверки версий](../reliability_lab/README.md), [SECURITY.md](../SECURITY.md), [справка для службы безопасности](pilot_security_brief.md), [отчёт тест-стенда](../reliability_lab/reports/BENCHMARK_REPORT.md), [отчёт замера модуля подсказок](../reliability_lab/reports/AI_MATCHING_REPORT.md) |
+| Безопасность, данные, качество, масштабируемость и промышленная готовность | слайд 11 и [техническое приложение](https://konkovdv.github.io/Provero/pitch-1c-tech.html) ([PDF](../academy/3-other-programs/1c-ai-challenge/provero-1c-tech-appendix.pdf)); [проверка на Astra Linux 1.8](../scripts/astra_check.sh), [большие акты](../reliability_lab/reports/SCALE_REPORT.md), [скорость вызова из 1С](../reliability_lab/reports/SPEED_REPORT.md), [тест-стенд и сверки версий](../reliability_lab/README.md), [SECURITY.md](../SECURITY.md), [справка для службы безопасности](pilot_security_brief.md), [отчёт тест-стенда](../reliability_lab/reports/BENCHMARK_REPORT.md), [отчёт замера модуля подсказок](../reliability_lab/reports/AI_MATCHING_REPORT.md) |
 
 ## Словарик
 

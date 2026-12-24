@@ -836,7 +836,7 @@ def build_info() -> dict[str, str]:
 
 def page_list(root: str) -> str:
     items = "\n".join(
-        f'      <li><a href="{root}{"" if name == "index.html" else name}">{label}</a></li>'
+        f'      <li><a href="{(root or "./") if name == "index.html" else root + name}">{label}</a></li>'
         for name, label in PAGES
     )
     return f'    <ul class="footer-list">\n{items}\n    </ul>'
@@ -1039,6 +1039,9 @@ def check_local_links(out: Path) -> list[str]:
     problems = []
     for page, parser in pages.items():
         for link in parser.links:
+            if not link:
+                problems.append(f"{page.relative_to(out).as_posix()}: empty href/src attribute")
+                continue
             parts = urlsplit(link)
             blob = f"{REPO}/blob/main/"
             if link.startswith(blob):  # a document of the repository: it must exist in this commit
@@ -1144,6 +1147,10 @@ def build(out: Path) -> dict[str, str]:
     (out / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"{urls}\n</urlset>\n",
+        encoding="utf-8",
+    )
+    (out / "robots.txt").write_text(
+        f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}sitemap.xml\n",
         encoding="utf-8",
     )
     # What scripts/check_site.py compares the browser with: the pages, their policies, the program.

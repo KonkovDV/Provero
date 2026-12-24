@@ -799,10 +799,11 @@ def _checked(
     except ValueError as exc:
         breach = Breach("MALFORMED_XML", f"Invalid estimate XML: {exc}")
         return _stopped(breach, "ESTIMATE", object_id="MALFORMED-ESTIMATE", acts_checked=len(ks2_acts_xml))
-    if estimate.vat_rate_pct is None and vat_rate_pct is not None:
-        if not ZERO <= vat_rate_pct <= Decimal("100"):
+    if vat_rate_pct is not None:
+        if not vat_rate_pct.is_finite() or not ZERO <= vat_rate_pct <= Decimal("100"):
             raise ValueError(f"VatRate must be in [0, 100], got {vat_rate_pct}")
-        estimate = dataclasses.replace(estimate, vat_rate_pct=vat_rate_pct)
+        if estimate.vat_rate_pct is None:
+            estimate = dataclasses.replace(estimate, vat_rate_pct=vat_rate_pct)
     if not ks2_acts_xml:
         breach = Breach("EMPTY_PACKAGE", "No KS-2 acts supplied; empty package cannot be marked VERIFIED")
         return _stopped(

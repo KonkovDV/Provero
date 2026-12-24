@@ -260,6 +260,11 @@ def _documents(doc: Protocol) -> Iterator[str]:
     if not isinstance(acts, list) or not _is_hex64(doc.get("КонтрольнаяСуммаСметыSHA256")):
         yield "ПроверенныеАкты must be a list and КонтрольнаяСуммаСметыSHA256 a SHA-256"
         return
+    for name in ("КонтрольнаяСуммаФайлаСметыSHA256", "КонтрольнаяСуммаФайлаЖурналаSHA256"):
+        if name in doc and doc[name] != "" and not _is_hex64(doc[name]):
+            yield f"{name} must be empty or a SHA-256"
+    if "ПараметрыПроверки" in doc and not isinstance(doc["ПараметрыПроверки"], dict):
+        yield "ПараметрыПроверки must be an object"
     for act in acts:
         if (
             not isinstance(act, dict)
@@ -267,6 +272,13 @@ def _documents(doc: Protocol) -> Iterator[str]:
             or not _is_hex64(act.get("КонтрольнаяСуммаАктаSHA256"))
         ):
             yield "Every checked act needs its НомерАкта and КонтрольнаяСуммаАктаSHA256"
+            return
+        if (
+            "КонтрольнаяСуммаФайлаSHA256" in act
+            and act["КонтрольнаяСуммаФайлаSHA256"] != ""
+            and not _is_hex64(act["КонтрольнаяСуммаФайлаSHA256"])
+        ):
+            yield "КонтрольнаяСуммаФайлаSHA256 must be empty or a SHA-256"
             return
         stated = [act.get(name) for name in ("СуммаБезНДСРуб", "СуммаНДСРуб", "СуммаСНДСРуб")]
         net, vat, gross = map(_kopecks, stated)

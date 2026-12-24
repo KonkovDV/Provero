@@ -127,8 +127,14 @@ def test_a_visitor_sees_the_reason_in_russian_when_a_file_does_not_fit(tmp_path:
         ({"acts": [str(letter)]}, "не найдена строка заголовков"),
         ({"journal": str(letter)}, "журнал"),
         ({"vat_rate": "много"}, "много"),
+        ({"vat_rate": "nan"}, "ставка НДС должна быть от 0 до 100"),
+        ({"vat_rate": "-5"}, "ставка НДС должна быть от 0 до 100"),
         ({"accepted_on": "31.02.2026"}, "дата «31.02.2026» не читается"),
         ({"known_acts": "--known"}, "не приняла"),
+        ({"known_acts": "--no-prior-acts, --approval-limit, 999999999"}, "не приняла"),
+        ({"known_acts": "-h"}, "не приняла"),
+        ({"package": "nonexistent"}, "не приняла"),
+        ({"account_source": "--help"}, "не приняла"),
     ):
         answer = build_site.demo_answer({**numbers, **changed})
         assert answer["tone"] == "error" and "report" not in answer, changed

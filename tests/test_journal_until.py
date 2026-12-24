@@ -114,6 +114,14 @@ def test_a_guessed_year_needs_a_row_that_confirms_it(tmp_path: Path) -> None:
     for options in ({}, {"before": july}):
         with pytest.raises(ValueError, match="name their year"):
             _done(tmp_path, captions, open_row, "GESN-02;1;2;40;", **options)
+    # Cut.after stays safe even at date.max or on empty columns.
+    from provero.journal_volumes import Cut, Volumes
+    from provero.periods import SPAN, Period
+
+    edge_cut = Cut(
+        Volumes({0: Period(SPAN, date(9999, 12, 1), date(9999, 12, 31))}, {0: "дек 9999"}), date.max, []
+    )
+    assert edge_cut.after([0]) == date.max and edge_cut.after([]) == date.max
 
 
 def test_any_month_of_a_random_journal_divides_it(tmp_path: Path) -> None:
