@@ -1,0 +1,144 @@
+name: Release
+
+# Builds the wheel from hash-pinned requirements/build.lock, attaches SLSA build provenance via
+# GitHub Artifact Attestations, and publishes a GitHub Release with evidence.json, CycloneDX SBOM,
+# submission decks and SHA256SUMS.txt whenever a v* tag is pushed.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build package, verify tag & attest provenance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify tag matches provero/__init__.py version
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          tag = os.environ["TAG_NAME"]
+          m = re.search(r'__version__ = "([^"]+)"', Path("provero/__init__.py").read_text(encoding="utf-8"))
+          assert m is not None, "provero/__init__.py has no __version__"
+          expected = f"v{m.group(1)}"
+          assert tag == expected, f"Git tag {tag!r} does not match package version {expected!r}"
+          print(f"Verified tag {tag} matches provero/__init__.py")
+          PY
+
+      - name: Install hash-pinned build backend and build wheel
+        run: |
+          python -m pip install --require-hashes -r requirements/build.lock
+          mkdir -p release-dist
+          python -m pip wheel --no-cache-dir --no-deps --no-build-isolation --wheel-dir release-dist .
+
+      - name: Stage release artifacts and SHA256SUMS.txt
+        run: |
+          cp evidence.json release-dist/evidence.json
+          cp sbom.cdx.json release-dist/sbom.cdx.json
+          cp academy/3-other-programs/1c-ai-challenge/provero-1c-ai-challenge.pdf release-dist/provero-1c-ai-challenge.pdf
+          cp academy/3-other-programs/1c-ai-challenge/provero-1c-tech-appendix.pdf release-dist/provero-1c-tech-appendix.pdf
+          cp academy/1-presentation/provero-academy-pitch.pdf release-dist/provero-academy-pitch.pdf
+          (cd release-dist && sha256sum * > SHA256SUMS.txt)
+          cat release-dist/SHA256SUMS.txt
+
+      - name: Attest SLSA build provenance for release artifacts
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-dist/*
+
+      - name: Upload staged release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: release-dist
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download staged release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: release-dist
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          version = os.environ["TAG_NAME"].lstrip("v")
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(
+              rf"(?ms)^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              changelog,
+          )
+          body = match.group(1).strip() if match else f"Release v{version} of Provero.Stroy (`provero-mvk`)."
+          notes = (
+              f"Релиз **`v{version}`** системы «Проверо.Строй» (`provero-mvk`) — детерминированной проверки "
+              "актов КС-2 до оплаты в 1С на стандартной библиотеке Python (`dependencies = []`), с "
+              "«Проверо.Жребием», необязательным локальным модулем подсказок `provero_ai` и двумя модулями 1С.\n\n"
+              "### Артефакты релиза (с SLSA Build Provenance)\n\n"
+              "- `provero_mvk-*.whl` — готовый Python-пакет без внешних runtime-зависимостей\n"
+              "- `evidence.json` — воспроизводимая сводка проверок (1 476 автотестов, 1 050 кейсов стенда, "
+              "1 063 мутанта, замер ИИ, нагрузочный профиль)\n"
+              "- `sbom.cdx.json` — CycloneDX 1.5 SBOM\n"
+              "- `provero-1c-ai-challenge.pdf` и `provero-1c-tech-appendix.pdf` — презентация (13 слайдов) и "
+              "техническое приложение (4 слайда) для «1С / AI StartUP Challenge»\n"
+              "- `provero-academy-pitch.pdf` — презентация (11 слайдов) для «Академии инноваторов»\n"
+              "- `SHA256SUMS.txt` — контрольные суммы всех файлов релиза; подлинность сборки проверяется через "
+              "`gh attestation verify <файл> --repo KonkovDV/Provero`\n\n"
+              "---\n\n"
+              f"{body}\n"
+          )
+          Path("release-notes.md").write_text(notes, encoding="utf-8")
+          PY
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG_NAME" release-dist/* \
+            --verify-tag \
+            --title "Проверо.Строй (provero-mvk) $TAG_NAME" \
+            --notes-file release-notes.md
