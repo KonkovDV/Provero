@@ -239,7 +239,7 @@ def verify_1c_protocol(
     }
     raw_bytes = _canonical_bytes(unsigned)
     actual_sha = hashlib.sha256(raw_bytes).hexdigest()
-    if not hmac.compare_digest(actual_sha, expected_sha):
+    if not hmac.compare_digest(actual_sha, expected_sha.lower()):
         return False, "Protocol payload tampered (SHA-256 checksum mismatch)"
 
     if signing_key is not None:
