@@ -203,6 +203,11 @@ def test_a_damaged_contract_estimate_answers_with_valueerror(tmp_path: Path) -> 
             answers_with_valueerror(read_estimate_text, target)
 
 
+def _copy_of_a_table(act: Path) -> str:
+    anonymizer = ConstructionAnonymizer(salt="fuzz", shift_days=-60, price_scale=Decimal("1.3"))
+    return anonymizer.anonymize_xml_str(tabular_ks2_to_xml(act))
+
+
 def test_csv_and_ks6a_files_answer_damage_with_valueerror(tmp_path: Path) -> None:
     rng = random.Random(SEED + 1)
     target = tmp_path / "act.csv"
@@ -210,7 +215,7 @@ def test_csv_and_ks6a_files_answer_damage_with_valueerror(tmp_path: Path) -> Non
         target.write_bytes(blob)
         answers_with_valueerror(tabular_ks2_to_xml, target)
         answers_with_valueerror(load_tabular_ks6a, target)
-        answers_with_valueerror(ConstructionAnonymizer(salt="fuzz").anonymize_csv_bytes, blob)
+        answers_with_valueerror(_copy_of_a_table, target)
 
 
 def test_a_damaged_unified_form_answers_with_valueerror(tmp_path: Path) -> None:
@@ -220,7 +225,7 @@ def test_a_damaged_unified_form_answers_with_valueerror(tmp_path: Path) -> None:
     for blob in mutations((EXAMPLES / "ks2_unified_form.csv").read_bytes(), rng, ROUNDS // 2):
         target.write_bytes(blob)
         answers_with_valueerror(tabular_ks2_to_xml, target)
-        answers_with_valueerror(ConstructionAnonymizer(salt="fuzz", shift_days=-60).anonymize_csv_bytes, blob)
+        answers_with_valueerror(_copy_of_a_table, target)
 
 
 def test_damaged_xlsx_workbooks_answer_with_valueerror(tmp_path: Path) -> None:

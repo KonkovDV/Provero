@@ -305,22 +305,15 @@ def test_the_copy_of_an_estimate_keeps_its_positions_and_its_total(scale: str) -
 
 
 def test_the_copy_hides_a_figure_the_program_does_not_know() -> None:
-    # Under a name of its own a figure may be money; what the check says of it stays.
+    # The check only names such a figure, and it may be money: the copy has the name and no amount.
     gge = _plain(
         'unitPrice="100.00" K="1.15" ourCost="87654.32"', "<Margin>4321.09</Margin>", ' plan="98765"'
     )
     act = _act("100.00").replace(' lineNo="1"', ' lineNo="1" ourPrice="76543.21"')
-    anonymizer = ConstructionAnonymizer(price_scale=Decimal("1.5"))
-    copy, (act_copy,), _ = anonymizer.anonymize_texts(gge, [act], [])
-    assert (
-        _named(_audit(copy, act_copy))
-        == _named(_audit(gge, act))
-        == [
-            *("GgeEstimate.plan", "K", "ourCost", "Margin"),
-        ]
-    )
-    for secret in ("87654", "4321", "98765", "76543", "1.15"):
-        assert secret not in copy + act_copy
-    # At the original prices nothing is money to hide.
-    copy, _, _ = ConstructionAnonymizer().anonymize_texts(gge, [act], [])
-    assert "87654.32" in copy
+    said = ["GgeEstimate.plan", "K", "ourCost", "Margin"]
+    for scale in ("1.5", "1"):
+        anonymizer = ConstructionAnonymizer(price_scale=Decimal(scale))
+        copy, (act_copy,), _ = anonymizer.anonymize_texts(gge, [act], [])
+        assert _named(_audit(copy, act_copy)) == _named(_audit(gge, act)) == said
+        for secret in ("87654", "4321", "98765", "76543", "1.15"):
+            assert secret not in copy + act_copy

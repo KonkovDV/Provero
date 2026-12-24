@@ -615,8 +615,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Сохраните лист как значения и загрузите снова",
         ),
         (
-            r"^(?P<file>.+) is (?P<kind>.+), not a table \(\.xlsx, \.csv\) or XML$",
-            "{file}: это {kind}. Программа читает таблицы .xlsx и .csv и файлы XML: сохраните документ в одном "
+            r"^(?P<file>.+) is (?P<kind>.+), not a table \(\.xlsx, \.csv\) or (?P<format>XML|JSON)$",
+            "{file}: это {kind}. Программа читает таблицы .xlsx и .csv и файлы {format}: сохраните документ в одном "
             "из этих форматов",
         ),
         (
@@ -772,6 +772,10 @@ _RULES: tuple[_Wording, ...] = tuple(
             "--price-scale: не больше {n} знаков после запятой",
         ),
         (
+            r"^price_spread must be from 0 to (?P<n>\d+) percent$",
+            "--price-spread: укажите процент от 0 до {n}",
+        ),
+        (
             r"^The copy of the estimate would not keep its positions as the original has them$",
             "с этим --price-scale позиции сметы с близкими ценами в копии слились бы. Файлы не записаны, "
             "возьмите другой множитель",
@@ -782,14 +786,19 @@ _RULES: tuple[_Wording, ...] = tuple(
             "или с другим --price-scale",
         ),
         (
-            r"^The folder (?P<dir>.+) already holds other files: (?P<files>.+)$",
-            "в папке {dir} уже лежат другие файлы: {files}. Возьмите пустую папку, чтобы вместе с копией не "
+            r"^The folder (?P<dir>.+) already holds files: (?P<files>.+)$",
+            "в папке {dir} уже лежат файлы: {files}. Возьмите новую или пустую папку, чтобы вместе с копией не "
             "отдать лишнее",
         ),
+        (r"^The check cannot read the act (?P<file>.+?): (?P<reason>.+)$", "акт {file}: {reason}"),
         (
-            rf"^Unsupported (?P<what>KS-2|KS-6a) anonymization format (?P<suffix>{_Q}) "
-            r"\(supported: (?P<formats>.+)\)$",
-            "формат {suffix} не поддерживается, подойдут {formats}",
+            r"^shift_days must be at most (?P<n>\d+) either way$",
+            "--shift-days: не больше {n} дней в любую сторону",
+        ),
+        (
+            r"^(?P<option>--[a-z0-9-]+) names the file of (?P<other>--[a-z0-9-]+): (?P<path>.+)$",
+            "{option} указывает на файл, который уже занят ключом {other}: {path}. Он остался бы без своего "
+            "содержимого, выберите другое имя",
         ),
         (
             r"^KS-6a JSON must be an object of volumes by work code or an array of rows$",

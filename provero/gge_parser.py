@@ -35,7 +35,6 @@ from provero.estimate import (
     ESTIMATE_BASE_PRICE_FIELDS,
     ESTIMATE_COST_FIELDS,
     ESTIMATE_PRICE_FIELDS,
-    OFFICIAL_MONEY_FIELDS,
     EstimateItem,
     ParsedEstimate,
     one_item_per_price,
@@ -63,24 +62,6 @@ from provero.strict_xml import (
     xml_depth_exceeds,
 )
 
-# Every name the parsers read money from, as an attribute or an element (matched without case).
-# The anonymizer scales exactly these, so an anonymized package gives the same findings with every
-# amount scaled (tests/test_anonymizer_invariance.py); a new alias added here is scaled there too.
-MONEY_FIELDS = frozenset(
-    name.lower()
-    for name in (
-        *ESTIMATE_PRICE_FIELDS,
-        *ESTIMATE_BASE_PRICE_FIELDS,
-        *ESTIMATE_COST_FIELDS,
-        *OFFICIAL_MONEY_FIELDS,
-        *ACT_PRICE_FIELDS,
-        *ACT_TOTAL_FIELDS,
-        *ACT_VAT_FIELDS,
-        *ACT_SUM_FIELDS,
-        *ACT_GROSS_FIELDS,
-    )
-)
-
 __all__ = [
     "ACT_DATE_FIELDS",
     "ACT_GROSS_FIELDS",
@@ -97,8 +78,6 @@ __all__ = [
     "MAX_XML_BYTES",
     "MAX_XML_DEPTH",
     "MAX_XML_ELEMENTS",
-    "MONEY_FIELDS",
-    "OFFICIAL_MONEY_FIELDS",
     "PRICE_ROUNDING_RUB",
     "RULES",
     "STORNO_ACT_TYPES",

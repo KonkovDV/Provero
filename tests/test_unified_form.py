@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -188,23 +189,27 @@ def test_grades_compare_by_look_and_come_from_the_work_name() -> None:
     assert billed_grade(line(name="бетон В15, ранее В25"), "B25") == "В25"  # the approved one is named
 
 
-def test_the_anonymizer_keeps_the_form_and_the_vat_side(tmp_path: Path) -> None:
-    rows = _form_rows()
-    # 60 days back would move 31.01.2026 into 2025 and change the VAT rate: dates move away from 1 January.
-    anon = ConstructionAnonymizer(shift_days=-60, price_scale=Decimal("0.8")).anonymize_rows(rows)
-    flat = [";".join(row) for row in anon]
-    number_row = next(row for row in anon if any(cell.startswith("АКТ-") for cell in row))
-    assert number_row[3].startswith("АКТ-")  # «Номер документа» is coded like every act number
-    assert number_row[4] == "01.04.2026"  # «Дата составления», on the same side of the boundary
-    assert "1;2;3;4;5;6;7;8" in flat  # the column numbers are layout, not a line to scale
-    assert not any("Монолит-Строй" in r or "Девелопер Север" in r for r in flat)
+def _copied(tmp_path: Path, rows: list[list[str]], **settings: Any) -> tuple[str, str]:
+    """The copies of an estimate at 20 % and of an act in the unified form."""
+    (tmp_path / "estimate.xml").write_text(ESTIMATE_VAT_20, encoding="utf-8")
+    (tmp_path / "act.csv").write_text("\n".join(map(";".join, rows)) + "\n", encoding="utf-8")
+    ConstructionAnonymizer(**settings).anonymize_package(
+        gge_path=tmp_path / "estimate.xml", ks2_paths=[tmp_path / "act.csv"], out_dir=tmp_path / "copy"
+    )
+    estimate, act = (
+        (tmp_path / "copy" / name).read_text("utf-8") for name in ("estimate.xml", "act_001.xml")
+    )
+    return estimate, act
 
-    original = tmp_path / "original.csv"
-    original.write_text(FORM.read_text(encoding="utf-8"), encoding="utf-8")
-    masked = tmp_path / "masked.csv"
-    masked.write_text("\n".join(flat) + "\n", encoding="utf-8")
-    before = audit_construction_package(ESTIMATE_VAT_20, [tabular_ks2_to_xml(original)])
-    after = audit_construction_package(ESTIMATE_VAT_20, [tabular_ks2_to_xml(masked)])
+
+def test_the_copy_of_the_form_keeps_the_vat_side(tmp_path: Path) -> None:
+    # 60 days back would move 31.01.2026 into 2025 and change the VAT rate: dates move away from 1 January.
+    estimate, act = _copied(tmp_path, _form_rows(), shift_days=-60, price_scale=Decimal("0.8"))
+    copy = parse_ks2_act_full(act)
+    assert (copy.act_id, copy.act_date) == ("АКТ-0001", date(2026, 4, 1))
+    assert "Монолит-Строй" not in act and "Девелопер Север" not in act
+    before = audit_construction_package(ESTIMATE_VAT_20, [tabular_ks2_to_xml(FORM)])
+    after = audit_construction_package(estimate, [act])
     assert before.verdict == after.verdict == "VERIFIED"
     assert before.vat_rate_pct == after.vat_rate_pct == Decimal("22")
 
@@ -334,8 +339,7 @@ def test_a_vat_cell_without_an_amount_is_not_read(tmp_path: Path) -> None:
     assert act.declared_vat_rub is None  # a placeholder is not an amount, and the act still reads
 
 
-def test_an_excel_day_number_date_is_shifted_too() -> None:
+def test_an_excel_day_number_date_is_shifted_too(tmp_path: Path) -> None:
     rows = [[("46053" if cell == "31.01.2026" else cell) for cell in row] for row in _form_rows()]
-    anon = ConstructionAnonymizer(shift_days=30).anonymize_rows(rows)
-    number_row = next(row for row in anon if any(cell.startswith("АКТ-") for cell in row))
-    assert number_row[4] == "46083"  # 02.03.2026: the day number moved by 30 days
+    _, act = _copied(tmp_path, rows, shift_days=30)
+    assert parse_ks2_act_full(act).act_date == date(2026, 3, 2)

@@ -238,7 +238,7 @@ def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: P
         ]
     )
     assert rc == 0
-    assert sorted(p.name for p in cli_out.iterdir()) == ["act_001.csv", "estimate.xml"]
+    assert sorted(p.name for p in cli_out.iterdir()) == ["act_001.xml", "estimate.xml"]
 
 
 def test_schemas_and_cyclonedx_sbom_are_valid() -> None:

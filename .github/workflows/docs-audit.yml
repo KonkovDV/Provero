@@ -179,7 +179,7 @@ jobs:
           test "$code" -eq 2
           run anonymize --gge examples/simple_estimate_sections.xml --ks2 examples/ks2_from_1c.xlsx \
             --out-dir /flow/anon --shift-days 90 --price-scale 0.8 > "$flow/anonymize.json"
-          run audit --gge /flow/anon/estimate.xml --ks2 /flow/anon/act_001.csv \
+          run audit --gge /flow/anon/estimate.xml --ks2 /flow/anon/act_001.xml \
             --no-prior-acts --format 1c-json --out /flow/anon_protocol.json
           run verify-protocol --protocol /flow/anon_protocol.json --max-age-seconds 300 \
             > "$flow/notary.json"

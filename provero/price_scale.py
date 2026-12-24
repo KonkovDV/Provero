@@ -1,14 +1,21 @@
-"""The money of a package multiplied by one factor so that the check answers as before.
+"""The money of a package multiplied by a secret factor so that the check answers as before.
 
 The check compares amounts within fixed tolerances: a line with its quantity times its price to two
 kopecks, a price with the approved one to a kopeck of each side, the VAT with its rate to a rouble.
 Amounts multiplied and rounded one by one drift apart: of three kopecks above the approved price one is
-left, and two kopecks of rounding turn into three. So nothing is rounded that need not be, and every
-amount of an act is built again out of what the check compares it with, plus its own gap:
+left, and two kopecks of rounding turn into three. So every amount is built again out of what the check
+compares it with, plus its own gap:
 
 - the prices of a position in an act and in its corrections go through one growing function (`_Bill`);
 - the gap of a sum within its tolerance stays as it was, and a gap beyond it is multiplied;
-- a gap the factor would take to the other side of its tolerance stays as it was.
+- a gap the factor would take to the other side of its tolerance stays as it was;
+- a price comes to a whole kopeck, unless a comparison would change by that. Prices multiplied and left
+  with all their decimals have a greatest common divisor, and it is the factor.
+
+One factor hides little when somebody knows one of the prices, or that the contract has them in whole
+roubles: ten such positions are enough to find it. So the customer may ask for a spread: then each work
+has a factor of its own, drawn within the spread around the common one, and a price that is known says
+nothing of the others. The check compares prices within one work only, so its answer stays.
 
 What comes out is the act the contractor would have billed against the multiplied estimate: the same
 roundings, the same breaches. This is theorem 10 of docs/FORMAL_MODEL.md; the lab
@@ -17,13 +24,16 @@ roundings, the same breaches. This is theorem 10 of docs/FORMAL_MODEL.md; the la
 
 from __future__ import annotations
 
+import itertools
+import random
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
-from decimal import ROUND_DOWN, ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
 from provero.act import KS2Line, ParsedKS2Act
 from provero.estimate import (
+    EstimateItem,
     ParsedEstimate,
     StatedPosition,
     by_rate,
@@ -43,19 +53,26 @@ from provero.figures import (
     exact,
     to_kopeck,
 )
-from provero.keys import act_key
+from provero.keys import act_key, code_key
 from provero.linking import EstimateIndex
 from provero.rules import GENERAL_VAT_RATES, Price, dearest, vat_of, vat_rate_on
 from provero.unit_normalizer import common_base
 
 # More decimals in the factor would make amounts longer than the check reads (figures.MAX_DIGITS).
 MAX_FACTOR_DECIMALS = 6
-# An amount of the estimate keeps this many: a price of any volume still comes out to the kopeck.
-_FINEST = Decimal("1e-12")
-# A price of an act may need more: a third of the price of «3 м2» has no last digit.
-_FINEST_IN_ACT = Decimal("1e-24")
+MAX_SPREAD_PCT = 50
+# What a price of an act is rounded to when a kopeck is too coarse: a third of the price of «3 м2» has no
+# last digit.
+_FINEST = Decimal("1e-24")
 
 _ONE = Decimal(1)
+
+
+class ScaledEstimate(NamedTuple):
+    """The money of an estimate after scaling."""
+
+    positions: list[tuple[Decimal, Decimal]]  # the price and the cost of each position
+    total: Decimal | None  # the estimate's own
 
 
 class ScaledAct(NamedTuple):
@@ -65,13 +82,6 @@ class ScaledAct(NamedTuple):
     total: Decimal | None  # «Итого»
     vat: Decimal | None
     gross: Decimal | None  # «Всего по акту»
-    whole: tuple[Decimal, Decimal]  # the largest amount the act asks for, before and after
-
-    @exact
-    def part(self, amount: Decimal) -> Decimal:
-        """An amount under the act's total («к оплате»), in the proportion of the total and never above it."""
-        before, after = self.whole
-        return (amount * after / before).quantize(KOPECK, rounding=ROUND_DOWN) if before else amount
 
 
 # What the VAT inside a total may be charged at when the estimate names no rate: 1C may know it.
@@ -91,20 +101,17 @@ def _differ(one: Price, other: Price, volume: Decimal) -> bool:
 class _Bill:
     """The prices of one position in one act and in the corrections that name it.
 
-    They all go through one growing function, `after`. So equal prices stay equal and the highest stays
-    the highest, whatever their units, and a correction finds in the copy of the act the price it finds
-    in the act (R-14)."""
+    They all go through one growing function, `after`, so the comparisons of the check mostly end as they
+    did; `_keeps` tries them, and of the functions in `__init__` the first that keeps them all is taken."""
 
     def __init__(self, factor: Decimal, approved: _Pair, lines: _Lines = (), back: _Lines = ()) -> None:
-        self._approved = before, after = approved
-        paid = dearest(price for price, _ in lines) if lines else before  # what a correction is held to
+        self._approved = approved
         # What a gap from the approved price is multiplied by, below that price and above it: the factor,
-        # or one where the factor would take a line to the other side of its tolerance.
-        for self._below, self._above in ((factor, factor), (factor, _ONE), (_ONE, _ONE)):
-            to = self.after(paid) if lines else after
-            if all(self.after(p).dearer_than(after, v) == p.dearer_than(before, v) for p, v in lines) and all(
-                _differ(self.after(p), to, v) == _differ(p, paid, v) for p, v in back
-            ):
+        # or one where the factor would take a line to the other side of its tolerance. A price finer than
+        # a kopeck is the last resort.
+        gaps = ((factor, factor), (factor, _ONE), (_ONE, _ONE))
+        for self._to, (self._below, self._above) in itertools.product((KOPECK, _FINEST), gaps):
+            if self._keeps(lines, back):
                 return
         self._below = self._above = factor
 
@@ -114,10 +121,28 @@ class _Bill:
         # Times the factor, the approved price itself may miss its new value: a repeated rate has a price
         # of its own, and so has every price when the gaps stay as they were.
         missing = (after.rub - factor * before.rub) / before.unit_size
-        missing = missing.quantize(_FINEST_IN_ACT, rounding=ROUND_FLOOR)
-        # A work billed at nothing costs nothing in the copy too.
-        rub = max(factor * price.rub + missing * price.unit_size, ZERO)
-        return Price(_plain(rub), price.unit_size)
+        missing = missing.quantize(_FINEST, rounding=ROUND_FLOOR)
+        rub = (factor * price.rub + missing * price.unit_size).quantize(self._to, rounding=ROUND_HALF_UP)
+        # A work billed at nothing costs nothing in the copy too, and any other costs something.
+        return Price(_plain(max(rub, self._to if price.rub else ZERO)), price.unit_size)
+
+    def _keeps(self, lines: _Lines, back: _Lines) -> bool:
+        """Whether every line of the act and of its corrections would get the answer it got."""
+        before, after = self._approved
+        copy = {price: self.after(price) for price, _ in (*lines, *back)}
+        if any(copy[p].dearer_than(after, v) != p.dearer_than(before, v) for p, v in lines):
+            return False
+        if not back:
+            return True
+        # A correction finds its own price among those of the act: equal prices stay equal, whatever
+        # their units, and different ones different.
+        pairs = {(price.each, scaled.each) for price, scaled in copy.items()}
+        if not len({one for one, _ in pairs}) == len({other for _, other in pairs}) == len(pairs):
+            return False
+        # Anything else it returns is held to the highest price of the act (R-14).
+        if lines:
+            before, after = dearest(p for p, _ in lines), dearest(copy[p] for p, _ in lines)
+        return all(_differ(copy[p], after, v) == _differ(p, before, v) for p, v in back)
 
 
 class _Held(NamedTuple):
@@ -128,16 +153,24 @@ class _Held(NamedTuple):
 
 
 class PriceScale:
-    """One factor for every amount of a package, and the prices its acts are held to: the estimate's,
-    and for a correction those of the act it names."""
+    """The factors of a package, and the prices its acts are held to: the estimate's, and for a
+    correction those of the act it names.
 
-    def __init__(self, factor: Decimal) -> None:
+    With a spread, in percent, every work has a factor of its own, which `draw` gives; the gaps of the
+    sums of an act go by the common one."""
+
+    def __init__(self, factor: Decimal, spread: Decimal = ZERO, draw: random.Random | None = None) -> None:
         if not factor.is_finite() or factor <= ZERO:
             raise ValueError("price_scale must be a finite Decimal > 0")
         exponent = factor.normalize().as_tuple().exponent
         if isinstance(exponent, int) and exponent < -MAX_FACTOR_DECIMALS:
             raise ValueError(f"price_scale must have at most {MAX_FACTOR_DECIMALS} decimal places")
+        if not (spread.is_finite() and ZERO <= spread <= MAX_SPREAD_PCT):
+            raise ValueError(f"price_spread must be from 0 to {MAX_SPREAD_PCT} percent")
         self._factor = factor
+        self._spread = spread
+        self._draw = draw or random.SystemRandom()
+        self._of_work: dict[str, Decimal] = {}
         self._index: EstimateIndex | None = None
         self._vat_rate: Decimal | None = None  # an estimate may leave it to 1C
         self._scaled: dict[str, Decimal] = {}  # the price of each position after scaling, by its key
@@ -148,24 +181,41 @@ class PriceScale:
 
     @property
     def changes(self) -> bool:
-        return self._factor != 1
+        return self._factor != 1 or self._spread != ZERO
+
+    def _factor_of(self, work: EstimateItem | KS2Line) -> Decimal:
+        """The factor of a work, the same for its rate in every position, act and correction."""
+        if not self._spread:
+            return self._factor
+        rate = code_key(work.code) or work.name
+        if rate not in self._of_work:
+            share = self._spread * self._draw.randint(-(10**6), 10**6) / 10**8
+            smallest = _ONE.scaleb(-MAX_FACTOR_DECIMALS)
+            self._of_work[rate] = max((self._factor * (1 + share)).quantize(smallest), smallest)
+        return self._of_work[rate]
+
+    def _scaled_price(self, work: EstimateItem | KS2Line) -> Decimal:
+        """The price of a work multiplied, to the kopeck. It never rounds to zero: a work billed at
+        nothing is another work."""
+        scaled = (work.unit_price * self._factor_of(work)).quantize(KOPECK, rounding=ROUND_HALF_UP)
+        return scaled if scaled or not work.unit_price else KOPECK.copy_sign(work.unit_price)
 
     @exact
-    def exactly(self, amount: Decimal, price: tuple[Decimal, Decimal] | None = None) -> Decimal:
-        """An amount, not rounded to the kopeck. The amounts of a position with a price of its own
-        (`repeated_rates`) are multiplied as this price is, before and after."""
-        before, after = price or (_ONE, self._factor)
-        return _plain((amount * after / before).quantize(_FINEST))
+    def estimate(self, positions: Sequence[StatedPosition], total: Decimal | None) -> ScaledEstimate:
+        """The money of an estimate. Its own total stays as far from what the positions come to as it was."""
+        if not self.changes:
+            return ScaledEstimate([(p.item.unit_price, _plain(p.worth)) for p in positions], total)
+        repeated = self._repeated_rates(positions)
+        money: list[tuple[Decimal, Decimal]] = []
+        for place, position in enumerate(positions):
+            price = repeated[place] if place in repeated else self._scaled_price(position.item)
+            money.append((price, to_kopeck(price * position.item.approved_qty)))
+        if total is not None:
+            gap = self._gap(total - worth_of(positions), total_doubt(positions))
+            total = max(to_kopeck(sum((cost for _, cost in money), ZERO) + gap), ZERO)
+        return ScaledEstimate(money, total)
 
-    @exact
-    def rounded(self, amount: Decimal) -> Decimal:
-        """An amount that nothing is compared with. It never rounds to zero: the check refuses an act
-        with a total below zero, be it by a kopeck."""
-        scaled = (amount * self._factor).quantize(KOPECK, rounding=ROUND_HALF_UP)
-        return scaled if scaled or not amount else KOPECK.copy_sign(amount)
-
-    @exact
-    def repeated_rates(self, stated: Sequence[StatedPosition]) -> dict[int, Decimal]:
+    def _repeated_rates(self, stated: Sequence[StatedPosition]) -> dict[int, Decimal]:
         """New prices, by the place of the position, for each rate that a section holds more than once.
 
         The check takes two positions of a rate for one when their prices differ by rounding only. A
@@ -189,27 +239,13 @@ class PriceScale:
         doubt = ZERO  # of the price before
         for group in of_work:
             item = of_the_largest_volume(*(position.item for position in group))
-            # A price worked out of a total is rounded to a kopeck again when the copy is read.
-            whole = any(position.derived for position in group)
-            price = self.rounded(item.unit_price) if whole else self.exactly(item.unit_price)
+            price = self._scaled_price(item)
             if prices:
                 explained = prices[-1] + doubt + price_doubt(item)
                 price = max(price, explained.quantize(KOPECK, rounding=ROUND_FLOOR) + KOPECK)
             prices.append(price)
             doubt = price_doubt(item)
         return prices
-
-    @exact
-    def own_total(
-        self, total: Decimal, positions: Sequence[StatedPosition], prices: Mapping[int, Decimal]
-    ) -> Decimal:
-        """The estimate's own total: as far from what its positions come to as it was. `prices` are the
-        new ones of `repeated_rates`."""
-        after = ZERO
-        for place, position in enumerate(positions):
-            own = (position.price, prices[place]) if place in prices and position.price else None
-            after += self.exactly(position.worth, own)
-        return max(after + self._gap(total - worth_of(positions), total_doubt(positions)), ZERO)
 
     def hold_to(self, before: ParsedEstimate, after: ParsedEstimate) -> None:
         """Take the estimate of the package and its scaled copy: the acts are held to its prices."""
@@ -234,6 +270,9 @@ class PriceScale:
     @exact
     def act(self, act: ParsedKS2Act) -> ScaledAct:
         """The money of an act. A correction comes after the act it corrects, whose prices it returns."""
+        if not self.changes:
+            money = [(line.unit_price, line.claimed_total) for line in act.lines]
+            return ScaledAct(money, act.printed_total, act.declared_vat_rub, act.printed_gross)
         places = [self._place(line) for line in act.lines]
         if act.is_storno:
             held = self._acts.get(act_key(act.ref_act_id), _Held(None, {}))
@@ -244,19 +283,17 @@ class PriceScale:
         lines = [self._line(*pair, held.bills) for pair in zip(act.lines, places, strict=True)]
         before = sum((line.claimed_total for line in act.lines), ZERO_RUB)
         after = sum((cost for _, cost in lines), ZERO_RUB)
-        asked = [(before, after)]
         vat = total = gross = None
         known = self._vat_rate is not None
         due = vat_rate_on(self._vat_rate if known else GENERAL_VAT_RATES[0], held.day) or ZERO
         if (stated := act.declared_vat_rub) is not None:
             vat = _beside(*self._vat(stated, before, after, due), storno=act.is_storno)
-            asked.append((before + stated, after + vat))
+        base = before, after  # what «Всего по акту» is made of
         if (stated := act.printed_total) is not None:
             allowance = max(LINE_ARITHMETIC_TOLERANCE_RUB, HALF_KOPECK * len(lines))
             total = _beside(after, self._gap(stated - before, allowance), storno=act.is_storno)
-            asked.append((stated, total))
+            base = stated, total
         if (stated := act.printed_gross) is not None:
-            base = asked[-1] if total is not None else asked[0]
             if act.declared_vat_rub is not None and vat is not None:
                 compared = charged = [(base[0] + act.declared_vat_rub, base[1] + vat)]
             else:  # the total holds no VAT, or the VAT at the act's rate
@@ -265,8 +302,7 @@ class PriceScale:
                 fixed = known and due not in GENERAL_VAT_RATES
                 charged = compared if fixed else _with_vat(base, _VAT_RATES)
             gross = self._gross(stated, compared, charged, storno=act.is_storno)
-            asked.append((stated, gross))
-        return ScaledAct(lines, total, vat, gross, max(asked))
+        return ScaledAct(lines, total, vat, gross)
 
     def _gap(self, gap: Decimal, tolerance: Decimal) -> Decimal:
         scaled = (gap * self._factor).quantize(KOPECK, rounding=ROUND_HALF_UP)
@@ -316,30 +352,28 @@ class PriceScale:
             return None
         own, theirs = sizes
         approved = Price(item.unit_price, theirs), Price(self._scaled[item.key], theirs)
-        return _Place(item.key, approved, Price(line.unit_price, own), line.billed_qty * own)
+        price, volume = Price(line.unit_price, own), line.billed_qty * own
+        return _Place(item.key, self._factor_of(item), approved, price, volume)
 
     def _bills(self, number: str, places: Iterable[_Place]) -> dict[str, _Bill]:
         """The prices of an act, by position."""
         lines: dict[str, list[tuple[Price, Decimal]]] = {}
-        approved: dict[str, _Pair] = {}
+        held: dict[str, tuple[Decimal, _Pair]] = {}
         for place in places:
             lines.setdefault(place.key, []).append((place.price, place.volume))
-            approved[place.key] = place.approved
+            held[place.key] = place.factor, place.approved
         back = self._back.get(number, {})
-        return {
-            key: _Bill(self._factor, approved[key], of_key, back.get(key, ()))
-            for key, of_key in lines.items()
-        }
+        return {key: _Bill(*held[key], of_key, back.get(key, ())) for key, of_key in lines.items()}
 
     def _line(
         self, line: KS2Line, place: _Place | None, bills: Mapping[str, _Bill]
     ) -> tuple[Decimal, Decimal]:
         """The price and the cost of a line. `bills` is what its act, or the act it corrects, bills."""
         if place is None:
-            price = self.exactly(line.unit_price)
+            price = self._scaled_price(line)
         else:
             alone = [(place.price, place.volume)]  # a correction of what no act of the package bills
-            bill = bills.get(place.key) or _Bill(self._factor, place.approved, back=alone)
+            bill = bills.get(place.key) or _Bill(place.factor, place.approved, back=alone)
             price = bill.after(place.price).rub
         gap = line.claimed_total - to_kopeck(line.billed_qty * line.unit_price)
         worth, gap = to_kopeck(line.billed_qty * price), self._gap(gap, LINE_ARITHMETIC_TOLERANCE_RUB)
@@ -351,6 +385,7 @@ class _Place(NamedTuple):
     """A line at its position of the estimate, in base units."""
 
     key: str
+    factor: Decimal
     approved: _Pair
     price: Price
     volume: Decimal

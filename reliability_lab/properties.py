@@ -56,6 +56,7 @@ _ZERO = Decimal("0")
 _LABELS = {"number", "objectId", "code"}
 # How a customer may multiply the prices and move the dates of a copy.
 _PRICE_SCALES = tuple(map(Decimal, ("0.2", "0.5", "0.8", "1", "1.07", "1.5", "3")))
+_PRICE_SPREADS = tuple(map(Decimal, (0, 5, 50)))
 _DAYS = (0, 30, 90)
 _FIRST_DAY = date(2025, 11, 1)  # of the acts that get a date to see what it changes
 # A host program that rounds up to six digits and lets nothing be rounded in silence.
@@ -397,7 +398,11 @@ def copy_violations(
     """Where the anonymized copy of a package gets other findings than the package (theorem 10)."""
     accepted = sorted(settings.get("known_prior_act_ids") or ())
     scale = rng.choice(_PRICE_SCALES)
-    anonymizer = ConstructionAnonymizer(price_scale=scale, shift_days=rng.choice(_DAYS))
+    draw = random.Random(gge)  # apart from `rng`: the packages of a seed stay what they were
+    spread = draw.choice(_PRICE_SPREADS)
+    anonymizer = ConstructionAnonymizer(
+        price_scale=scale, price_spread=spread, draw=draw, shift_days=rng.choice(_DAYS)
+    )
     try:
         estimate, copies, known = anonymizer.anonymize_texts(gge, acts, accepted)
     except ValueError:
@@ -421,15 +426,10 @@ def copy_violations(
         )  # fmt: skip
 
     lost, new = shape(res) - shape(copy), shape(copy) - shape(res)
-    found = [f"the anonymized copy (x{scale}) loses {key[0]}" for key in lost]
-    found += [f"the anonymized copy (x{scale}) has a new {key[0]}" for key in new]
+    found = [f"the anonymized copy (x{scale} ±{spread} %) loses {key[0]}" for key in lost]
+    found += [f"the anonymized copy (x{scale} ±{spread} %) has a new {key[0]}" for key in new]
     gaps = [
-        sorted(
-            (g.kind, ids.get(act_key(g.act_id), 0), g.lines)
-            for g in r.not_checked
-            if g.kind != "NO_ACT_NUMBER"  # the copy writes a number into every act
-        )
-        for r in (res, copy)
+        sorted((g.kind, ids.get(act_key(g.act_id), 0), g.lines) for g in r.not_checked) for r in (res, copy)
     ]
     if gaps[0] != gaps[1]:
         found.append("the anonymized copy leaves other things unchecked")

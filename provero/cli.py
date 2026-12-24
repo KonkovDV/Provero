@@ -145,8 +145,39 @@ def _emit(answer: object, path: Path | None = None) -> None:
     """Print an answer as JSON and, when a path is given, leave the same text in the file."""
     rendered = json.dumps(answer, indent=2, ensure_ascii=False)
     if path:
-        path.write_text(rendered + "\n", encoding="utf-8")
+        _write(path, rendered + "\n")
     print(rendered)
+
+
+def _write(path: Path, text: str) -> None:
+    """A file of the answer. Its folder may be a new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+# The options that name a file to write. Any other path of a command is read.
+_WRITTEN = frozenset({"out", "report_md", "report_html", "ledger_file"})
+
+
+def _keep_what_is_read(args: argparse.Namespace) -> None:
+    """Refuse to write an answer over the estimate, an act, the key, the ledger or another answer, be it
+    through a link: what stood in the file would be lost."""
+    read: list[tuple[str, Path]] = []
+    written: list[tuple[str, Path]] = []
+    for option, value in vars(args).items():
+        for path in value if isinstance(value, list) else [value]:
+            if isinstance(path, Path):
+                (written if option in _WRITTEN else read).append((f"--{option.replace('_', '-')}", path))
+    for n, (option, path) in enumerate(written):
+        for other, taken in (*read, *written[:n]):
+            if _same_file(path, taken):
+                raise ValueError(f"{option} names the file of {other}: {path}")
+
+
+def _same_file(one: Path, other: Path) -> bool:
+    with contextlib.suppress(OSError):  # one of them is not there yet
+        return one.samefile(other)
+    return os.path.normcase(one.resolve()) == os.path.normcase(other.resolve())
 
 
 # --- the options --------------------------------------------------------------------------------------------
@@ -337,7 +368,7 @@ def _anonymize_options(anonymize: argparse.ArgumentParser) -> None:
         "--out-dir",
         required=True,
         type=Path,
-        help="Папка для обезличенных файлов",
+        help="Новая или пустая папка для обезличенных файлов",
     )
     anonymize.add_argument(
         "--shift-days",
@@ -351,6 +382,13 @@ def _anonymize_options(anonymize: argparse.ArgumentParser) -> None:
         type=str,
         default="1",
         help="Умножить цены и суммы на этот коэффициент, больше нуля (по умолчанию 1)",
+    )
+    anonymize.add_argument(
+        "--price-spread",
+        type=str,
+        default="0",
+        help="Разброс коэффициента в процентах: при 10 у каждой расценки свой множитель, в пределах 10 % "
+        "от общего, и по одной известной цене остальные не вычислить (по умолчанию 0)",
     )
     anonymize.add_argument(
         "--salt",
@@ -589,9 +627,9 @@ def _audit(args: argparse.Namespace) -> int:
         from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 
         if args.report_md:
-            args.report_md.write_text(render_shadow_audit_markdown(report, protocol), encoding="utf-8")
+            _write(args.report_md, render_shadow_audit_markdown(report, protocol))
         if args.report_html:
-            args.report_html.write_text(render_shadow_audit_html(report, protocol), encoding="utf-8")
+            _write(args.report_html, render_shadow_audit_html(report, protocol))
     _emit(protocol if args.format == "1c-json" else report, args.out)
     return 0 if report["final_verdict"] == "VERIFIED" else 2
 
@@ -661,11 +699,13 @@ def _anonymize(args: argparse.Namespace) -> int:
     from provero.anonymizer import ConstructionAnonymizer
 
     scale = _parse_optional_decimal(args.price_scale, "price-scale")
+    spread = _parse_optional_decimal(args.price_spread, "price-spread")
     if scale is None:
         raise ValueError("--price-scale must be a positive Decimal")
     anon = ConstructionAnonymizer(
         shift_days=args.shift_days,
         price_scale=scale,
+        price_spread=spread or Decimal(0),
         salt=args.salt,
     )
     stats = anon.anonymize_package(
@@ -682,6 +722,7 @@ def _anonymize(args: argparse.Namespace) -> int:
             "out_dir": str(args.out_dir),
             "files_processed": stats.files_processed,
             "files": dict(stats.names),
+            "acts": dict(stats.acts),
             "known_acts": list(stats.known_acts),
             "pseudonyms_issued": stats.pseudonyms_issued,
             "dates_shifted": stats.dates_shifted,
@@ -773,7 +814,7 @@ def _emit_lot(lot: dict[str, Any], args: argparse.Namespace) -> int:
     from provero.lot_page import render_lot_html
 
     if args.report_html:
-        args.report_html.write_text(render_lot_html(lot), encoding="utf-8")
+        _write(args.report_html, render_lot_html(lot))
     _emit(lot, args.out)
     return 0
 
@@ -860,6 +901,7 @@ def main(argv: list[str] | None = None) -> int:
     _utf8_streams()
     args = arguments().parse_args(argv)
     try:
+        _keep_what_is_read(args)
         return int(args.run(args))
     except INPUT_ERRORS as exc:
         _emit(input_error(exc))

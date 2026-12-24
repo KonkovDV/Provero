@@ -112,6 +112,7 @@ IN_BRACES = {
         "_unlike(before, after)": "DOUBLE_BILLING in act 1, line 2; ACT_TOTAL_MISMATCH in act 3, line 0"
     },
     "audit.py": {"exc": "not well-formed (invalid token): line 1, column 0"},
+    "cli.py": {"option": "--report-html", "other": "--ks6a"},
     "estimate_table.py": {
         "where": "Estimate table смета.csv, row 7",
         "table.where(i)": "Estimate table смета.csv, row 7",
@@ -134,6 +135,7 @@ IN_BRACES = {
         "answer.violations[0]": "Position 7 of the list is damaged",
     },
     "strict_json.py": {"exc": "Expecting value: line 1 column 1 (char 0)"},
+    "tabular_io.py": {"what": "a PDF", "wanted": "JSON"},
 }
 
 

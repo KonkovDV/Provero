@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -312,22 +313,15 @@ def test_the_limit_of_a_check_is_in_its_protocol(
 
 
 @pytest.mark.parametrize(
-    ("title", "copied"),
-    [
-        # The 2 of «КС-2» and the day of a date are not the number.
-        ("Форма КС-2 № 2 от 02.03.2026", "Форма КС-2 № АКТ-0001 от 02.03.2026"),
-        ("Акт от 02.03.2026 № 2", "Акт от 02.03.2026 № АКТ-0001"),
-        ("Акт № 02 от 02.03.2026", "Акт № АКТ-0001 от 02.03.2026"),
-    ],
+    "title", ["Форма КС-2 № 2 от 02.03.2026", "Акт от 02.03.2026 № 2", "Акт № 02 от 02.03.2026"]
 )
-def test_a_copy_hides_the_number_and_nothing_else_of_the_title(
-    tmp_path: Path, title: str, copied: str
-) -> None:
+def test_a_copy_has_a_code_for_the_number_and_the_day_as_it_was(tmp_path: Path, title: str) -> None:
+    # The 2 of «КС-2» and the day of a date are not the number, and nothing else of the title is copied.
     (tmp_path / "смета.xml").write_text(_estimate(), encoding="utf-8")
     ConstructionAnonymizer().anonymize_package(
         gge_path=tmp_path / "смета.xml",
         ks2_paths=[_table(tmp_path, title, HEAD, WORK)],
         out_dir=tmp_path / "копия",
     )
-    copy = (tmp_path / "копия" / "act_001.csv").read_text(encoding="utf-8").splitlines()
-    assert copy[0] == copied
+    copy = parse_ks2_act_full((tmp_path / "копия" / "act_001.xml").read_text(encoding="utf-8"))
+    assert (copy.act_id, copy.act_date, copy.numbered) == ("АКТ-0001", date(2026, 3, 2), True)

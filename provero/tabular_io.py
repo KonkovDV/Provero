@@ -94,10 +94,14 @@ _OTHER_FORMATS = (
 
 
 def _xml_text(file: File) -> str:
+    return decode_xml_bytes(_bytes_of(file, "XML"), file.name)
+
+
+def _bytes_of(file: File, wanted: str) -> bytes:
     raw = file.read_bytes()
     if what := next((what for start, what in _OTHER_FORMATS if raw.startswith(start)), None):
-        raise ValueError(f"{file.name} is {what}, not a table (.xlsx, .csv) or XML")
-    return decode_xml_bytes(raw, file.name)
+        raise ValueError(f"{file.name} is {what}, not a table (.xlsx, .csv) or {wanted}")
+    return raw
 
 
 def tabular_estimate_to_xml(file: File) -> str:
@@ -136,7 +140,8 @@ def read_ks6a_file(file: File, *, before: date | None = None, acts: Sequence[Par
         return load_tabular_ks6a(file, before=before, acts=acts)
     if before is not None:
         raise no_months(file.name)
-    return journal_of_json(loads_strict(file.read_bytes().decode("utf-8-sig"), exact_fractions=True))
+    text = _bytes_of(file, "JSON").decode("utf-8-sig")
+    return journal_of_json(loads_strict(text, exact_fractions=True))
 
 
 def no_months(file: str) -> ValueError:

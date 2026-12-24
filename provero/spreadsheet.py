@@ -101,17 +101,6 @@ class DoubtfulCell(str):
         return cell
 
 
-def values_only(sheet: Sheet) -> Sheet:
-    """The same rows with the values of their cells alone, as a copy of the sheet «as values» has them."""
-    copy = Sheet()
-    for row in sheet:
-        copy.append(SheetRow(map(str, row)))
-        copy[-1].number = row.number
-    copy.name, copy.hidden = sheet.name, sheet.hidden
-    copy.hidden_rows, copy.hidden_columns = sheet.hidden_rows, sheet.hidden_columns
-    return copy
-
-
 # ---- CSV and TSV -----------------------------------------------------------------------------------------
 
 

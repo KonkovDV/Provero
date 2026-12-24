@@ -1,9 +1,10 @@
 """An anonymized package must audit the way the original does.
 
 The customer anonymizes on their own workstation before the 48-hour Shadow Audit, so every finding
-we report is computed on anonymized files. Scaling prices by a constant may change the amounts,
-never the findings: the same lines, codes and violation types, each amount multiplied by the
-factor up to kopeck rounding. A decision tied to an absolute amount may move with it: the CLI asks
+we report is computed on anonymized files. Scaling prices may change the amounts, never the
+findings: the same lines, codes and violation types, each amount multiplied by the factor up to
+kopeck rounding and to the spread the customer chose. A decision tied to an absolute amount may move
+with it: the CLI asks
 a person to sign off an act above 5 000 000 ₽, so a clean act scaled past that limit is escalated
 (ESCALATED_HITL), never blocked. The package's own identifiers (object code, estimate title, act
 number, the contractor named in a title row) must not survive.
@@ -23,7 +24,7 @@ from provero.cli import main as cli_main
 from provero.gge_parser import audit_construction_package
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-SCALES = ("0.8", "1.5")
+SCALES = (("0.8", "0"), ("1.5", "0"), ("0.8", "10"))  # the common factor and its spread, in percent
 
 # A 2026 act under the 22 % VAT of 425-FZ: 100 m3 x 3 250 = 325 000, VAT 71 500 (clean), and the
 # same act billed with the old 20 % (65 000), which is a VAT_MISMATCH that must survive scaling.
@@ -116,12 +117,13 @@ def _audit(gge: Path, acts: list[Path], ks6a: Path | None, out: Path) -> dict[st
     return protocol
 
 
-@pytest.mark.parametrize("scale", SCALES)
+@pytest.mark.parametrize(("scale", "spread"), SCALES)
 @pytest.mark.parametrize("package", sorted(PACKAGES))
 def test_anonymized_package_gives_the_same_findings_with_scaled_amounts(
     tmp_path: Path,
     package: str,
     scale: str,
+    spread: str,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -134,7 +136,7 @@ def test_anonymized_package_gives_the_same_findings_with_scaled_amounts(
 
     out_dir = tmp_path / "anon"
     argv = ["anonymize", "--gge", str(gge), "--ks2", *map(str, acts), "--out-dir", str(out_dir)]
-    argv += ["--shift-days", "90", "--price-scale", scale]
+    argv += ["--shift-days", "90", "--price-scale", scale, "--price-spread", spread]
     if ks6a is not None:
         argv += ["--ks6a", str(ks6a)]
     assert cli_main(argv) == 0
@@ -166,7 +168,8 @@ def test_anonymized_package_gives_the_same_findings_with_scaled_amounts(
         key = "СуммаПереплатыРуб" if "СуммаПереплатыРуб" in before else "ИтогоВыявленоПереплатРуб"
         expected = Decimal(before[key]) * factor
         # A unit price is rounded to the kopeck before it is multiplied by a quantity.
-        assert abs(Decimal(after[key]) - expected) <= max(Decimal("0.05"), expected * Decimal("0.00001"))
+        allowed = Decimal("0.00001") + Decimal(spread) / 100
+        assert abs(Decimal(after[key]) - expected) <= max(Decimal("0.05"), expected * allowed)
 
     written = "".join(p.read_text(encoding="utf-8") for p in sorted(out_dir.iterdir()))
     for secret in secrets:

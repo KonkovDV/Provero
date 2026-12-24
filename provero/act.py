@@ -39,15 +39,6 @@ LINE_FIELDS = field_map(
     position=("estimatePosition", "position"),
     name=("name", "caption"),
 )
-# Every name an act in XML has for the check: a figure under another one may be money.
-ACT_FIELDS = frozenset(LINE_FIELDS) | {
-    name.lower()
-    for names in (
-        *(ACT_NUMBER_FIELDS, ACT_NUMBER_FROM_FIELDS, ACT_TYPE_FIELDS, ACT_REF_FIELDS),
-        *(ACT_DATE_FIELDS, ACT_PERIOD_FIELDS, ACT_VAT_FIELDS, ACT_SUM_FIELDS, ACT_GROSS_FIELDS),
-    )
-    for name in names
-}
 # How an act says that it corrects an earlier one; any other type is an ordinary act.
 STORNO_ACT_TYPES = frozenset({"STORNO", "CORRECTIVE", "СТОРНО", "КОРРЕКТИРОВКА", "КОРРЕКТИРОВОЧНЫЙ"})
 # An act's number is repeated in every finding and in every row of the protocol: a number of a million
