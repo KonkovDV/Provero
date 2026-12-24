@@ -13,6 +13,7 @@ After `fetch` the module runs without a network. The checking core reads the pro
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -20,14 +21,31 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from provero.strict_json import loads_strict
 from provero.tabular_io import read_estimate_text, read_ks2_text
 from provero_ai import __version__
 
 
 def _write_atomic(path: Path, text: str) -> None:
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent or ".", delete=False) as tmp:
-        tmp.write(text)
-    os.replace(tmp.name, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
+            tmp_name = tmp.name
+            tmp.write(text)
+        os.replace(tmp_name, path)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+
+
+def _read_proposals(path: Path) -> dict[str, Any]:
+    data = loads_strict(path.read_bytes())
+    if not isinstance(data, dict):
+        raise ValueError("Файл предложений должен быть объектом JSON")
+    return data
 
 
 def _place(raw: str) -> tuple[tuple[str, int], int]:
@@ -147,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
             from provero.cli import _resolve_signing_key
             from provero_ai.proposals import confirm
 
-            data = json.loads(args.file.read_text(encoding="utf-8"))
+            data = _read_proposals(args.file)
             choices = dict(_place(raw) for raw in args.line)
             clear = [_place(raw)[0] for raw in args.clear]
             data = confirm(
@@ -166,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "review":
             from provero_ai.proposals import review_table
 
-            sys.stdout.write(review_table(json.loads(args.file.read_text(encoding="utf-8"))))
+            sys.stdout.write(review_table(_read_proposals(args.file)))
             return 0
 
         if args.command == "evaluate":

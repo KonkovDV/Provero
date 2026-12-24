@@ -13,7 +13,8 @@ Writes to var/rospatent/ (git ignores var/):
     python scripts/rospatent_listing.py --first 30 --last 30     # fragments instead of the full text
 
 The volume counts the files of the program as the abstract names them: provero/*.py, provero_ai/*.py,
-provero_ai/*.json and, unless --python-only, integrations/1c/provero_client.bsl. Third-party code (the
+provero_ai/*.json and, unless --python-only, integrations/1c/provero_client.bsl and
+integrations/1c/provero_lot.bsl. Third-party code (the
 Python standard library, onnxruntime, tokenizers, numpy, the model files) is not the author's and stays out.
 Needs Playwright with Chromium (make install-site).
 """
@@ -52,6 +53,7 @@ ORDER = [
     "provero/tabular_io.py",
     "provero/spreadsheet.py",
     "provero/table_layout.py",
+    "provero/estimate_table.py",
     "provero/act_table.py",
     "provero/journal_table.py",
     "provero/journal_volumes.py",
@@ -59,6 +61,8 @@ ORDER = [
     "provero/unit_normalizer.py",
     "provero/onec_bridge.py",
     "provero/notary.py",
+    "provero/lot.py",
+    "provero/lot_page.py",
     "provero/evidence_ledger.py",
     "provero/model_matches.py",
     "provero/report_generator.py",
@@ -72,7 +76,10 @@ ORDER = [
     "provero/messages_ru.py",
     "provero/wdl.py",
 ]
-BSL = "integrations/1c/provero_client.bsl"
+BSL = (
+    "integrations/1c/provero_client.bsl",
+    "integrations/1c/provero_lot.bsl",
+)
 # 12 pt at line spacing 1.5 on A4 with margins 20/20/20/25 mm: about 64 characters and 36 lines a sheet.
 WIDTH = 64
 LINES_PER_SHEET = 36
@@ -97,7 +104,7 @@ def program_files(python_only: bool) -> list[Path]:
     ai = sorted((ROOT / "provero_ai").glob("*.py"))
     files = listed + rest + ai
     if not python_only:
-        files.append(ROOT / BSL)
+        files.extend(ROOT / rel for rel in BSL)
     return files
 
 

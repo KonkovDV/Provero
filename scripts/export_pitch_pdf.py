@@ -38,6 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MB = 1024 * 1024
 PAGE = re.compile(rb"/Type\s*/Page(?![s\w])")
 MEDIABOX = re.compile(rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]")
+LOCALHOST_URI = re.compile(rb"/URI\s*\([^)]*(?:127\.0\.0\.1|localhost)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -151,6 +152,8 @@ def check(pdf: bytes, slides: int, deck: Deck) -> list[str]:
         errors.append("no embedded font program")
     if re.search(rb"/BaseFont\s*/(?!(?:[A-Z]{6}\+))", pdf):
         errors.append("a font is referenced but not embedded")
+    if LOCALHOST_URI.search(pdf):
+        errors.append("a link in the PDF points to localhost or 127.0.0.1")
     if len(pdf) > deck.max_bytes:
         errors.append(
             f"{len(pdf)} bytes, over the {deck.max_bytes // MB} MB limit of the form of {deck.form}"

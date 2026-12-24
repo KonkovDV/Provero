@@ -18,6 +18,7 @@
 <p align="center">
   <a href="https://konkovdv.github.io/Provero/demo.html"><b>Browser demo</b></a> ·
   <a href="https://konkovdv.github.io/Provero/pitch-1c.html">1C deck</a> ·
+  <a href="https://konkovdv.github.io/Provero/pitch-1c-tech.html">1C tech appendix</a> ·
   <a href="https://konkovdv.github.io/Provero/pitch.html">Overview deck</a> ·
   <a href="LIMITS.md">Limits</a> ·
   <a href="SECURITY.md">Security</a> ·

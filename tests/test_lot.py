@@ -452,6 +452,17 @@ def test_the_weekdays_without_rates_are_named(day: date, skipped: list[str] | No
 def test_the_rates_of_the_last_day_are_still_in_time() -> None:
     last = draw(_lot(), RATES._replace(day=MADE + timedelta(days=31)))
     assert verify_lot_independently(json.dumps(last)).ok
+    # Near date.max, adding 31 days would overflow; day-delta checks keep valid draws working and refuse early ones cleanly.
+    year_end = draw(_lot(registered=date(9999, 12, 29)), RATES._replace(day=date(9999, 12, 31)))
+    assert verify_lot_independently(json.dumps(year_end)).ok
+    with pytest.raises(ValueError) as still_has_earliest:
+        draw(_lot(registered=date(9999, 12, 29)), RATES._replace(day=date(9999, 12, 30)))
+    assert "31 декабря 9999 года или позже" in detail_ru(str(still_has_earliest.value))
+    with pytest.raises(ValueError) as at_date_max:
+        draw(_lot(registered=date(9999, 12, 30)), RATES._replace(day=date(9999, 12, 31)))
+    assert detail_ru(str(at_date_max.value)) == (
+        "курсы, действующие с 31 декабря 9999 года, могли быть известны 30 декабря 9999 года, в день списка"
+    )
 
 
 def test_the_rates_of_the_bank_of_russia_are_read_as_published() -> None:
@@ -492,6 +503,13 @@ def test_the_rates_of_the_bank_of_russia_are_read_as_published() -> None:
         with pytest.raises(ValueError) as refusal:
             read_rates(broken_xml)
         assert detail_ru(str(refusal.value)) == f"курс {currency} не похож на официальный курс Банка России"
+    dup_usd = text.replace(
+        "</ValCurs>",
+        "<Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>999,0000</Value></Valute></ValCurs>",
+    )
+    with pytest.raises(ValueError) as duplicate_refusal:
+        read_rates(dup_usd)
+    assert detail_ru(str(duplicate_refusal.value)) == "в файле курсов валюта USD указана больше одного раза"
 
 
 @pytest.mark.parametrize(
@@ -552,7 +570,10 @@ def _huge() -> dict[str, Any]:
         (_huge, "на слове подрядчика больше ста триллионов рублей"),
         (lambda: draw(DRAWN, RATES), "жребий уже брошен"),
         (lambda: draw(_lot(), RATES._replace(day=date(2026, 12, 23))), "могли быть известны 22 декабря 2026"),
-        (lambda: draw(_lot(), RATES._replace(day=date(2027, 1, 23))), "слишком поздние"),
+        (
+            lambda: draw(_lot(), RATES._replace(day=date(2027, 1, 23))),
+            "слишком поздние. Жребий бросают по первым курсам, действующим с 24 декабря 2026 года или позже",
+        ),
         (lambda: read_lot("[]"), "это не файл жребия (формат Provero.Жребий.v1)"),
         (lambda: read_lot('{"ФорматОбмена": 1, "ФорматОбмена": 1}'), "поле «ФорматОбмена» записано дважды"),
     ],
@@ -888,6 +909,7 @@ def test_the_sheets_show_the_file_and_hold_its_texts_as_texts() -> None:
     assert "Задание на обмер" in order and "20 т" in order and "USD 83,2114" in order
     hostile = _changed("Список/Позиции/0/Наименование", "<script>alert(1)</script>")
     assert "<script" not in render_lot_html(hostile)
+    assert "установленные после 31.12.9999" in render_lot_html(_lot(registered=date(9999, 12, 31)))
 
 
 def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, dict[str, Any]]:

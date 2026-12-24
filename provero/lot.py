@@ -290,13 +290,19 @@ def draw(lot: Mapping[str, Any], rates: Rates) -> dict[str, Any]:
         raise ValueError("The lot has been drawn already: verify-lot checks it")
     registered = date.fromisoformat(lot["Список"]["ДатаРегистрации"])
     # A rate is in force from the calendar day after it is set: these ones were set after `registered`.
-    earliest = registered + timedelta(days=2)
-    if rates.day < earliest:
+    wait = (rates.day - registered).days
+    if wait < 2:
+        if (date.max - registered).days < 2:
+            raise ValueError(
+                f"The rates in force from {rates.day} may have been known on {registered}, the day of the list"
+            )
+        earliest = registered + timedelta(days=2)
         raise ValueError(
             f"The rates in force from {rates.day} may have been known on {registered}, the day of the list: "
             f"the lot takes the first ones in force from {earliest} or later"
         )
-    if rates.day > registered + LONGEST_WAIT:
+    if wait > LONGEST_WAIT.days:
+        earliest = registered + timedelta(days=2)
         raise ValueError(
             f"The rates in force from {rates.day} are too late for the list of {registered}: "
             f"the lot takes the first ones in force from {earliest} or later"
@@ -343,6 +349,8 @@ def read_rates(xml_text: str) -> Rates:
     for node in root:
         name = child_text(node, "CharCode") if tag_key(node.tag) == "valute" else None
         if name in CURRENCIES:
+            if name in rub:
+                raise ValueError(f"The file of rates names {name} more than once")
             value = read_figure(child_text(node, "Value"), f"{name} Value")
             nominal = read_figure(child_text(node, "Nominal"), f"{name} Nominal")
             if value <= ZERO or nominal <= ZERO:

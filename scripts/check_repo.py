@@ -30,16 +30,19 @@ BR_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
 FENCE = re.compile(r"^\s*(```|~~~)")
 # The author's name goes into the Rospatent application as the passport has it, so no file may give another.
 OTHER_PATRONYMIC = re.compile(r"Дмитри(?:й|я|ю|ем|и)\s+(?!Викторович)[А-ЯЁ][а-яё]+ич(?:а|у|ем|е)?\b")
+LOCALHOST_URI = re.compile(rb"/URI\s*\([^)]*(?:127\.0\.0\.1|localhost)", re.IGNORECASE)
 AUTHOR_FILES = ("*.md", "*.cff", "*.html", "*.py", "LICENSE")
 
 REQUIRED = [
     # Kernel: 0 runtime dependencies, typed package.
     "provero/__init__.py",
+    "provero/cli.py",
     "provero/kernel.py",
     "provero/gge_parser.py",
     "provero/audit.py",
     "provero/rules.py",
     "provero/estimate.py",
+    "provero/estimate_table.py",
     "provero/act.py",
     "provero/journal.py",
     "provero/linking.py",
@@ -50,6 +53,7 @@ REQUIRED = [
     "provero/strict_xml.py",
     "provero/camel_guard.py",
     "provero/mandat_engine.py",
+    "provero/wdl.py",
     "provero/evidence_ledger.py",
     "provero/onec_bridge.py",
     "provero/report_generator.py",
@@ -65,6 +69,9 @@ REQUIRED = [
     "provero/periods.py",
     "provero/strict_json.py",
     "provero/notary.py",
+    "provero/lot.py",
+    "provero/lot_page.py",
+    "provero/model_matches.py",
     "provero/anonymizer.py",
     "provero/masking.py",
     "provero/price_scale.py",
@@ -158,10 +165,12 @@ REQUIRED = [
     "academy/3-other-programs/provero-mts-startup-hub-pitch.pdf",
     # «1С / AI StartUP Challenge»: the deck page, its PDF, the summary of the regulations and the form.
     "site/pitch-1c.html",
+    "site/pitch-1c-tech.html",
     "site/assets/qr-provero.svg",
     "academy/3-other-programs/1c-ai-challenge/README.md",
     "academy/3-other-programs/1c-ai-challenge/form-answers.md",
     "academy/3-other-programs/1c-ai-challenge/provero-1c-ai-challenge.pdf",
+    "academy/3-other-programs/1c-ai-challenge/provero-1c-tech-appendix.pdf",
     "site/assets/styles.css",
     "site/assets/favicon.svg",
     "docs/assets/logo.svg",
@@ -216,6 +225,9 @@ def main() -> int:
                 errors.append(f"{rel}:{lineno}: old brand name")
             if BR_TAG.search(line):
                 errors.append(f"{rel}:{lineno}: <br> tag (use a list or a new paragraph)")
+    for pdf in files("*.pdf"):
+        if LOCALHOST_URI.search(pdf.read_bytes()):
+            errors.append(f"{pdf.relative_to(ROOT).as_posix()}: contains a localhost/127.0.0.1 link")
     errors += [f"missing required file: {req}" for req in REQUIRED if not (ROOT / req).exists()]
 
     # One version: provero/__init__.py; pyproject reads it, CITATION.cff and CHANGELOG.md must state it.

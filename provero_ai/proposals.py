@@ -23,6 +23,7 @@ from provero.gge_parser import (
     text_sha256,
 )
 from provero.model_matches import FORMAT, signature
+from provero.page import Code, Column, Markdown, Table, Text
 from provero_ai import __version__
 from provero_ai.matcher import LineQuery, Policy, Scorer, candidates_from, propose
 
@@ -140,26 +141,42 @@ def _ru(value: str | None) -> str:
 
 def review_table(data: dict[str, Any]) -> str:
     """Markdown for the person who confirms: every line, the model's choice or why there is none."""
-    out = [
-        "| Акт | Строка | Шифр в акте | Наименование в акте | Предложение модели | "
-        "Три лучших позиции сметы (сходство) | Подтверждено |",
-        "| :--- | ---: | :--- | :--- | :--- | :--- | :--- |",
-    ]
+    columns = (
+        Column("Акт"),
+        Column("Строка", "right"),
+        Column("Шифр в акте"),
+        Column("Наименование в акте"),
+        Column("Предложение модели"),
+        Column("Три лучших позиции сметы (сходство)"),
+        Column("Подтверждено"),
+    )
+    table_rows: list[tuple[Text, ...]] = []
     for act_id, row in _rows(data):
         top = {t["estimate_key"]: t for t in row.get("top", [])}
-        guesses = "; ".join(
-            f"{n}) {t['name']} `{t['estimate_key']}` ({_ru(t['score'])})"
-            for n, t in enumerate(row.get("top", []), 1)
-        )
+        guesses_parts: list[str] = []
+        for n, t in enumerate(row.get("top", []), 1):
+            if guesses_parts:
+                guesses_parts.append("; ")
+            guesses_parts.extend(
+                (f"{n}) {t['name']} ", Code(str(t["estimate_key"])), f" ({_ru(t['score'])})")
+            )
         proposal = row.get("proposal")
-        verdict = f"`{proposal}`" if proposal else row.get("reason", "")
+        verdict: Text = Code(str(proposal)) if proposal else str(row.get("reason", ""))
         confirmed = row.get("confirmed")
-        done = (
-            "нет" if confirmed is None else f"`{confirmed}` {top.get(confirmed, {}).get('name', '')}".strip()
+        if confirmed is None:
+            done: Text = "нет"
+        else:
+            confirmed_name = str(top.get(confirmed, {}).get("name", ""))
+            done = (Code(str(confirmed)), f" {confirmed_name}") if confirmed_name else Code(str(confirmed))
+        table_rows.append(
+            (
+                Code(str(act_id)),
+                str(row["line_no"]),
+                Code(str(row.get("code") or "—")),
+                str(row.get("name", "")),
+                verdict,
+                tuple(guesses_parts),
+                done,
+            )
         )
-        name = str(row.get("name", "")).replace("|", "/")
-        out.append(
-            f"| `{act_id}` | {row['line_no']} | `{row.get('code') or '—'}` | {name} | {verdict} "
-            f"| {guesses.replace('|', '/')} | {done} |"
-        )
-    return "\n".join(out) + "\n"
+    return Markdown().block(Table("Предложения модели", columns, table_rows)) + "\n"

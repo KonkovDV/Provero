@@ -1148,6 +1148,11 @@ _RULES: tuple[_Wording, ...] = tuple(
             "первым курсам, действующим с {first_day} или позже",
         ),
         (
+            r"^The rates in force from (?P<rates_day>\S+) may have been known on (?P<list_day>\S+), the day of the "
+            r"list$",
+            "курсы, действующие с {rates_day}, могли быть известны {list_day}, в день списка",
+        ),
+        (
             r"^The rates in force from (?P<rates_day>\S+) are too late for the list of (?P<list_day>\S+): the lot "
             r"takes the first ones in force from (?P<first_day>\S+) or later$",
             "курсы, действующие с {rates_day}, для списка от {list_day} слишком поздние. Жребий бросают по первым "
@@ -1163,6 +1168,10 @@ _RULES: tuple[_Wording, ...] = tuple(
             "курс {name} не похож на официальный курс Банка России",
         ),
         (r"^The file of rates has no (?P<names>.+)$", "в файле курсов нет: {names}"),
+        (
+            r"^The file of rates names (?P<name>\S+) more than once$",
+            "в файле курсов валюта {name} указана больше одного раза",
+        ),
         (
             r"^The file has a field missing, extra or of another type$",
             "в файле не хватает поля, есть лишнее или поле другого вида",
