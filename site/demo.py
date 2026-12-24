@@ -68,26 +68,36 @@ PACKAGES = {
 FOLDED = ("Проверенные документы", "Как проверить, что отчёт не меняли")
 
 
+def _known_acts(request: dict[str, Any]) -> list[str]:
+    return [number.strip() for number in str(request.get("known_acts") or "").split(",") if number.strip()]
+
+
 def options(request: dict[str, Any]) -> list[str]:
     """The options of `provero audit` for what the visitor chose."""
-    if request.get("package") in PACKAGES:
-        request = {**PACKAGES[request["package"]].request(), **request}
+    package = request.get("package")
+    if package in PACKAGES:
+        request = {**PACKAGES[package].request(), **request}
+    elif package not in (None, "own"):
+        raise ValueError(f"Unknown demo package: {package!r}")
     chosen = ["--gge", request["estimate"], "--ks2", *request["acts"]]
     if request.get("journal"):
         chosen += ["--ks6a", request["journal"]]
     elif request.get("no_prior_acts"):
         chosen.append("--no-prior-acts")
-    known = [number.strip() for number in str(request.get("known_acts") or "").split(",") if number.strip()]
+    known = _known_acts(request)
     if known:
         chosen += ["--known-acts", *known]
     if request.get("journal") and (since := str(request.get("ks6a_before") or "").strip()):
-        chosen += ["--ks6a-before", since]
+        chosen += [f"--ks6a-before={since}"] if since.startswith("-") else ["--ks6a-before", since]
     for option, name in (("--vat-rate", "vat_rate"), ("--accepted-on", "accepted_on")):
         if value := str(request.get(name) or "").strip():
-            chosen += [option, value.replace(",", ".") if name == "vat_rate" else value]
+            text = value.replace(",", ".") if name == "vat_rate" else value
+            chosen += [f"{option}={text}"] if text.startswith("-") else [option, text]
     if request.get("supplement"):
         chosen += ["--supplement", request["supplement"]]
     if source := request.get("account_source"):
+        if source not in ACCOUNTS:
+            raise ValueError(f"Unknown account_source: {source!r}")
         chosen += ["--iban", ACCOUNTS[source], "--iban-source", source]
     return chosen
 
@@ -119,7 +129,29 @@ def check(chosen: Sequence[str]) -> dict[str, Any]:
 
 
 def answer(request: str) -> str:
-    chosen = options(json.loads(request))
+    parsed = json.loads(request)
+    if not isinstance(parsed, dict):
+        return json.dumps(
+            {"command": "", "tone": "error", "html": _refusal("Программа не приняла параметры проверки.")},
+            ensure_ascii=False,
+        )
+    try:
+        chosen = options(parsed)
+    except cli.INPUT_ERRORS:
+        return json.dumps(
+            {"command": "", "tone": "error", "html": _refusal("Программа не приняла параметры проверки.")},
+            ensure_ascii=False,
+        )
+    # Reject flag-like act numbers before argparse so known_acts can never inject CLI options (e.g. --no-prior-acts).
+    if any(number.startswith("-") for number in _known_acts(parsed)):
+        return json.dumps(
+            {
+                "command": command(chosen),
+                "tone": "error",
+                "html": _refusal("Программа не приняла параметры проверки."),
+            },
+            ensure_ascii=False,
+        )
     return json.dumps({"command": command(chosen), **check(chosen)}, ensure_ascii=False)
 
 

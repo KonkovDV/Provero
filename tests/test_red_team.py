@@ -471,3 +471,12 @@ def test_the_example_form_adds_up() -> None:
     xml = tabular_ks2_to_xml(EXAMPLES / "ks2_unified_form.csv")
     assert 'actTotal="4 286 764,90"' in xml and 'actTotalWithVat="5 229 853,18"' in xml
     assert audit_construction_package(LSR, [xml], vat_rate_pct=Decimal("22")).verdict == "VERIFIED"
+    # Non-finite or out-of-range VAT rates are refused cleanly even when the estimate already states VAT.
+    for est in (LSR, GGE):
+        for bad in (Decimal("NaN"), Decimal("sNaN"), Decimal("Infinity"), Decimal("-1"), Decimal("101")):
+            with pytest.raises(ValueError, match="VatRate must be in"):
+                audit_construction_package(est, [xml], vat_rate_pct=bad)
+    # Boundary VAT rates 0 and 100 are accepted on an estimate without VAT; existing estimate VAT stays intact.
+    assert audit_construction_package(LSR, [xml], vat_rate_pct=Decimal("0")).vat_rate_pct == Decimal("0")
+    assert audit_construction_package(LSR, [xml], vat_rate_pct=Decimal("100")).vat_rate_pct == Decimal("100")
+    assert audit_construction_package(GGE, [xml], vat_rate_pct=Decimal("0")).vat_rate_pct == Decimal("22")

@@ -321,6 +321,17 @@ def test_a_message_repeats_no_more_than_the_start_of_a_long_value(stopped: dict[
     forged["ИтогоВыявленоПереплатРуб"] = "9" * 5000 + ".00"
     violations = _check(forged).violations
     assert violations and all(len(violation) < 200 for violation in violations)
+    # Optional v2 file-hash fields and check parameters must match their schema when present.
+    for path, bad, expected in (
+        ("КонтрольнаяСуммаФайлаСметыSHA256", "not-a-sha", "must be empty or a SHA-256"),
+        ("КонтрольнаяСуммаФайлаЖурналаSHA256", 123, "must be empty or a SHA-256"),
+        ("ПроверенныеАкты.0.КонтрольнаяСуммаФайлаSHA256", "not-a-sha", "must be empty or a SHA-256"),
+        ("ПараметрыПроверки", "garbage", "ПараметрыПроверки must be an object"),
+    ):
+        tampered = copy.deepcopy(stopped)
+        _with(path, bad)(tampered)
+        res = _check(tampered)
+        assert not res.ok and any(expected in v for v in res.violations), (path, res.violations)
 
 
 def test_the_demo_protocol_is_accepted_with_its_signature_and_refused_with_another_key() -> None:

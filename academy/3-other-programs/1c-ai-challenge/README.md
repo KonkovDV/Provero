@@ -5,7 +5,7 @@
 | Файл | Что это |
 | --- | --- |
 | [provero-1c-ai-challenge.pdf](provero-1c-ai-challenge.pdf) | Презентация: 13 слайдов в порядке разделов Положения. Веб-версия — [konkovdv.github.io/Provero/pitch-1c.html](https://konkovdv.github.io/Provero/pitch-1c.html) |
-| [provero-1c-tech-appendix.pdf](provero-1c-tech-appendix.pdf) | Техническое приложение для экспертов 1С, 4 слайда: установка, объекты расширения, протокол, ИИ, безопасность и нагрузка |
+| [provero-1c-tech-appendix.pdf](provero-1c-tech-appendix.pdf) | Техническое приложение для экспертов 1С, 4 слайда: установка, объекты расширения, протокол, ИИ, безопасность и нагрузка. Веб-версия — [konkovdv.github.io/Provero/pitch-1c-tech.html](https://konkovdv.github.io/Provero/pitch-1c-tech.html) |
 | [form-answers.md](form-answers.md) | Ответ для каждого поля формы с числом знаков |
 
 ## Положение коротко

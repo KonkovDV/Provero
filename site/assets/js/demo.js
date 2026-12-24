@@ -136,6 +136,11 @@
   }
 
   form.addEventListener("change", (event) => {
+    if (event.target === fields.journal && fields.journal.files.length) {
+      fields.no_prior_acts.checked = false;
+    } else if (event.target === fields.no_prior_acts && fields.no_prior_acts.checked) {
+      fields.journal.value = "";
+    }
     choose();
     // The answer below stays until the next check, so the line above it must not speak for the new choice.
     if (program && event.target.name === "package") say("Ниже ответ на прошлую проверку.");

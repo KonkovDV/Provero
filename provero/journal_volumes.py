@@ -286,5 +286,10 @@ class Cut:
     def after(self, columns: Iterable[int]) -> date:
         """The first of a month by which all that these columns state was done."""
         ends = [t.end if t.kind != SINCE else self.day for t in map(self._volumes.times.__getitem__, columns)]
-        last = max(*ends, self.day + timedelta(days=1))
-        return last if last.day == 1 else (last.replace(day=1) + timedelta(days=32)).replace(day=1)
+        next_day = self.day if self.day == date.max else self.day + timedelta(days=1)
+        last = max([*ends, next_day])
+        if last.day == 1:
+            return last
+        if last.year == date.max.year and last.month == 12:
+            return date.max
+        return (last.replace(day=1) + timedelta(days=32)).replace(day=1)
