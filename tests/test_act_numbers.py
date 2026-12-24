@@ -241,7 +241,7 @@ def test_the_protocol_of_a_repeated_act_adds_up() -> None:
     )
     protocol = to_1c_protocol(report)
     assert (protocol["ИтогоВыявленоПереплатРуб"], protocol["ЗапретОплаты"]) == ("32500.00", True)
-    checked = verify_1c_protocol_independently(json.dumps(protocol, ensure_ascii=False))
+    checked = verify_1c_protocol_independently(json.dumps(protocol, ensure_ascii=False), seal_only=True)
     assert checked.ok, checked.violations
 
 
@@ -305,7 +305,7 @@ def test_the_limit_of_a_check_is_in_its_protocol(
     assert limits == {"": "5000000.00", "5849999.99": "5849999.99", "5850000": "5850000.00"}
     raised = protocols["5850000"]
     raised["ПараметрыПроверки"]["ЛимитБезПодписиРуб"] = "5000000.00"
-    assert not verify_1c_protocol_independently(json.dumps(raised, ensure_ascii=False)).ok
+    assert not verify_1c_protocol_independently(json.dumps(raised, ensure_ascii=False), seal_only=True).ok
 
 
 # ---- The copy --------------------------------------------------------------------------------------------

@@ -277,7 +277,7 @@ def test_the_1c_module_reads_the_text_and_the_time_to_the_last_sign(tmp_path: Pa
     ]
     for number, case in enumerate(cases):
         answer = verify_1c_protocol_independently(
-            case["text"], signing_key=KEY.encode("utf-8"), require_hmac=True, max_age_seconds=3600
+            case["text"], signing_key=KEY.encode("utf-8"), max_age_seconds=3600
         )
         assert answer.ok == (number < len(taken)), (number, answer.violations)
     absent = {"name": "absent", "file": str(tmp_path / "нет.json"), "key": KEY}
@@ -311,7 +311,6 @@ def test_the_1c_module_refuses_whatever_the_notary_refuses(tmp_path: Path) -> No
                 verify_1c_protocol_independently(
                     json.dumps(sealed, ensure_ascii=False),
                     signing_key=KEY.encode("utf-8"),
-                    require_hmac=True,
                     max_age_seconds=3600,
                 )
             )

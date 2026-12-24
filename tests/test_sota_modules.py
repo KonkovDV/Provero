@@ -129,7 +129,6 @@ def test_notary_verifies_valid_1c_protocol_and_blocks_tampering(tmp_path: Path) 
     ok_res = verify_1c_protocol_independently(
         raw,
         signing_key=key,
-        require_hmac=True,
         max_age_seconds=300,
         expected_merkle_root=report["evidence"]["merkle_root"],
         compact_inclusion_proof=proof,
@@ -139,16 +138,14 @@ def test_notary_verifies_valid_1c_protocol_and_blocks_tampering(tmp_path: Path) 
 
     # Duplicate key injection attack must be rejected by strict RFC 7493 parser
     dup_raw = raw[:-1] + ',"ЗапретОплаты":false}'
-    dup_res = verify_1c_protocol_independently(dup_raw, signing_key=key, require_hmac=True)
+    dup_res = verify_1c_protocol_independently(dup_raw, signing_key=key)
     assert not dup_res.ok
     assert dup_res.verdict_code == "NOTARY_REJECTED_STRICT_JSON"
 
     # Tampered payment gate flag must be rejected
     tampered = dict(proto)
     tampered["ЗапретОплаты"] = False
-    bad_res = verify_1c_protocol_independently(
-        json.dumps(tampered, ensure_ascii=False), signing_key=key, require_hmac=True
-    )
+    bad_res = verify_1c_protocol_independently(json.dumps(tampered, ensure_ascii=False), signing_key=key)
     assert not bad_res.ok
 
     # CLI verify-protocol integration test

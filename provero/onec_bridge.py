@@ -200,13 +200,17 @@ def verify_1c_protocol(
     protocol: dict[str, Any],
     signing_key: bytes | None = None,
     *,
-    require_hmac: bool = False,
+    seal_only: bool = False,
     max_age_seconds: int | None = None,
 ) -> tuple[bool, str]:
-    """Verify integrity checksum, anti-replay metadata, and HMAC-SHA256 signature."""
+    """Verify integrity checksum, anti-replay metadata, and HMAC-SHA256 signature.
+
+    Without a key there is nothing to tell a forged protocol by, so the answer is no; `seal_only` asks
+    for the checksum alone.
+    """
     if signing_key is not None and len(signing_key) == 0:
         return False, "signing_key must be non-empty bytes"
-    if require_hmac and signing_key is None:
+    if signing_key is None and not seal_only:
         return False, "HMAC verification required but no signing_key provided"
 
     if (

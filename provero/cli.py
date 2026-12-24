@@ -29,7 +29,7 @@ import sys
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from provero import __version__
 from provero.act import ParsedKS2Act, parse_ks2_act_full
@@ -37,7 +37,7 @@ from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.gge_parser import parse_act_date
 from provero.journal import Journal
 from provero.kernel import ProveroKernel
-from provero.messages_ru import detail_ru
+from provero.messages_ru import NOTARY_RU, detail_ru
 from provero.model_matches import ModelMatches, load_model_matches
 from provero.onec_bridge import to_1c_protocol
 from provero.order import under_check
@@ -45,6 +45,9 @@ from provero.strict_json import MAX_JSON_BYTES, loads_strict
 from provero.strict_xml import decode_xml_bytes
 from provero.tabular_io import read_estimate_text, read_ks2_text, read_ks6a_file
 from provero.wdl import VerificationLevel, WDLContract
+
+if TYPE_CHECKING:
+    from provero.notary import NotaryCheckResult
 
 # The modules of the other commands (the authority check, the anonymizer, the notary, the HTML and
 # Markdown reports) are imported where their command runs: an audit called from 1C does not load them.
@@ -86,23 +89,35 @@ def _require_bool(raw: Any, field_name: str) -> bool:
 # a word such as «demo-key» is found by trying a dictionary against one signed protocol. The rule is
 # for keys that sign: an older, shorter key still verifies the protocols it signed.
 MIN_SIGNING_KEY_BYTES = 32
+_MAKE_A_KEY = 'python -c "import secrets; print(secrets.token_hex(32))"'
 
 
 def _strong(secret: str) -> bytes:
     key = secret.encode("utf-8")
     if len(key) < MIN_SIGNING_KEY_BYTES:
         raise ValueError(
-            f"Signing key is {len(key)} bytes, at least {MIN_SIGNING_KEY_BYTES} are needed; make one with: "
-            'python -c "import secrets; print(secrets.token_hex(32))"'
+            f"Signing key is {len(key)} bytes, at least {MIN_SIGNING_KEY_BYTES} are needed; "
+            f"make one with: {_MAKE_A_KEY}"
         )
     return key
+
+
+def _text_of_key(key_file: Path) -> str:
+    """The key of a file as 1C stores it, as text. `>` in Windows PowerShell writes UTF-16 and Notepad a
+    byte order mark: neither is a part of the key."""
+    raw = key_file.read_bytes()
+    try:
+        text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"Signing key file {key_file} is not a text; make one with: {_MAKE_A_KEY}") from exc
+    return text.strip()
 
 
 def _resolve_signing_key(key_file: Path | None, *, signing: bool = True) -> bytes | None:
     """The customer's key from --signing-key-file or PROVERO_SIGNING_KEY; one that signs must be strong."""
     secret: str | None = None
     if key_file is not None:
-        secret = key_file.read_text(encoding="utf-8").strip()
+        secret = _text_of_key(key_file)
         if not secret:
             raise ValueError(f"Signing key file {key_file} is empty")
     elif (env_secret := os.environ.get("PROVERO_SIGNING_KEY")) is not None:
@@ -356,12 +371,18 @@ def _verify_options(verify: argparse.ArgumentParser) -> None:
         "--signing-key-file",
         type=Path,
         default=None,
-        help="Файл ключа подписи (или переменная окружения PROVERO_SIGNING_KEY)",
+        help="Файл ключа, которым подписан протокол (или переменная окружения PROVERO_SIGNING_KEY)",
+    )
+    verify.add_argument(
+        "--without-key",
+        action="store_true",
+        help="Проверить только целость файла и его суммы, когда ключа под рукой нет. Кто составил протокол, "
+        "так не узнать",
     )
     verify.add_argument(
         "--require-hmac",
         action="store_true",
-        help="Считать протокол без подписи или с неверной подписью недействительным",
+        help="Прежний ключ командной строки: подпись теперь проверяется всегда",
     )
     verify.add_argument(
         "--max-age-seconds",
@@ -652,23 +673,45 @@ def _anonymize(args: argparse.Namespace) -> int:
 def _verify_protocol(args: argparse.Namespace) -> int:
     from provero.notary import verify_1c_protocol_independently
 
-    sign_key = _resolve_signing_key(args.signing_key_file, signing=False)
+    if args.without_key and (args.signing_key_file or args.require_hmac):
+        raise ValueError("--without-key leaves the signature out: give it without --signing-key-file")
+    sign_key = None if args.without_key else _resolve_signing_key(args.signing_key_file, signing=False)
     proof_hashes: list[str] | None = None
     if args.proof_json is not None:
         raw_proof = loads_strict(args.proof_json.read_text(encoding="utf-8"))
         if not isinstance(raw_proof, list) or not all(isinstance(h, str) for h in raw_proof):
             raise ValueError("--proof-json must contain a JSON array of hex hash strings")
         proof_hashes = raw_proof
-    res = verify_1c_protocol_independently(
-        args.protocol.read_bytes(),
+    raw = args.protocol.read_bytes()
+    answer = verify_1c_protocol_independently(
+        raw,
         signing_key=sign_key,
-        require_hmac=args.require_hmac,
+        seal_only=args.without_key,
         max_age_seconds=args.max_age_seconds,
         expected_merkle_root=args.expected_root,
         compact_inclusion_proof=proof_hashes,
     )
-    _emit(res.to_dict())
-    return 0 if res.ok else 2
+    says = ""
+    if answer.verdict_code == "NOTARY_VERIFIED":  # genuine is not «pay»: name what the protocol says
+        says = ". Оплату он останавливает" if loads_strict(raw)["ЗапретОплаты"] else ". Оплату он разрешает"
+    return _emit_notary(answer, says)
+
+
+def _emit_notary(answer: NotaryCheckResult, says: str = "") -> int:
+    """The notary's answer: what it comes to and what is wrong, in Russian; the English stays for logs."""
+    _emit(
+        {
+            "ok": answer.ok,
+            "verdict_code": answer.verdict_code,
+            "verdict": NOTARY_RU[answer.verdict_code] + says,
+            "checks_passed": answer.checks_passed,
+            "violations": [detail_ru(violation) for violation in answer.violations],
+            "violations_en": list(answer.violations),
+            "document_sha256": answer.document_sha256,
+            "certificate_sha256": answer.certificate_sha256,
+        }
+    )
+    return 0 if answer.ok else 2
 
 
 def _lot(args: argparse.Namespace) -> int:
@@ -721,12 +764,7 @@ def _verify_lot(args: argparse.Namespace) -> int:
 
         official = read_rates(decode_xml_bytes(args.rates.read_bytes()))
         rates = official.day.isoformat(), official.rub
-    answer = verify_lot_independently(args.lot.read_bytes(), official_rates=rates)
-    said = answer.to_dict()
-    _emit(
-        said | {"violations": [detail_ru(v) for v in said["violations"]], "violations_en": said["violations"]}
-    )
-    return 0 if answer.ok else 2
+    return _emit_notary(verify_lot_independently(args.lot.read_bytes(), official_rates=rates))
 
 
 def arguments() -> argparse.ArgumentParser:

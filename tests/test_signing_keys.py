@@ -86,31 +86,96 @@ def test_a_short_key_is_refused_from_the_environment_and_from_a_file(
     assert protocol["ОтпечатокКлючаHMAC"] == key_fingerprint(b"x" * MIN_SIGNING_KEY_BYTES)
 
 
+def test_the_key_of_a_file_is_its_text_however_windows_has_written_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The same key goes into the store of 1C as text: a byte order mark or UTF-16 must not make another one.
+    monkeypatch.delenv("PROVERO_SIGNING_KEY", raising=False)
+    text, prints = "5" * 64, set()
+    for name, raw in {
+        "plain": text.encode("ascii"),
+        "echo": f"{text}\n".encode("ascii"),
+        "notepad": f"{text}\r\n".encode("utf-8-sig"),
+        "powershell": f"{text}\r\n".encode("utf-16"),
+    }.items():
+        key_file = tmp_path / name
+        key_file.write_bytes(raw)
+        assert cli_main(_audit(tmp_path, "--signing-key-file", str(key_file))) == 2
+        prints.add(json.loads(capsys.readouterr().out)["ОтпечатокКлючаHMAC"])
+    assert prints == {key_fingerprint(text.encode("ascii"))}
+
+    # Thirty-two random bytes are no text, and 1C could not store them as one.
+    binary = tmp_path / "binary.key"
+    binary.write_bytes(bytes(range(200, 232)))
+    assert cli_main(_audit(tmp_path, "--signing-key-file", str(binary))) == 1
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["error"].startswith(f"в файле ключа подписи {binary} не текст; создайте ключ командой")
+
+
+def _answers(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, dict[str, object]]:
+    capsys.readouterr()
+    code = cli_main(argv)
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_verify_protocol_answers_by_the_key_and_says_so_without_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    protocol = tmp_path / "protocol.json"
+    protocol.write_text(json.dumps(_protocol(OLD_KEY), ensure_ascii=False), encoding="utf-8")
+    check = ["verify-protocol", "--protocol", str(protocol)]
+
+    monkeypatch.setenv("PROVERO_SIGNING_KEY", OLD_KEY.decode("ascii"))
+    code, answer = _answers(check, capsys)
+    assert (code, answer["ok"], answer["verdict_code"]) == (0, True, "NOTARY_VERIFIED")
+    # A genuine protocol of a stopped act: whoever reads «верен» must not take it for «платить».
+    assert answer["verdict"] == (
+        "Протокол подписан этим ключом, после подписи его не меняли. Оплату он останавливает"
+    )
+    # The flag is stronger than the environment: the answer is about the seal alone and says so.
+    code, answer = _answers([*check, "--without-key"], capsys)
+    assert (code, answer["verdict_code"]) == (0, "NOTARY_SEAL_VERIFIED")
+    assert "Кто его составил, без ключа не видно" in str(answer["verdict"])
+
+    monkeypatch.delenv("PROVERO_SIGNING_KEY")
+    for flags in ([], ["--require-hmac"]):
+        code, answer = _answers([*check, *flags], capsys)
+        assert (code, answer["ok"], answer["verdict_code"]) == (2, False, "NOTARY_MISSING_KEY")
+        assert "--signing-key-file или PROVERO_SIGNING_KEY" in str(answer["violations"])
+        assert answer["violations_en"] == [
+            "No signing key was given: the seal alone does not tell who made the protocol"
+        ]
+    key_file = tmp_path / "old.key"
+    key_file.write_bytes(OLD_KEY)
+    for flags in (["--require-hmac"], ["--signing-key-file", str(key_file)]):
+        code, answer = _answers([*check, "--without-key", *flags], capsys)
+        assert code == 1 and "проверяет файл без подписи" in str(answer["error"])
+
+
 def test_the_protocol_names_its_key_and_another_key_is_told_apart_from_a_change() -> None:
     protocol = _protocol(OLD_KEY)
     assert protocol["ОтпечатокКлючаHMAC"] == key_fingerprint(OLD_KEY)
     assert key_fingerprint(OLD_KEY) != key_fingerprint(NEW_KEY)
-    assert verify_1c_protocol(protocol, signing_key=OLD_KEY, require_hmac=True) == (True, "OK")
+    assert verify_1c_protocol(protocol, signing_key=OLD_KEY) == (True, "OK")
 
     # The code decides: another key is a refusal, and the fingerprint only says which key to try.
-    ok, reason = verify_1c_protocol(protocol, signing_key=NEW_KEY, require_hmac=True)
+    ok, reason = verify_1c_protocol(protocol, signing_key=NEW_KEY)
     assert not ok
     assert reason == (
         "Protocol HMAC-SHA256 signature invalid or missing; the protocol names key "
         f"{key_fingerprint(OLD_KEY)!r}, this key is {key_fingerprint(NEW_KEY)!r}"
     )
     notary = verify_1c_protocol_independently(
-        json.dumps(protocol, ensure_ascii=False).encode("utf-8"), signing_key=NEW_KEY, require_hmac=True
+        json.dumps(protocol, ensure_ascii=False).encode("utf-8"), signing_key=NEW_KEY
     )
     assert not notary.ok
     assert any(
-        v.startswith("Independent HMAC-SHA256 signature invalid or missing; the protocol names key")
-        for v in notary.violations
+        v.startswith("The signature is not of this key: the protocol names key") for v in notary.violations
     )
 
     # The fingerprint sits inside the signed body: changing it breaks the seal, it cannot be swapped.
     forged = {**protocol, "ОтпечатокКлючаHMAC": key_fingerprint(NEW_KEY)}
-    ok, reason = verify_1c_protocol(forged, signing_key=OLD_KEY, require_hmac=True)
+    ok, reason = verify_1c_protocol(forged, signing_key=OLD_KEY)
     assert not ok
 
 
@@ -143,5 +208,5 @@ def test_a_forged_fingerprint_cannot_choose_the_reason_of_the_refusal() -> None:
         k: v for k, v in forged.items() if k not in {"КонтрольнаяСуммаПротоколаSHA256", "ПодписьHMACSHA256"}
     }
     forged["КонтрольнаяСуммаПротоколаSHA256"] = hashlib.sha256(_canonical_bytes(unsigned)).hexdigest()
-    ok, reason = verify_1c_protocol(forged, signing_key=OLD_KEY, require_hmac=True)
+    ok, reason = verify_1c_protocol(forged, signing_key=OLD_KEY)
     assert not ok and reason.startswith("Protocol HMAC-SHA256 signature invalid or missing")

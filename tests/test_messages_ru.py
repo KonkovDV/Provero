@@ -17,7 +17,7 @@ import provero.gge_parser as gge_parser
 import reliability_lab.runner as lab
 from provero.camel_guard import AutonomyLevel
 from provero.kernel import ProveroKernel
-from provero.messages_ru import detail_ru, printable
+from provero.messages_ru import NOTARY_RU, detail_ru, printable
 from provero.onec_bridge import to_1c_protocol
 from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 from provero.wdl import VerificationLevel, WDLContract
@@ -143,18 +143,31 @@ def _raised(node: ast.AST, samples: Mapping[str, str], function: str = "") -> It
         function = node.name
     if isinstance(node, ast.Call) and getattr(node.func, "id", "").endswith("Error") and node.args:
         text = node.args[0]
-        parts = text.values if isinstance(text, ast.JoinedStr) else [text]
-        message = ""
-        for part in parts:
-            if isinstance(part, ast.FormattedValue):
-                sample = samples.get(ast.unparse(part.value), "7")
-                message += repr(sample) if part.conversion == ord("r") else sample
-            elif isinstance(part, ast.Constant) and isinstance(part.value, str):
-                message += part.value
+        message = _filled(text, samples)
         if " " in message:
             yield function, message
     for child in ast.iter_child_nodes(node):
         yield from _raised(child, samples, function)
+
+
+def _filled(text: ast.AST, samples: Mapping[str, str]) -> str:
+    """The text a string of the code gives with samples in its braces."""
+    message = ""
+    for part in text.values if isinstance(text, ast.JoinedStr) else [text]:
+        if isinstance(part, ast.FormattedValue):
+            sample = samples.get(ast.unparse(part.value), "7")
+            message += repr(sample) if part.conversion == ord("r") else sample
+        elif isinstance(part, ast.Constant) and isinstance(part.value, str):
+            message += part.value
+    return message
+
+
+def _in_english_still(message: str) -> bool:
+    """Whether the Russian wording of a message is the message itself or keeps two English words together.
+    Names of fields, options and formats stay as they are written: refActId, --price-scale, <Line>."""
+    russian = detail_ru(message)
+    plain = re.sub(r"«[^»]*»|--[a-z-]+|<\w+>|python -c .+|PROVERO_SIGNING_KEY", "", russian)
+    return russian == message or re.search(r"[a-z]{2,} [a-z]{2,}", plain) is not None
 
 
 def test_every_refusal_of_the_program_has_russian_words() -> None:
@@ -166,13 +179,52 @@ def test_every_refusal_of_the_program_has_russian_words() -> None:
             if function in FOR_A_PROGRAMMER.get(path.name, ()):
                 continue
             raised += 1
-            russian = detail_ru(message)
-            # Names of fields, options and formats stay as they are written: refActId, --price-scale, <Line>.
-            plain = re.sub(r"«[^»]*»|--[a-z-]+|<\w+>|python -c .+|PROVERO_SIGNING_KEY", "", russian)
-            if russian == message or re.search(r"[a-z]{2,} [a-z]{2,}", plain):
-                unread.append(f"{path.name}, {function}: {message} -> {russian}")
+            if _in_english_still(message):
+                unread.append(f"{path.name}, {function}: {message} -> {detail_ru(message)}")
     assert not unread, "\n".join(unread)
     assert raised > 100
+
+
+# Values of the notary's braces that are neither «7» nor a text in quotes, which every «_written» gives.
+IN_BRACES_OF_THE_NOTARY = {
+    "exc": "Malformed JSON input: Expecting ':' delimiter: line 1 column 5 (char 4)",
+    "', '.join((_written(amount) for amount in stated))": "'100.00', nothing, 22.5",
+    "stated": "'99.00'",
+    "again": "[2, 3]",
+    "_written(stopped)": "a list or an object",
+    "_written(calls)": "true",
+    "facts['ДатаКурсов']": "2026-12-22",
+    "lot['Список']['ДатаРегистрации']": "2026-12-18",
+    "day": "2026-12-22",
+}
+
+
+def test_every_word_of_the_notary_is_said_in_russian() -> None:
+    # verify-protocol and verify-lot are read by a person who decides whether to pay.
+    tree = ast.parse((ROOT / "provero" / "notary.py").read_text(encoding="utf-8"))
+    texts = [node for node in ast.walk(tree) if isinstance(node, ast.JoinedStr)]
+    pieces = {id(piece) for text in texts for piece in ast.walk(text) if piece is not text}
+    about_the_code = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}  # docstrings
+    samples = {
+        ast.unparse(call): "'вчера'"
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "_written"
+    } | IN_BRACES_OF_THE_NOTARY
+    said = {
+        _filled(node, samples)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.JoinedStr, ast.Constant)) and id(node) not in pieces | about_the_code
+    }
+    of_words = {text for text in said if re.search(r"[a-z]{2,} [a-z]{2,}", text)} - {"a list or an object"}
+    unread = sorted(f"{text} -> {detail_ru(text)}" for text in of_words if _in_english_still(text))
+    assert not unread, "\n".join(unread)
+    assert len(of_words) > 45
+
+
+def test_every_answer_of_the_notary_has_its_verdict_in_russian() -> None:
+    source = (ROOT / "provero" / "notary.py").read_text(encoding="utf-8")
+    codes = set(re.findall(r'"(NOTARY_[A-Z_]+)"', source))
+    assert codes == set(NOTARY_RU) and len(codes) == 9
 
 
 @pytest.mark.parametrize(
@@ -227,6 +279,11 @@ def test_every_refusal_of_the_program_has_russian_words() -> None:
             "Invalid KS-2 XML: XML declaration not well-formed: line 1, column 35",
             "Некорректный XML акта КС-2: ошибка синтаксиса XML (первая строка с версией и кодировкой записана "
             "неверно): строка 1, позиция 35",
+        ),
+        (
+            # A protocol or a lot cut off half-way: the most ordinary damage of a file.
+            "Strict I-JSON check failed: Malformed JSON input: Expecting ':' delimiter: line 1 column 5 (char 4)",
+            "файл JSON повреждён: пропущено двоеточие, строка 1, позиция 5",
         ),
         (
             "Invalid \\escape: line 1 column 10 (char 9)",

@@ -275,7 +275,7 @@ def test_the_independent_check_wants_named_acts_before_payment() -> None:
 
     protocol = to_1c_protocol(report)
     assert protocol["ЗапретОплаты"] is False and protocol["ПроверенныеАкты"]
-    assert verify_1c_protocol_independently(json.dumps(protocol, ensure_ascii=False)).ok
+    assert verify_1c_protocol_independently(json.dumps(protocol, ensure_ascii=False), seal_only=True).ok
     # The same protocol with its acts removed and the seal recomputed: payment for no named act.
     import hashlib
 
@@ -284,7 +284,7 @@ def test_the_independent_check_wants_named_acts_before_payment() -> None:
     }
     bare["ПроверенныеАкты"] = []
     bare["КонтрольнаяСуммаПротоколаSHA256"] = hashlib.sha256(_canonical_bytes(bare)).hexdigest()
-    result = verify_1c_protocol_independently(json.dumps(bare, ensure_ascii=False))
+    result = verify_1c_protocol_independently(json.dumps(bare, ensure_ascii=False), seal_only=True)
     assert not result.ok
     assert any("names no checked act" in v for v in result.violations)
 

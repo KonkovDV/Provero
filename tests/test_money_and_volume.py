@@ -150,7 +150,7 @@ def test_the_notary_accepts_the_protocol_of_every_mixed_line() -> None:
         ("5", "20"), ("3000.00", "3300.00"), ("B20", "B25"), (0, 90, 100)
     ):
         protocol = _protocol(gge, [_act("1", _line(qty, price, grade=grade))], {RATE: Decimal(paid)})
-        checked = verify_1c_protocol_independently(json.dumps(protocol, ensure_ascii=False))
+        checked = verify_1c_protocol_independently(json.dumps(protocol, ensure_ascii=False), seal_only=True)
         assert checked.ok, checked.violations
 
 

@@ -273,9 +273,9 @@ def test_notary_reports_damaged_protocols_without_raising() -> None:
     respelled = json.dumps(json.loads(protocol), ensure_ascii=False, indent=1).encode("utf-8")
     assert respelled != protocol and _said(respelled) == _said(protocol)
     for genuine in (protocol, respelled):
-        assert verify_1c_protocol_independently(genuine, signing_key=b"fuzz-key", require_hmac=True).ok
+        assert verify_1c_protocol_independently(genuine, signing_key=b"fuzz-key").ok
     for blob in mutations(protocol, rng):
-        result = verify_1c_protocol_independently(blob, signing_key=b"fuzz-key", require_hmac=True)
+        result = verify_1c_protocol_independently(blob, signing_key=b"fuzz-key")
         assert not result.ok or _said(blob) == _said(protocol), "a changed protocol must not verify"
 
 
