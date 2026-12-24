@@ -38,7 +38,7 @@
 </p>
 <p align="center"><sub>Начало отчёта для финансового директора на модельных данных. <a href="https://konkovdv.github.io/Provero/report.html">Открыть целиком</a> · <a href="examples/sample_shadow_audit_report.md">версия в Markdown</a></sub></p>
 
-- **Экспертам «1С / AI StartUP Challenge» и разработчикам 1С:** [презентация (13 слайдов)](https://konkovdv.github.io/Provero/pitch-1c.html), [пакет заявки и требования](academy/3-other-programs/1c-ai-challenge/README.md), [модули на языке 1С](integrations/1c/README.md).
+- **Экспертам «1С / AI StartUP Challenge» и разработчикам 1С:** [презентация (13 слайдов)](https://konkovdv.github.io/Provero/pitch-1c.html), [техническое приложение (4 слайда)](https://konkovdv.github.io/Provero/pitch-1c-tech.html), [пакет заявки и требования](academy/3-other-programs/1c-ai-challenge/README.md), [модули на языке 1С](integrations/1c/README.md).
 - **Жюри Академии инноваторов:** [презентация (11 слайдов)](https://konkovdv.github.io/Provero/pitch.html), [критерии и доказательства](docs/JURY.md), [материалы заявки](academy/README.md).
 - **Застройщикам, техзаказчикам и банкам:** [аудит архива за 48 часов](https://konkovdv.github.io/Provero/pilot.html), [справка для службы безопасности](docs/pilot_security_brief.md), [границы версии](LIMITS.md).
 

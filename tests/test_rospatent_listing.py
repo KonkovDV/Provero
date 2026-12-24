@@ -20,8 +20,15 @@ _spec.loader.exec_module(listing)
 
 def test_the_check_covers_every_file_the_volume_counts() -> None:
     counted = {p.relative_to(ROOT).as_posix() for p in listing.volume_files(python_only=False)}
-    assert {"provero_ai/policy.json", "provero/gge_parser.py"} <= counted
-    assert "integrations/1c/provero_client.bsl" in counted
+    assert {"provero_ai/policy.json", "provero/gge_parser.py", "provero/lot.py"} <= counted
+    assert {"integrations/1c/provero_client.bsl", "integrations/1c/provero_lot.bsl"} <= counted
+    kilobytes = -(-sum(p.stat().st_size for p in listing.volume_files(python_only=False)) // 1024)
+    referat = listing.REFERAT.format(
+        title=listing.TITLE,
+        languages="Python 3.11, встроенный язык «1С:Предприятие 8»",
+        kilobytes=kilobytes,
+    )
+    assert len(referat) <= 900
 
 
 def test_without_an_answer_from_git_the_deposit_is_refused(

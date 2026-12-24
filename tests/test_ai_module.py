@@ -210,6 +210,30 @@ def test_review_table_shows_every_line_and_its_state() -> None:
     table = review_table(confirm(_proposals(), {("KS2-3", 1): 0}))
     assert table.count("\n") == 4  # header, rule, two lines
     assert "ГЭСН 01-01-009-09" in table and "| нет |" in table
+    # Untrusted act text cannot break out of a Markdown table cell or inject links/headings.
+    hostile = {
+        "acts": [
+            {
+                "act_id": "ACT-1` | **HACK**\n## INJECTED",
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "code": "C1` | [evil](https://evil.example)",
+                        "name": "Бетон\n| fake | col |",
+                        "proposal": None,
+                        "reason": "низкое сходство",
+                        "top": [{"estimate_key": "K1", "name": "Плита", "score": "0.9000"}],
+                        "confirmed": None,
+                    }
+                ],
+            }
+        ]
+    }
+    escaped = review_table(hostile)
+    assert escaped.count("\n") == 3
+    assert "\n## INJECTED" not in escaped
+    assert "https://evil.example" not in escaped
+    assert "[evil](" not in escaped
 
 
 def test_from_proposal_to_verdict() -> None:
@@ -242,15 +266,21 @@ def test_from_proposal_to_verdict() -> None:
 def test_cli_match_confirm_review(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "e.xml").write_text(ESTIMATE, encoding="utf-8")
     (tmp_path / "a.xml").write_text(ACT, encoding="utf-8")
-    out = tmp_path / "m.json"
+    out = tmp_path / "nested" / "m.json"
     args = ["match", "--gge", str(tmp_path / "e.xml"), "--ks2", str(tmp_path / "a.xml"), "--out", str(out)]
-    assert ai_main([*args, "--scorer", "trigram", "--review", str(tmp_path / "m.md")]) == 0
-    assert (tmp_path / "m.md").read_text(encoding="utf-8").startswith("| Акт |")
+    assert ai_main([*args, "--scorer", "trigram", "--review", str(tmp_path / "nested" / "m.md")]) == 0
+    assert (tmp_path / "nested" / "m.md").read_text(encoding="utf-8").startswith("| Акт |")
     assert ai_main(["confirm", str(out), "--line", "KS2-3:1=1", "--by", "сметчик"]) == 0
     assert (
         json.loads(out.read_text(encoding="utf-8"))["acts"][0]["lines"][0]["confirmed"] == "ГЭСН 01-01-009-09"
     )
     assert ai_main(["confirm", str(out), "--line", "плохо"]) == 1
+    dup = tmp_path / "dup.json"
+    dup.write_text('{"acts": [], "acts": []}', encoding="utf-8")
+    assert ai_main(["review", str(dup)]) == 1
+    bad_root = tmp_path / "list.json"
+    bad_root.write_text("[]", encoding="utf-8")
+    assert ai_main(["confirm", str(bad_root), "--line", "KS2-3:1=1"]) == 1
     capsys.readouterr()
     assert ai_main(["review", str(out)]) == 0
     assert "сметчик" not in capsys.readouterr().out  # the table shows positions, not people
