@@ -1,6 +1,6 @@
 """Provero Minimal Viable Kernel (MVK v0.1) — System of Verified Action."""
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 import importlib
 from typing import TYPE_CHECKING, Any

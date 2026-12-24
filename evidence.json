@@ -1,7 +1,7 @@
 {
   "schema": "provero.evidence.v1",
   "project": "provero-mvk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "runtime_dependencies": [],
   "runtime_dependency_count": 0,
   "kernel_modules": [

@@ -86,6 +86,7 @@ REQUIRED = [
     ".github/workflows/secret-scan.yml",
     ".github/workflows/security.yml",
     ".github/workflows/long-run.yml",
+    ".github/workflows/release.yml",
     "requirements/dev.lock",
     "requirements/build.lock",
     "requirements/site.lock",
@@ -242,6 +243,8 @@ def main() -> int:
             errors.append(f"CITATION.cff does not state version {v}")
         if f"## [{v}]" not in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"):
             errors.append(f"CHANGELOG.md has no section [{v}]")
+        if f'"provero-mvk@{v}"' not in (ROOT / "sbom.cdx.json").read_text(encoding="utf-8"):
+            errors.append(f"sbom.cdx.json does not state version {v}")
         project = re.search(
             r"(?ms)^\[project\]$(.*?)(?=^\[)", (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         )

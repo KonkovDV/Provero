@@ -23,13 +23,13 @@ updates:
       - dependency-name: "python"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  # The deck build (pptxgenjs, qrcode) for the submission package.
+  # Pyodide (browser demo) and axe-core (accessibility checks) for GitHub Pages.
   - package-ecosystem: "npm"
     directory: "/scripts"
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 3
     groups:
-      deck:
+      site-tools:
         patterns:
           - "*"
