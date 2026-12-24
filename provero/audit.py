@@ -118,6 +118,9 @@ class ConstructionAuditResult:
     # False when no KS-6a journal was given: the volumes of earlier acts are unknown, so a repeated
     # bill for work already paid could not be checked (an empty journal says «no earlier acts»).
     prior_volumes_known: bool = True
+    # The acts bill above the estimate (R-01), the journal has each of their works in no smaller a volume,
+    # and counted once all of it fits: the journal was taken after these works, or they are paid already.
+    ks6a_may_hold_the_acts: bool = False
     # Journal rows that name nothing in the estimate: works of another estimate, or a slip in a code.
     # Their volumes take no part in the check, and the report says so.
     ks6a_not_in_estimate: list[str] = field(default_factory=list)
@@ -150,6 +153,7 @@ class ConstructionAuditResult:
             "estimated_material_risk_rub": str(self.estimated_material_risk_rub),
             "storno_adjustments_applied": self.storno_adjustments_applied,
             "prior_volumes_known": self.prior_volumes_known,
+            "ks6a_may_hold_the_acts": self.ks6a_may_hold_the_acts,
             "ks6a_not_in_estimate": list(self.ks6a_not_in_estimate),
             "not_checked": [
                 {
@@ -667,11 +671,18 @@ class _PackageAudit:
             total_claimed_gross_rub=None if vat is None else claimed + vat,
             most_to_pay_rub=sum((_most_to_pay(work) for work in works), ZERO_RUB),
             storno_adjustments_applied=self.storno_applied,
+            ks6a_may_hold_the_acts=self._journal_may_hold_the_acts(findings),
             ks6a_not_in_estimate=list(self.journal.strangers),
             not_checked=[gap for work in works for gap in _not_checked(work)],
             model_matches=[match for work in works for match in work.model_matches],
             checked_acts=[_act_record(work) for work in works],
             volumes=self.journal.volumes | {key: place.volume for key, place in self._positions.items()},
+        )
+
+    def _journal_may_hold_the_acts(self, findings: Iterable[AuditFinding]) -> bool:
+        billed = [place for place in self._positions.values() if place.volume > place.prior]
+        return any(finding.finding_type == "DOUBLE_BILLING" for finding in findings) and all(
+            place.volume - place.prior <= place.prior <= place.approved.limit for place in billed
         )
 
 

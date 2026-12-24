@@ -19,6 +19,7 @@
     "grades.py",
     "journal.py",
     "journal_table.py",
+    "journal_volumes.py",
     "kernel.py",
     "keys.py",
     "linking.py",
@@ -44,8 +45,8 @@
     "unit_normalizer.py",
     "wdl.py"
   ],
-  "package_module_count": 39,
-  "pytest_tests": 1346,
+  "package_module_count": 40,
+  "pytest_tests": 1476,
   "reliability_lab": {
     "seed": 20261218,
     "total_cases": 1050,

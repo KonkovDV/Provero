@@ -50,22 +50,10 @@ from provero.strict_xml import (
 )
 from provero.unit_normalizer import parse_unit
 
-# Every name the parser reads money from, as an attribute or an element (matched without case).
-# The anonymizer scales exactly these, so an anonymized package gives the same findings with every
-# amount scaled (tests/test_anonymizer_invariance.py); a new alias added here is scaled there too.
+# The names the parser reads money from, as an attribute or an element (matched without case).
 ESTIMATE_PRICE_FIELDS = ("unitPrice", "priceCurr", "pricePerUnit", "price")
 ESTIMATE_BASE_PRICE_FIELDS = ("basePrice", "priceBase", "pz")
 ESTIMATE_COST_FIELDS = ("Total", "Current", "Cost")
-# Money elements of the Minstroy local estimate schema (LocalEstimateBaseIndexMethod 1.09 and later).
-OFFICIAL_MONEY_FIELDS = (
-    "Base",
-    "PricePerUnitCur",
-    "PriceTotalCur",
-    "PricePerUnitBase",
-    "PriceTotalBase",
-    "PriceBase",
-    "PriceCurrent",
-)
 # An official estimate item is a rate (Cost) or a resource priced on its own.
 _OFFICIAL_RESOURCES = ("material", "machine", "equipment", "transport")
 # With any of these beside it a price per unit is not the whole price of a position.
@@ -110,8 +98,6 @@ _HEADER_FIELDS = (
         *("caption", "title", "vatrate", "ndsrate", "vat"),
     }
 )
-# Every name of the plain format: a figure under another one may be money.
-PLAIN_FIELDS = frozenset(ITEM_FIELDS) | _HEADER_FIELDS
 _SECTIONS = frozenset({"section", "chapter", "razdel"})
 MAX_NAME = 60
 _ONE = Decimal(1)

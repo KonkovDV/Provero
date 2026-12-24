@@ -61,6 +61,7 @@ REQUIRED = [
     "provero/table_layout.py",
     "provero/act_table.py",
     "provero/journal_table.py",
+    "provero/journal_volumes.py",
     "provero/periods.py",
     "provero/strict_json.py",
     "provero/notary.py",

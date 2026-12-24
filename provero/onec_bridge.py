@@ -8,7 +8,8 @@ Security & integrity guarantees:
 - Distinct status mapping preserving overpayment vs malformed vs security vs HITL.
 - Anti-replay metadata: unique `ИдентификаторПротокола` (UUID4 nonce) and `ДатаФормированияUTC`.
 - Bound to its documents (format v2): SHA-256 of the estimate, and for every checked act its number,
-  date, sums and SHA-256, so a protocol issued for one act cannot unlock the payment of another.
+  date, sums and SHA-256, so a protocol issued for one act cannot unlock the payment of another. The
+  SHA-256 of the files themselves stand beside: 1C counts them for the files it keeps with a document.
 - Rejects empty HMAC keys (`b""`); seals payload with SHA-256 + optional/required HMAC-SHA256.
 - `verify_1c_protocol()` verifies integrity, HMAC signature, and optional freshness window.
 """
@@ -72,14 +73,15 @@ def _map_1c_status(verdict: str) -> str:
 
 def _check_parameters(inputs: dict[str, Any] | None) -> dict[str, Any]:
     """What the answer depends on besides the estimate and the acts, inside the sealed body: the code
-    that checked, the KS-6a journal, the acts accepted earlier, a VAT rate given by hand, the day of
-    acceptance the VAT rate was taken on, and the sum above which a person signs."""
+    that checked, the KS-6a journal and the day it was read up to, the acts accepted earlier, a VAT rate
+    given by hand, the day of acceptance the VAT rate was taken on, and the sum above which a person signs."""
     if not inputs:
         return {}
     return {
         "ПараметрыПроверки": {
             "КонтрольнаяСуммаКодаЯдраSHA256": inputs.get("core_sha256", ""),
             "КонтрольнаяСуммаЖурналаКС6аSHA256": inputs.get("ks6a_sha256", ""),
+            "ЖурналКС6аДо": inputs.get("ks6a_before", ""),
             "РанееПринятыеАкты": list(inputs.get("known_prior_act_ids", [])),
             "СтавкаНДСЗаданаВручнуюПроцент": inputs.get("vat_rate_pct", ""),
             "ДатаПриемки": inputs.get("accepted_on", ""),
@@ -123,6 +125,9 @@ def to_1c_protocol(
         )
 
     matches = kernel_report.get("model_matches") or {}
+    files = kernel_report.get("files") or []
+    of_act = {file["text_sha256"]: file["sha256"] for file in files if file["kind"] == "act"}
+    one_of = {file["kind"]: file["sha256"] for file in files if file["kind"] != "act"}
     acts = [
         {
             "НомерАкта": a["act_id"],
@@ -132,6 +137,7 @@ def to_1c_protocol(
             "СуммаНДСРуб": a["vat_rub"],
             "СуммаСНДСРуб": a["gross_rub"],
             "КонтрольнаяСуммаАктаSHA256": a["sha256"],
+            "КонтрольнаяСуммаФайлаSHA256": of_act.get(a["sha256"], ""),
         }
         for a in audit.get("checked_acts", [])
     ]
@@ -140,6 +146,8 @@ def to_1c_protocol(
         "ВерсияПрограммы": __version__,
         # What the verdict is about: a protocol for one act cannot unlock the payment of another.
         "КонтрольнаяСуммаСметыSHA256": audit.get("estimate_sha256", ""),
+        "КонтрольнаяСуммаФайлаСметыSHA256": one_of.get("estimate", ""),
+        "КонтрольнаяСуммаФайлаЖурналаSHA256": one_of.get("journal", ""),
         "ПроверенныеАкты": acts,
         # Fail closed: a report without the field does not claim that the journal was given.
         "ЖурналКС6аПередан": bool(audit.get("prior_volumes_known", False)),
@@ -199,13 +207,17 @@ def verify_1c_protocol(
     protocol: dict[str, Any],
     signing_key: bytes | None = None,
     *,
-    require_hmac: bool = False,
+    seal_only: bool = False,
     max_age_seconds: int | None = None,
 ) -> tuple[bool, str]:
-    """Verify integrity checksum, anti-replay metadata, and HMAC-SHA256 signature."""
+    """Verify integrity checksum, anti-replay metadata, and HMAC-SHA256 signature.
+
+    Without a key there is nothing to tell a forged protocol by, so the answer is no; `seal_only` asks
+    for the checksum alone.
+    """
     if signing_key is not None and len(signing_key) == 0:
         return False, "signing_key must be non-empty bytes"
-    if require_hmac and signing_key is None:
+    if signing_key is None and not seal_only:
         return False, "HMAC verification required but no signing_key provided"
 
     if (
@@ -239,7 +251,7 @@ def verify_1c_protocol(
     }
     raw_bytes = _canonical_bytes(unsigned)
     actual_sha = hashlib.sha256(raw_bytes).hexdigest()
-    if not hmac.compare_digest(actual_sha, expected_sha):
+    if not hmac.compare_digest(actual_sha, expected_sha.lower()):
         return False, "Protocol payload tampered (SHA-256 checksum mismatch)"
 
     if signing_key is not None:

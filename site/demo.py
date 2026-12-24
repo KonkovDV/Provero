@@ -80,6 +80,8 @@ def options(request: dict[str, Any]) -> list[str]:
     known = [number.strip() for number in str(request.get("known_acts") or "").split(",") if number.strip()]
     if known:
         chosen += ["--known-acts", *known]
+    if request.get("journal") and (since := str(request.get("ks6a_before") or "").strip()):
+        chosen += ["--ks6a-before", since]
     for option, name in (("--vat-rate", "vat_rate"), ("--accepted-on", "accepted_on")):
         if value := str(request.get(name) or "").strip():
             chosen += [option, value.replace(",", ".") if name == "vat_rate" else value]
@@ -148,8 +150,19 @@ def _sections(html: Html, sections: Iterable[Section]) -> str:
     )
 
 
+# The options a refusal may ask for, by the words of the field that gives them on the page.
+FIELDS = {
+    "--known-acts": "Номера принятых актов",
+    "--vat-rate": "Ставка НДС в процентах",
+    "--accepted-on": "День приёмки работ",
+    "--ks6a-before": "С какого дня начались эти работы",
+}
+
+
 def _refusal(text: str) -> str:
+    asked = [f"«{field}»" for option, field in FIELDS.items() if option in text]
+    where = f"На этой странице ключу отвечает поле {', '.join(asked)} под строкой «Что ещё известно из 1С»."
     return (
         '<p class="verdict stop">Файл не прочитан, проверки не было</p>\n'
-        f'<p class="note doubt">{Html().text(text)}</p>'
+        f'<p class="note doubt">{Html().text(text)}</p>' + (f"\n<p>{where}</p>" if asked else "")
     )

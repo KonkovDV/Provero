@@ -82,7 +82,7 @@
       chosen.acts = await taken("acts");
       [chosen.journal] = await taken("journal");
       chosen.no_prior_acts = fields.no_prior_acts.checked;
-      for (const field of ["known_acts", "vat_rate", "accepted_on"]) chosen[field] = fields[field].value;
+      for (const field of ["known_acts", "vat_rate", "accepted_on", "ks6a_before"]) chosen[field] = fields[field].value;
     }
     return chosen;
   }

@@ -104,6 +104,39 @@ def test_merkle_compact_inclusion_and_consistency_proofs() -> None:
                 old_size, new_size, "f" * 64 if old_size < new_size else "a" * 64, new_root, cproof
             )
 
+    # Malformed / non-ASCII hex inputs must return False (never crash with TypeError or ValueError).
+    sample_leaf = ledger.entries[0].entry_hash
+    sample_compact = ledger.compact_inclusion_proof(0)
+    sample_inc = ledger.inclusion_proof(0)
+    sample_cons = ledger.consistency_proof(3, tree_size)
+    assert MerkleEvidenceLedger.verify_compact_inclusion(
+        sample_leaf.upper(), 0, tree_size, [s.upper() for s in sample_compact], full_root.upper()
+    )
+    assert MerkleEvidenceLedger.verify_inclusion_proof(
+        sample_leaf.upper(), [(d, s.upper()) for d, s in sample_inc], full_root.upper()
+    )
+    assert MerkleEvidenceLedger.verify_consistency_proof(
+        3, tree_size, ledger.merkle_root(3).upper(), full_root.upper(), [s.upper() for s in sample_cons]
+    )
+    for bad in ("я" * 64, "z" * 64, "abc"):
+        assert not MerkleEvidenceLedger.verify_compact_inclusion(bad, 0, tree_size, sample_compact, full_root)
+        assert not MerkleEvidenceLedger.verify_compact_inclusion(
+            sample_leaf, 0, tree_size, sample_compact, bad
+        )
+        assert not MerkleEvidenceLedger.verify_compact_inclusion(
+            sample_leaf, 0, tree_size, [bad, *sample_compact[1:]], full_root
+        )
+        assert not MerkleEvidenceLedger.verify_consistency_proof(3, tree_size, bad, full_root, sample_cons)
+        assert not MerkleEvidenceLedger.verify_consistency_proof(
+            3, tree_size, ledger.merkle_root(3), bad, sample_cons
+        )
+        assert not MerkleEvidenceLedger.verify_consistency_proof(
+            3, tree_size, ledger.merkle_root(3), full_root, [bad, *sample_cons[1:]]
+        )
+        assert not MerkleEvidenceLedger.verify_inclusion_proof(bad, sample_inc, full_root)
+        assert not MerkleEvidenceLedger.verify_inclusion_proof(sample_leaf, sample_inc, bad)
+        assert not MerkleEvidenceLedger.verify_inclusion_proof(sample_leaf, [("R", bad)], full_root)
+
 
 def test_notary_verifies_valid_1c_protocol_and_blocks_tampering(tmp_path: Path) -> None:
     key = b"notary-secret-key-for-tests-only-not-a-secret"
@@ -129,7 +162,6 @@ def test_notary_verifies_valid_1c_protocol_and_blocks_tampering(tmp_path: Path) 
     ok_res = verify_1c_protocol_independently(
         raw,
         signing_key=key,
-        require_hmac=True,
         max_age_seconds=300,
         expected_merkle_root=report["evidence"]["merkle_root"],
         compact_inclusion_proof=proof,
@@ -139,16 +171,14 @@ def test_notary_verifies_valid_1c_protocol_and_blocks_tampering(tmp_path: Path) 
 
     # Duplicate key injection attack must be rejected by strict RFC 7493 parser
     dup_raw = raw[:-1] + ',"ЗапретОплаты":false}'
-    dup_res = verify_1c_protocol_independently(dup_raw, signing_key=key, require_hmac=True)
+    dup_res = verify_1c_protocol_independently(dup_raw, signing_key=key)
     assert not dup_res.ok
     assert dup_res.verdict_code == "NOTARY_REJECTED_STRICT_JSON"
 
     # Tampered payment gate flag must be rejected
     tampered = dict(proto)
     tampered["ЗапретОплаты"] = False
-    bad_res = verify_1c_protocol_independently(
-        json.dumps(tampered, ensure_ascii=False), signing_key=key, require_hmac=True
-    )
+    bad_res = verify_1c_protocol_independently(json.dumps(tampered, ensure_ascii=False), signing_key=key)
     assert not bad_res.ok
 
     # CLI verify-protocol integration test
@@ -241,7 +271,7 @@ def test_anonymizer_scrubs_pii_and_preserves_scaled_overpayment_math(tmp_path: P
         ]
     )
     assert rc == 0
-    assert sorted(p.name for p in cli_out.iterdir()) == ["act_001.csv", "estimate.xml"]
+    assert sorted(p.name for p in cli_out.iterdir()) == ["act_001.xml", "estimate.xml"]
 
 
 def test_schemas_and_cyclonedx_sbom_are_valid() -> None:

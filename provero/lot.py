@@ -322,6 +322,17 @@ def draw(lot: Mapping[str, Any], rates: Rates) -> dict[str, Any]:
     }
 
 
+def _rate_text(value: Decimal, nominal: Decimal, name: str) -> str:
+    """Rate of one unit as 1C and the notary write it: 4 to 12 decimal places, trailing zeros trimmed."""
+    ratio = Fraction(value) / Fraction(nominal)
+    scaled = ratio * WHOLE
+    if scaled.denominator != 1 or ratio >= 10**9:
+        raise ValueError(f"The rate of {name} is not an official rate")
+    whole, frac = divmod(scaled.numerator, WHOLE)
+    decimals = f"{frac:012d}".rstrip("0")
+    return f"{whole}.{decimals.ljust(4, '0')}"
+
+
 @exact
 def read_rates(xml_text: str) -> Rates:
     """The rates of a day from the file the Bank of Russia publishes (XML_daily.asp)."""
@@ -336,7 +347,7 @@ def read_rates(xml_text: str) -> Rates:
             nominal = read_figure(child_text(node, "Nominal"), f"{name} Nominal")
             if value <= ZERO or nominal <= ZERO:
                 raise ValueError(f"The rate of {name} must be above zero")
-            rub[name] = format(value / nominal, "f")
+            rub[name] = _rate_text(value, nominal, name)
     if missing := [name for name in CURRENCIES if name not in rub]:
         raise ValueError(f"The file of rates has no {', '.join(missing)}")
     return Rates(parse_act_date(attribute(root, "Date") or "", "ValCurs"), rub)

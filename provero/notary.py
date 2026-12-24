@@ -1,15 +1,19 @@
 """Independent check of a payment protocol for 1C («Нотариус»).
 
 The notary shares nothing with the check of the acts: it reads the protocol alone and asks whether
-the document agrees with its seal and with itself. An integrator of 1C, a CFO or an auditor runs it on
-any `Provero.1C.ПротоколВерификацииКС2.v2` without trusting the program that wrote it. The one module
-it may import is the strict JSON reader, and a test over the imports of this file keeps it so.
+the document agrees with its signature and with itself. An integrator of 1C, a CFO or an auditor runs
+it on any `Provero.1C.ПротоколВерификацииКС2.v2` without trusting the program that wrote it. The one
+module it may import is the strict JSON reader, and a test over the imports of this file keeps it so.
+
+Only the key tells a protocol of the customer's own program from a forged one: the SHA-256 seal is
+counted anew by whoever changes the text. So without a key there is no answer, unless the caller asks
+for the seal alone, and then the answer has a name of its own, NOTARY_SEAL_VERIFIED.
 
 What a protocol must meet, one function each:
 
 1. strict JSON (RFC 7493): no key twice, no NaN, no lone surrogates;
 2. the format, the identifier that tells a repeated protocol, the time of issue;
-3. the SHA-256 seal and, with a key, the HMAC-SHA256 signature;
+3. the SHA-256 seal and the HMAC-SHA256 signature of the customer's key;
 4. sums that add up: every rouble stopped stands in a row, every act's VAT in its total;
 5. the documents it is about: the SHA-256 of the estimate and of every checked act;
 6. payment allowed only by VERIFIED, with nothing stopped and every act in order;
@@ -66,6 +70,7 @@ class NotaryCheckResult:
     verdict_code: str
     checks_passed: int
     violations: tuple[str, ...]
+    document_sha256: str  # of the file as it was read: the answer is about this one and no other
     certificate_sha256: str
 
     def to_dict(self) -> dict[str, Any]:
@@ -74,6 +79,7 @@ class NotaryCheckResult:
             "verdict_code": self.verdict_code,
             "checks_passed": self.checks_passed,
             "violations": list(self.violations),
+            "document_sha256": self.document_sha256,
             "certificate_sha256": self.certificate_sha256,
         }
 
@@ -87,6 +93,18 @@ def _kopecks(raw: Any) -> int | None:
     if not isinstance(raw, str) or not _AMOUNT.fullmatch(raw):
         return None
     return int(raw.replace(".", ""))
+
+
+_SHOWN = 60  # characters of a value that a message repeats
+
+
+def _written(value: Any) -> str:
+    """A value of the file for a message: a text in quotes, a long one cut short; the rest as JSON has it."""
+    if value is None or isinstance(value, bool | int | float):
+        return "nothing" if value is None else json.dumps(value)
+    if isinstance(value, str):
+        return repr(value if len(value) <= _SHOWN else f"{value[:_SHOWN]}…")
+    return "a list or an object"
 
 
 def _rub(kopecks: int) -> str:
@@ -151,33 +169,35 @@ def _verify_rfc9162_inclusion_independent(
 
 def _envelope(doc: Protocol) -> Iterator[str]:
     if doc.get("ФорматОбмена") != _EXPECTED_FORMAT:
-        yield f"Unexpected ФорматОбмена: {doc.get('ФорматОбмена')!r}"
+        yield f"ФорматОбмена must be {_EXPECTED_FORMAT}, got {_written(doc.get('ФорматОбмена'))}"
     number = doc.get("ИдентификаторПротокола")
     if not isinstance(number, str) or len(number.strip()) < 8:
-        yield "Missing or too-short anti-replay ИдентификаторПротокола"
+        yield "ИдентификаторПротокола is missing or shorter than 8 characters"
 
 
 def _time_of_issue(doc: Protocol, max_age_seconds: int | None) -> Iterator[str]:
     stated = doc.get("ДатаФормированияUTC")
     if not isinstance(stated, str) or not stated.strip():
-        yield "Missing ДатаФормированияUTC"
+        yield "ДатаФормированияUTC is missing"
         return
     try:
         issued = datetime.fromisoformat(stated)
     except ValueError:
-        yield f"Malformed ДатаФормированияUTC: {stated!r}"
+        yield f"ДатаФормированияUTC is no moment of time: {_written(stated)}"
         return
     if max_age_seconds is not None:
         age = (datetime.now(UTC) - (issued if issued.tzinfo else issued.replace(tzinfo=UTC))).total_seconds()
-        if age > max_age_seconds or age < -60:
-            yield f"Protocol timestamp outside allowed freshness window ({age:.1f}s)"
+        if age > max_age_seconds:
+            yield f"The protocol is {age:.0f} s old, and no more than {max_age_seconds} s are allowed"
+        elif age < -60:
+            yield f"The protocol is dated {-age:.0f} s from now, in the future"
 
 
 def _seal(doc: Protocol) -> Iterator[str]:
     stated = doc.get("КонтрольнаяСуммаПротоколаSHA256")
     counted = hashlib.sha256(_sealed_bytes(doc)).hexdigest()
     if not _is_hex64(stated) or not hmac.compare_digest(counted, str(stated).lower()):
-        yield "Independent SHA-256 checksum mismatch (payload tampered)"
+        yield "The text does not match its SHA-256: the protocol was changed after it was made"
 
 
 def _signature(doc: Protocol, signing_key: bytes) -> Iterator[str]:
@@ -189,10 +209,15 @@ def _signature(doc: Protocol, signing_key: bytes) -> Iterator[str]:
     # which key to try next: a forger can write any fingerprint.
     this_key = hashlib.sha256(b"provero-hmac-key/v1\x00" + signing_key).hexdigest()[:16]
     named = doc.get("ОтпечатокКлючаHMAC")
-    hint = (
-        "" if named in (None, this_key) else f"; the protocol names key {named!r}, this key is {this_key!r}"
-    )
-    yield "Independent HMAC-SHA256 signature invalid or missing" + hint
+    if doc.get("ПодписьHMACSHA256") in (None, ""):
+        yield "The protocol is not signed"
+    elif isinstance(named, str) and named != this_key:
+        yield (
+            f"The signature is not of this key: the protocol names key {_written(named)}, "
+            f"this key is {_written(this_key)}"
+        )
+    else:
+        yield "The signature is not of this key, or the protocol was changed"
 
 
 def _sums(doc: Protocol) -> Iterator[str]:
@@ -201,28 +226,32 @@ def _sums(doc: Protocol) -> Iterator[str]:
     for name in (_TOTAL, _PROVEN, _RESERVE):
         amount = _kopecks(doc.get(name))
         if amount is None or amount < 0:
-            yield f"{name}: must be a non-negative kopeck amount (0.01), got {doc.get(name)!r}"
+            yield f"{name} must be a non-negative kopeck amount (0.01), got {_written(doc.get(name))}"
         else:
             stated[name] = amount
     if len(stated) == 3 and stated[_PROVEN] + stated[_RESERVE] != stated[_TOTAL]:
         yield (
-            f"Arithmetic split mismatch: confirmed ({_rub(stated[_PROVEN])}) + "
-            f"risk ({_rub(stated[_RESERVE])}) != total ({_rub(stated[_TOTAL])})"
+            f"The overpayment {_rub(stated[_PROVEN])} and the reserve {_rub(stated[_RESERVE])} "
+            f"do not make the total {_rub(stated[_TOTAL])}"
         )
     rows = doc.get("СтрокиРасхождений")
     if not isinstance(rows, list):
-        yield "СтрокиРасхождений must be a JSON array"
+        yield "СтрокиРасхождений must be a list"
         return
     added = {_PROVEN: 0, _RESERVE: 0}
     for at, row in enumerate(rows):
         amount = _kopecks(row.get("СуммаПереплатыРуб")) if isinstance(row, dict) else None
         if amount is None or amount < 0:
-            yield f"СтрокиРасхождений[{at}].СуммаПереплатыРуб must be a non-negative kopeck amount (0.01)"
+            stated_sum = row.get("СуммаПереплатыРуб") if isinstance(row, dict) else None
+            yield (
+                f"СтрокиРасхождений[{at}].СуммаПереплатыРуб must be a non-negative kopeck amount (0.01), "
+                f"got {_written(stated_sum)}"
+            )
             return
         added[_RESERVE if row.get("ТипНарушения") == "MATERIAL_SUBSTITUTION" else _PROVEN] += amount
     for name, amount in added.items():
         if stated.get(name, amount) != amount:
-            yield f"{name} ({_rub(stated[name])}) does not equal the sum of its rows ({_rub(amount)})"
+            yield f"{name} is {_rub(stated[name])}, and its rows come to {_rub(amount)}"
 
 
 def _documents(doc: Protocol) -> Iterator[str]:
@@ -243,7 +272,10 @@ def _documents(doc: Protocol) -> Iterator[str]:
         net, vat, gross = map(_kopecks, stated)
         # Without a VAT rate the last two are empty, and the act is paid by its sum without VAT.
         if net is None or (stated[1:] != ["", ""] and (vat is None or net + vat != gross)):
-            yield f"The sums of act {act.get('НомерАкта')!r} do not add up: " + " / ".join(map(repr, stated))
+            yield (
+                f"The sums of act {_written(act['НомерАкта'])} do not add up: "
+                f"{', '.join(_written(amount) for amount in stated)}"
+            )
 
 
 def _payment(doc: Protocol) -> Iterator[str]:
@@ -253,20 +285,20 @@ def _payment(doc: Protocol) -> Iterator[str]:
     )
     expected = _STATUS_OF.get(verdict) if isinstance(verdict, str) else None
     if expected is None:
-        yield f"Unknown ВнутреннийВердикт: {verdict!r}"
+        yield f"ВнутреннийВердикт is unknown: {_written(verdict)}"
     elif status != expected:
-        yield f"{verdict} verdict must map to {expected}, got {status!r}"
+        yield f"The verdict {verdict} has the status {expected}, and the protocol says {_written(status)}"
     if not isinstance(stopped, bool):
-        yield "ЗапретОплаты must be a strict boolean"
+        yield f"ЗапретОплаты must be true or false, got {_written(stopped)}"
     elif stopped and verdict == "VERIFIED":
-        yield "VERIFIED verdict cannot have ЗапретОплаты=True"
+        yield "The verdict VERIFIED allows payment, and ЗапретОплаты stops it"
     elif not stopped and verdict != "VERIFIED":
-        yield f"Fail-closed violation: non-VERIFIED verdict {verdict!r} has ЗапретОплаты=False"
+        yield f"The verdict {_written(verdict)} stops payment, and ЗапретОплаты allows it"
     if stopped is True and verdict != "VERIFIED":
         return
     # Whatever says «pay», the verdict or the flag, is held to all of this.
     if _kopecks(doc.get(_TOTAL)) != 0 or doc.get("СтрокиРасхождений") != []:
-        yield "VERIFIED verdict cannot contain overpayments or discrepancy rows"
+        yield "A protocol that allows payment has an overpayment or rows of findings"
     if doc.get("ПричиныЗапретаОплаты", []) != []:
         yield "A protocol that allows payment states reasons to stop it"
     if doc.get("ЖурналКС6аПередан") is not True:
@@ -285,9 +317,9 @@ def _models(doc: Protocol) -> Iterator[str]:
     """No model behind the estimate check; a position a model proposed has a person's confirmation."""
     calls, lines = doc.get("ВызововLLMНаСмете"), doc.get("СтрокПоПозициямМодели", 0)
     if type(calls) is not int or calls != 0:
-        yield f"Deterministic construction firewall invariant broken: ВызововLLMНаСмете={calls!r}"
+        yield f"ВызововLLMНаСмете must be 0, got {_written(calls)}"
     if type(lines) is not int or lines < 0:
-        yield f"СтрокПоПозициямМодели must be a count, got {lines!r}"
+        yield f"СтрокПоПозициямМодели must be a count, got {_written(lines)}"
     elif lines and not _is_hex64(doc.get("ФайлСопоставленийМоделиSHA256")):
         yield "Lines checked by model matches, and no SHA-256 of the file that confirms them"
 
@@ -295,7 +327,7 @@ def _models(doc: Protocol) -> Iterator[str]:
 def _evidence(doc: Protocol, expected_root: str | None, proof: Sequence[str] | None) -> Iterator[str]:
     entry = doc.get("РегистрДоказательств")
     if not isinstance(entry, dict):
-        yield "Missing РегистрДоказательств object"
+        yield "РегистрДоказательств is missing"
         return
     index, size = entry.get("ИндексЗаписи"), entry.get("РазмерДерева")
     leaf, root = entry.get("ХэшЗаписиSHA256"), entry.get("КореньМерклаRFC6962")
@@ -307,32 +339,39 @@ def _evidence(doc: Protocol, expected_root: str | None, proof: Sequence[str] | N
         or not isinstance(root, str)
         or not (_is_hex64(leaf) and _is_hex64(root))
     ):
-        yield "Malformed РегистрДоказательств Merkle metadata"
+        yield "РегистрДоказательств is damaged: the place in the ledger, the SHA-256 or the root"
         return
     if expected_root is not None:
         if not _is_hex64(expected_root) or not hmac.compare_digest(root.lower(), expected_root.lower()):
-            yield "Protocol Merkle root does not match expected anchored root"
+            yield "КореньМерклаRFC6962 is not the root that was kept"
     if proof is not None:
         if not _verify_rfc9162_inclusion_independent(leaf, index, size, proof, expected_root or root):
-            yield "Independent RFC 9162 Merkle inclusion proof verification failed"
+            yield "The proof does not place the record of the protocol in the ledger"
 
 
 # --- the answer ----------------------------------------------------------------------------------------
 
 
-def _answer(verdict_code: str, checks_passed: int, violations: Sequence[str]) -> NotaryCheckResult:
-    """The result with a SHA-256 of its own, so that a filed answer can be told from an edited one."""
+def _answer(
+    document: str | bytes, verdict_code: str, checks_passed: int, violations: Sequence[str] = ()
+) -> NotaryCheckResult:
+    """The result, tied to the document by its SHA-256, with a SHA-256 of its own: a filed answer names
+    the file it is about, and a slip in it shows."""
+    raw = document if isinstance(document, bytes) else document.encode("utf-8", "surrogatepass")
+    document_sha256 = hashlib.sha256(raw).hexdigest()
     said = {
         "ok": not violations,
         "verdict_code": verdict_code,
         "checks_passed": checks_passed,
         "violations": list(violations),
+        "document_sha256": document_sha256,
     }
     return NotaryCheckResult(
         ok=not violations,
         verdict_code=verdict_code,
         checks_passed=checks_passed,
         violations=tuple(violations),
+        document_sha256=document_sha256,
         certificate_sha256=hashlib.sha256(canonical_jcs_bytes(said)).hexdigest(),
     )
 
@@ -341,23 +380,28 @@ def verify_1c_protocol_independently(
     protocol_raw: str | bytes,
     *,
     signing_key: bytes | None = None,
-    require_hmac: bool = False,
+    seal_only: bool = False,
     max_age_seconds: int | None = None,
     expected_merkle_root: str | None = None,
     compact_inclusion_proof: Sequence[str] | None = None,
 ) -> NotaryCheckResult:
     """Check a protocol as it is written, bytes or text. Never raises on its content: whatever is in
-    the file, the answer is a list of what is wrong with it."""
+    the file, the answer is a list of what is wrong with it.
+
+    `seal_only` is for a reader without the customer's key: the file is whole and its sums add up, but
+    who made it is not known. A key that is given is always used.
+    """
     if signing_key is not None and len(signing_key) == 0:
-        return _answer("NOTARY_INVALID_KEY", 0, ["signing_key must be non-empty bytes"])
-    if require_hmac and signing_key is None:
-        return _answer("NOTARY_MISSING_KEY", 0, ["require_hmac=True requires a non-empty signing_key"])
+        return _answer(protocol_raw, "NOTARY_INVALID_KEY", 0, ["The signing key is empty"])
+    if signing_key is None and not seal_only:
+        missing = "No signing key was given: the seal alone does not tell who made the protocol"
+        return _answer(protocol_raw, "NOTARY_MISSING_KEY", 0, [missing])
     try:
         doc = loads_strict(protocol_raw)
     except StrictJsonError as exc:
-        return _answer("NOTARY_REJECTED_STRICT_JSON", 0, [f"Strict I-JSON check failed: {exc}"])
+        return _answer(protocol_raw, "NOTARY_REJECTED_STRICT_JSON", 0, [f"Strict I-JSON check failed: {exc}"])
     if not isinstance(doc, dict):
-        return _answer("NOTARY_REJECTED_SCHEMA", 0, ["Protocol root must be a JSON object"])
+        return _answer(protocol_raw, "NOTARY_REJECTED_SCHEMA", 0, ["Protocol root must be a JSON object"])
 
     checks = [
         _envelope(doc),
@@ -375,7 +419,8 @@ def verify_1c_protocol_independently(
         found = list(check)
         passed += not found
         violations += found
-    return _answer("NOTARY_REJECTED" if violations else "NOTARY_VERIFIED", passed, violations)
+    accepted = "NOTARY_SEAL_VERIFIED" if signing_key is None else "NOTARY_VERIFIED"
+    return _answer(protocol_raw, "NOTARY_REJECTED" if violations else accepted, passed, violations)
 
 
 # --- a lot («Проверо.Жребий») ---------------------------------------------------------------------------
@@ -473,7 +518,7 @@ def _list_form(the_list: Any) -> Iterator[str]:
     if the_list["ОтпечатокПрошлогоСписка"] and not _is_hex64(the_list["ОтпечатокПрошлогоСписка"]):
         yield "ОтпечатокПрошлогоСписка is not a SHA-256"
     if _day_of(the_list["ДатаРегистрации"]) is None:
-        yield f"ДатаРегистрации is no date: {the_list['ДатаРегистрации']!r}"
+        yield f"ДатаРегистрации is no date: {_written(the_list['ДатаРегистрации'])}"
     if not all(isinstance(name, str) for name in the_list["СтрокиЖурналаВнеСметы"]):
         yield "СтрокиЖурналаВнеСметы must be texts"
     acts = the_list["Акты"]
@@ -482,7 +527,7 @@ def _list_form(the_list: Any) -> Iterator[str]:
     ):
         yield "Every act of the list needs its НомерАкта, ДатаАкта and КонтрольнаяСуммаАктаSHA256"
     if not _sum_of(the_list["ПределПотерьРуб"]):
-        yield f"ПределПотерьРуб must be a sum above zero: {the_list['ПределПотерьРуб']!r}"
+        yield f"ПределПотерьРуб must be a sum above zero: {_written(the_list['ПределПотерьРуб'])}"
     total = 0
     for number, row in enumerate(the_list["Позиции"], start=1):
         money = _sum_of(row["СуммаНаСловеРуб"]) if _shaped(row, _LISTED_POSITION) else None
@@ -496,14 +541,15 @@ def _list_form(the_list: Any) -> Iterator[str]:
             return
         total += money or 0
     if _sum_of(the_list["ИтогоНаСловеРуб"]) != total or not total:
-        yield f"ИтогоНаСловеРуб {the_list['ИтогоНаСловеРуб']!r} is not the sum of the positions, {_rub(total)}"
+        stated = _written(the_list["ИтогоНаСловеРуб"])
+        yield f"ИтогоНаСловеРуб {stated} is not the sum of the positions, {_rub(total)}"
 
 
 def _draw_form(facts: Any) -> Iterator[str]:
     if not _shaped(facts, _DRAW_FIELDS):
         yield "The draw has a field missing, extra or of another type"
     elif _day_of(facts["ДатаКурсов"]) is None:
-        yield f"ДатаКурсов is no date: {facts['ДатаКурсов']!r}"
+        yield f"ДатаКурсов is no date: {_written(facts['ДатаКурсов'])}"
     elif facts["КурсыРуб"].keys() != set(_CURRENCIES) or not all(
         isinstance(rate, str) and _RATE.fullmatch(rate) for rate in facts["КурсыРуб"].values()
     ):
@@ -586,23 +632,23 @@ def verify_lot_independently(
     try:
         lot = loads_strict(lot_raw)
     except StrictJsonError as exc:
-        return _answer("NOTARY_REJECTED_STRICT_JSON", 0, [f"Strict I-JSON check failed: {exc}"])
+        return _answer(lot_raw, "NOTARY_REJECTED_STRICT_JSON", 0, [f"Strict I-JSON check failed: {exc}"])
     if not isinstance(lot, dict) or lot.get("ФорматОбмена") != LOT_FORMAT:
-        return _answer("NOTARY_REJECTED_SCHEMA", 0, [f"The file is not a lot ({LOT_FORMAT})"])
+        return _answer(lot_raw, "NOTARY_REJECTED_SCHEMA", 0, [f"The file is not a lot ({LOT_FORMAT})"])
     drawn = "Жребий" in lot
     damaged = list(_lot_form(lot))
     if official_rates is not None and not drawn:
         damaged.append("The lot has not been drawn yet: there are no rates to compare")
     if damaged:  # what follows reads these fields
-        return _answer("NOTARY_REJECTED", 1, damaged)
+        return _answer(lot_raw, "NOTARY_REJECTED", 1, damaged)
     if hashlib.sha256(canonical_jcs_bytes(lot["Список"])).hexdigest() != lot["ОтпечатокСпискаSHA256"]:
         changed = "The list does not match its SHA-256: it was changed after it was sealed"
-        return _answer("NOTARY_REJECTED", 2, [changed])
+        return _answer(lot_raw, "NOTARY_REJECTED", 2, [changed])
     passed, violations = 3, []
     for check in (_draw(lot), _official(lot, *official_rates) if official_rates else ()) if drawn else ():
         found = list(check)
         passed += not found
         violations += found
     if violations:
-        return _answer("NOTARY_REJECTED", passed, violations)
-    return _answer("NOTARY_DRAW_VERIFIED" if drawn else "NOTARY_LIST_VERIFIED", passed, [])
+        return _answer(lot_raw, "NOTARY_REJECTED", passed, violations)
+    return _answer(lot_raw, "NOTARY_DRAW_VERIFIED" if drawn else "NOTARY_LIST_VERIFIED", passed)

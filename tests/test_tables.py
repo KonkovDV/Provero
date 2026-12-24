@@ -330,6 +330,7 @@ def test_a_csv_file_is_read_as_a_spreadsheet_opens_it() -> None:
         ("sep=0\nШифр0Кол-во0Цена\n", "as its separator"),
         ("Шифр;Кол-во;Цена\n" * 50_001, "exceeds row limit"),
     ],
+    ids=["field-too-long", "empty-sep", "quote-sep", "digit-sep", "too-many-rows"],
 )
 def test_a_csv_file_that_cannot_be_a_table_is_refused(text: str, why: str) -> None:
     with pytest.raises(ValueError, match=why):

@@ -461,6 +461,37 @@ def test_the_rates_of_the_bank_of_russia_are_read_as_published() -> None:
     # Only a <Valute> is a rate, whatever else the file comes to hold.
     note = "<Note><CharCode>USD</CharCode><Nominal>1</Nominal><Value>1,0000</Value></Note></ValCurs>"
     assert read_rates(text.replace("</ValCurs>", note)) == published
+    # Trailing zeros and short/long official decimals normalize to the 4..12-digit contract of 1C and notary.
+    variant = (
+        RATES_XML.format(day="24.12.2026")
+        .replace("83,2114", "83,20")
+        .replace("89,0695", "89,06950")
+        .replace(
+            "<Nominal>10</Nominal><Name>Китайских юаней</Name><Value>123,7180</Value>",
+            "<Nominal>100000000</Nominal><Name>Китайских юаней</Name><Value>0,0001</Value>",
+        )
+    )
+    normalized = read_rates(variant)
+    assert normalized.rub == {"USD": "83.2000", "EUR": "89.0695", "CNY": "0.000000000001"}
+    assert verify_lot_independently(json.dumps(draw(_lot(), normalized))).ok
+    # Boundary 9-digit integer rate passes; 10-digit, 13-decimal and non-terminating rates are refused.
+    upper = read_rates(RATES_XML.format(day="24.12.2026").replace("83,2114", "999999999,9999"))
+    assert upper.rub["USD"] == "999999999.9999"
+    assert verify_lot_independently(json.dumps(draw(_lot(), upper))).ok
+    for broken_xml, currency in (
+        (RATES_XML.format(day="24.12.2026").replace("<Nominal>10<", "<Nominal>3<"), "CNY"),
+        (
+            RATES_XML.format(day="24.12.2026").replace(
+                "<Nominal>10</Nominal><Name>Китайских юаней</Name><Value>123,7180</Value>",
+                "<Nominal>1000000000</Nominal><Name>Китайских юаней</Name><Value>0,0001</Value>",
+            ),
+            "CNY",
+        ),
+        (RATES_XML.format(day="24.12.2026").replace("83,2114", "1000000000,0000"), "USD"),
+    ):
+        with pytest.raises(ValueError) as refusal:
+            read_rates(broken_xml)
+        assert detail_ru(str(refusal.value)) == f"курс {currency} не похож на официальный курс Банка России"
 
 
 @pytest.mark.parametrize(

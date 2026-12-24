@@ -10,6 +10,7 @@ from __future__ import annotations
 import zipfile
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -116,11 +117,22 @@ def test_a_journal_table_with_an_exponent_is_refused(tmp_path: Path) -> None:
         load_tabular_ks6a(ks6a)
 
 
-def test_the_anonymizer_leaves_an_out_of_range_figure_alone() -> None:
-    anon = ConstructionAnonymizer(price_scale=Decimal("1.07"), salt="rt")
-    csv_text = "Код;Ед.;Кол-во;Цена;Сумма\nGESN-01;м3;10;9E+999999;9E+999999\n"
-    out = anon.anonymize_csv_bytes(csv_text.encode("utf-8"))
-    assert "9E+999999" in out  # not scaled, not crashed; the checker refuses it later
+def _copy(tmp_path: Path, act: Path, gge: str = GGE, **settings: Any) -> str:
+    """Everything the anonymizer writes about an act, in one text."""
+    (tmp_path / "estimate.xml").write_text(gge, encoding="utf-8")
+    out = tmp_path / "copy"
+    ConstructionAnonymizer(**settings).anonymize_package(
+        gge_path=tmp_path / "estimate.xml", ks2_paths=[act], out_dir=out
+    )
+    return "".join(path.read_text(encoding="utf-8") for path in sorted(out.iterdir()))
+
+
+def test_the_anonymizer_refuses_an_out_of_range_figure(tmp_path: Path) -> None:
+    act = tmp_path / "act.csv"
+    act.write_text("Код;Ед.;Кол-во;Цена;Сумма\nGESN-01;м3;10;9E+999999;9E+999999\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="The check cannot read the act act.csv: .+ out of range"):
+        _copy(tmp_path, act, price_scale=Decimal("1.07"))
+    assert not (tmp_path / "copy").exists()
 
 
 @pytest.mark.parametrize(
@@ -198,7 +210,7 @@ def test_a_name_that_agrees_with_the_grade_column_passes(name: str) -> None:
 # Signers of the unified form ----------------------------------------------------------------------
 
 
-def test_the_anonymizer_codes_the_signers_under_the_form(tmp_path: Path) -> None:
+def test_the_anonymizer_leaves_the_signers_of_the_form_behind(tmp_path: Path) -> None:
     form = (EXAMPLES / "ks2_unified_form.csv").read_text(encoding="utf-8").splitlines()
     form = [row for row in form if not row.startswith(";;Сдал") and not row.startswith(";;Принял")]
     form += [
@@ -207,17 +219,10 @@ def test_the_anonymizer_codes_the_signers_under_the_form(tmp_path: Path) -> None
         ";;Принял;Инженер технадзора;;Петров П. П.;;",
         ";;Сдал: прораб Сидоров С.С.;;;;;",
     ]
-    out = ConstructionAnonymizer(salt="rt").anonymize_csv_bytes("\n".join(form).encode("utf-8"))
+    act = tmp_path / "a.csv"
+    act.write_text("\n".join(form), encoding="utf-8")
+    out = _copy(tmp_path, act, (EXAMPLES / "lsr_bim_1_09.gge").read_text(encoding="utf-8"))
     assert not [name for name in ("Иванов", "Петров", "Сидоров", "участка", "технадзора") if name in out]
-    assert "(расшифровка подписи)" in out and ";;Сдал;ПОДПИСАНТ-" in out
-    # The act still reads and checks the same way.
-    original, anonymized = tmp_path / "a.csv", tmp_path / "b.csv"
-    original.write_text("\n".join(form), encoding="utf-8")
-    anonymized.write_text(out, encoding="utf-8")
-    lsr = (EXAMPLES / "lsr_bim_1_09.gge").read_text(encoding="utf-8")
-    first = audit_construction_package(lsr, [tabular_ks2_to_xml(original)])
-    second = audit_construction_package(lsr, [tabular_ks2_to_xml(anonymized)])
-    assert (first.verdict, _types(first)) == (second.verdict, _types(second))
 
 
 @pytest.mark.parametrize(
@@ -242,11 +247,12 @@ def test_work_names_codes_and_other_figures_stay(text: str) -> None:
     assert ConstructionAnonymizer(salt="rt").scrub_free_text(text) == text
 
 
-def test_the_heading_of_the_form_gives_away_neither_the_contract_nor_the_coefficient() -> None:
-    raw = (EXAMPLES / "ks2_unified_form.csv").read_bytes()
-    out = ConstructionAnonymizer(salt="rt", price_scale=Decimal("1.07")).anonymize_csv_bytes(raw)
+def test_the_heading_of_the_form_gives_away_neither_the_contract_nor_the_coefficient(tmp_path: Path) -> None:
+    lsr = (EXAMPLES / "lsr_bim_1_09.gge").read_text(encoding="utf-8")
+    out = _copy(tmp_path, EXAMPLES / "ks2_unified_form.csv", lsr, price_scale=Decimal("1.07"))
     assert "12/2025" not in out  # the contract number
-    assert "4 287 264,90" not in out and "4587373.44" in out  # the estimate cost, scaled like the lines
+    # The estimate cost of the heading is not copied, neither as it was nor times the factor.
+    assert "4287264" not in out and "4587373" not in out and "4 287 264" not in out
 
 
 def test_a_journal_with_signatures_under_it_still_reads(tmp_path: Path) -> None:
@@ -420,7 +426,7 @@ def test_the_anonymizer_leaves_hidden_content_behind(tmp_path: Path) -> None:
     secret = _sheet([["Контакт"], ["Иванов Иван Иванович, +7 999 123-45-67"]])
     act = _sheet([ROW_HEAD, ["GESN-01", "м3", "10", "3250", "32500"]])
     book = _book(tmp_path / "act.xlsx", [("скрытый", "hidden", secret), ("Акт", "visible", act)])
-    out = ConstructionAnonymizer(salt="rt").anonymize_xlsx_bytes(book.read_bytes())
+    out = _copy(tmp_path, book)
     assert "GESN-01" in out and "Иванов" not in out and "999" not in out
 
 

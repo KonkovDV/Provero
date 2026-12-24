@@ -169,6 +169,34 @@ def test_a_file_nested_thousands_of_levels_deep_is_an_input_error() -> None:
         audit_construction_package(nested + "</GgeEstimate>", [flat_act], prior_ks6a_cumulative={}).verdict
         == "VERIFIED"
     )
+    # XLSX XML parts also enforce the depth cap and read only direct <si> children of <sst>.
+    main_ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    sheet_xml = (
+        f'<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="{main_ns}">'
+        '<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>'
+    )
+    deep_buf = io.BytesIO()
+    with zipfile.ZipFile(deep_buf, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "xl/sharedStrings.xml",
+            f'<sst xmlns="{main_ns}">' + "<si>" * 100 + "<t>x</t>" + "</si>" * 100 + "</sst>",
+        )
+        archive.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    with pytest.raises(ValueError, match="nesting exceeds safety limit"):
+        read_xlsx_rows(deep_buf.getvalue())
+    nested_si_buf = io.BytesIO()
+    with zipfile.ZipFile(nested_si_buf, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "xl/sharedStrings.xml",
+            f'<sst xmlns="{main_ns}"><si><t>A</t><si><t>B</t></si></si><si><t>C</t></si></sst>',
+        )
+        archive.writestr(
+            "xl/worksheets/sheet1.xml",
+            f'<worksheet xmlns="{main_ns}"><sheetData>'
+            '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>'
+            "</sheetData></worksheet>",
+        )
+    assert read_xlsx_rows(nested_si_buf.getvalue()) == [["AB", "C"]]
 
 
 def test_an_official_estimate_answers_damage_with_valueerror() -> None:
@@ -203,6 +231,11 @@ def test_a_damaged_contract_estimate_answers_with_valueerror(tmp_path: Path) -> 
             answers_with_valueerror(read_estimate_text, target)
 
 
+def _copy_of_a_table(act: Path) -> str:
+    anonymizer = ConstructionAnonymizer(salt="fuzz", shift_days=-60, price_scale=Decimal("1.3"))
+    return anonymizer.anonymize_xml_str(tabular_ks2_to_xml(act))
+
+
 def test_csv_and_ks6a_files_answer_damage_with_valueerror(tmp_path: Path) -> None:
     rng = random.Random(SEED + 1)
     target = tmp_path / "act.csv"
@@ -210,7 +243,7 @@ def test_csv_and_ks6a_files_answer_damage_with_valueerror(tmp_path: Path) -> Non
         target.write_bytes(blob)
         answers_with_valueerror(tabular_ks2_to_xml, target)
         answers_with_valueerror(load_tabular_ks6a, target)
-        answers_with_valueerror(ConstructionAnonymizer(salt="fuzz").anonymize_csv_bytes, blob)
+        answers_with_valueerror(_copy_of_a_table, target)
 
 
 def test_a_damaged_unified_form_answers_with_valueerror(tmp_path: Path) -> None:
@@ -220,7 +253,7 @@ def test_a_damaged_unified_form_answers_with_valueerror(tmp_path: Path) -> None:
     for blob in mutations((EXAMPLES / "ks2_unified_form.csv").read_bytes(), rng, ROUNDS // 2):
         target.write_bytes(blob)
         answers_with_valueerror(tabular_ks2_to_xml, target)
-        answers_with_valueerror(ConstructionAnonymizer(salt="fuzz", shift_days=-60).anonymize_csv_bytes, blob)
+        answers_with_valueerror(_copy_of_a_table, target)
 
 
 def test_damaged_xlsx_workbooks_answer_with_valueerror(tmp_path: Path) -> None:
@@ -228,6 +261,29 @@ def test_damaged_xlsx_workbooks_answer_with_valueerror(tmp_path: Path) -> None:
     target = tmp_path / "act.xlsx"
     target.write_bytes(workbook(rows))
     assert "<" in tabular_ks2_to_xml(target)  # the intact workbook is read through to the act XML
+    # OPC part names are case-insensitive in Office; mixed-case ZIP members must read the same cells.
+    main_ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pkg_rel_ns = "http://schemas.openxmlformats.org/package/2006/relationships"
+    mixed_buf = io.BytesIO()
+    with zipfile.ZipFile(mixed_buf, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "xl/Workbook.xml",
+            f'<workbook xmlns="{main_ns}" xmlns:r="{rel_ns}">'
+            '<sheets><sheet name="KS2" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        )
+        archive.writestr(
+            "xl/_rels/Workbook.xml.rels",
+            f'<Relationships xmlns="{pkg_rel_ns}">'
+            '<Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+        )
+        archive.writestr("xl/SharedStrings.xml", f'<sst xmlns="{main_ns}"><si><t>Бетон</t></si></sst>')
+        archive.writestr(
+            "xl/worksheets/Sheet1.xml",
+            f'<worksheet xmlns="{main_ns}"><sheetData>'
+            '<row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>',
+        )
+    assert read_xlsx_rows(mixed_buf.getvalue()) == [["Бетон"]]
     rng = random.Random(SEED + 2)
     for blob in mutations(workbook(rows), rng, ROUNDS // 2):  # the archive itself
         target.write_bytes(blob)
@@ -259,13 +315,24 @@ def _signed_protocol() -> bytes:
     return json.dumps(protocol, ensure_ascii=False).encode("utf-8")
 
 
+def _said(protocol: bytes) -> dict[str, Any]:
+    """What a protocol says. A space between two fields is not part of it, nor is a capital letter in a
+    checksum: neither changes a value."""
+    seals = ("КонтрольнаяСуммаПротоколаSHA256", "ПодписьHMACSHA256")
+    said: dict[str, Any] = json.loads(protocol)
+    return said | {name: said[name].lower() for name in seals}
+
+
 def test_notary_reports_damaged_protocols_without_raising() -> None:
     rng = random.Random(SEED + 3)
     protocol = _signed_protocol()
-    assert verify_1c_protocol_independently(protocol, signing_key=b"fuzz-key", require_hmac=True).ok
+    respelled = json.dumps(json.loads(protocol), ensure_ascii=False, indent=1).encode("utf-8")
+    assert respelled != protocol and _said(respelled) == _said(protocol)
+    for genuine in (protocol, respelled):
+        assert verify_1c_protocol_independently(genuine, signing_key=b"fuzz-key").ok
     for blob in mutations(protocol, rng):
-        result = verify_1c_protocol_independently(blob, signing_key=b"fuzz-key", require_hmac=True)
-        assert blob == protocol or not result.ok, "a damaged protocol must not verify"
+        result = verify_1c_protocol_independently(blob, signing_key=b"fuzz-key")
+        assert not result.ok or _said(blob) == _said(protocol), "a changed protocol must not verify"
 
 
 def test_cli_answers_a_damaged_workbook_with_a_message(tmp_path: Path, capsys: Any) -> None:

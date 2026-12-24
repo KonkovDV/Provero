@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from provero.act import parse_ks2_act_full
+from provero.act import ParsedKS2Act, parse_ks2_act_full
 from provero.anonymizer import ConstructionAnonymizer
 from provero.audit import ConstructionAuditResult, audit_construction_package
 from provero.keys import act_key
@@ -88,12 +88,16 @@ def test_a_copy_of_acts_in_tables_gets_the_findings_of_the_original(tmp_path: Pa
         except ValueError:
             continue  # the lab's own malformed act
         accepted = sorted(settings["known_prior_act_ids"] or ())
-        anonymizer = ConstructionAnonymizer(price_scale=Decimal(rng.choice(SCALES)), shift_days=30)
+        anonymizer = ConstructionAnonymizer(
+            price_scale=Decimal(rng.choice(SCALES)), price_spread=Decimal(n % 3 * 25), draw=rng, shift_days=30
+        )
         stats = anonymizer.anonymize_package(
             gge_path=estimate, ks2_paths=acts, out_dir=folder / "copy", known_acts=accepted
         )
-        copies = [tabular_ks2_to_xml(folder / "copy" / stats.names[str(path)]) for path in acts]
-        copied = (folder / "copy" / stats.names[str(estimate)]).read_text(encoding="utf-8")
+        copied, *copies = (
+            (folder / "copy" / stats.names[str(path)]).read_text(encoding="utf-8")
+            for path in (estimate, *acts)
+        )
         original = audit_construction_package(
             package.estimate, list(map(tabular_ks2_to_xml, acts)), **settings
         )
@@ -274,14 +278,14 @@ def test_a_factor_that_no_amount_can_take_is_refused(factor: str) -> None:
         ConstructionAnonymizer(price_scale=Decimal(factor))
 
 
-def test_an_act_refused_for_two_kopecks_below_zero_is_refused_in_the_copy() -> None:
+def test_an_act_the_check_refuses_has_no_copy() -> None:
     gge = _estimate(("1", "м3", "100.00"))
     act = _act("7", ("1", "м3", "10", "100.00", "1000.00")).replace(
         "<KS2Act ", '<KS2Act actTotalWithVat="-0.02" '
     )
-    estimate, copies, _ = ConstructionAnonymizer(price_scale=Decimal("0.2")).anonymize_texts(gge, [act])
-    for answer in (audit_construction_package(gge, [act]), audit_construction_package(estimate, copies)):
-        assert [f.finding_type for f in answer.findings] == ["MALFORMED_XML"]
+    assert [f.finding_type for f in audit_construction_package(gge, [act]).findings] == ["MALFORMED_XML"]
+    with pytest.raises(ValueError, match="Negative value disallowed"):
+        ConstructionAnonymizer(price_scale=Decimal("0.2")).anonymize_texts(gge, [act])
 
 
 def test_a_copy_that_would_get_another_answer_is_not_written(
@@ -302,7 +306,7 @@ def test_a_copy_that_would_get_another_answer_is_not_written(
     def forgotten(self: PriceScale, act: object) -> ScaledAct:
         """The act keeps its prices while those of the estimate are multiplied by 0.8."""
         lines = [(line.unit_price, line.claimed_total) for line in act.lines]  # type: ignore[attr-defined]
-        return ScaledAct(lines, None, None, None, (Decimal(1), Decimal(1)))
+        return ScaledAct(lines, None, None, None)
 
     monkeypatch.setattr(PriceScale, "act", forgotten)
     with pytest.raises(ValueError, match="answer of the original: PRICE_OVERCHARGE in act 1, line 1"):
@@ -313,11 +317,13 @@ def test_a_copy_that_would_get_another_answer_is_not_written(
 def test_the_lab_notices_amounts_multiplied_one_by_one(monkeypatch: pytest.MonkeyPatch) -> None:
     """The check of theorem 10 must fail when the copy is made the simple way."""
 
-    def one_by_one(self: PriceScale, act: object) -> ScaledAct:
-        lines = [(self.rounded(line.unit_price), self.rounded(line.claimed_total)) for line in act.lines]  # type: ignore[attr-defined]
-        sums = (act.printed_total, act.declared_vat_rub, act.printed_gross)  # type: ignore[attr-defined]
-        total, vat, gross = (None if rub is None else self.rounded(rub) for rub in sums)
-        return ScaledAct(lines, total, vat, gross, (Decimal(1), Decimal(1)))
+    def one_by_one(self: PriceScale, act: ParsedKS2Act) -> ScaledAct:
+        def scaled(rub: Decimal) -> Decimal:
+            return (rub * self._factor).quantize(Decimal("0.01"))
+
+        lines = [(scaled(line.unit_price), scaled(line.claimed_total)) for line in act.lines]
+        sums = (act.printed_total, act.declared_vat_rub, act.printed_gross)
+        return ScaledAct(lines, *(None if rub is None else scaled(rub) for rub in sums))
 
     def broken(packages: int) -> int:
         rng, found = random.Random(3), 0

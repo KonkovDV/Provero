@@ -1160,9 +1160,7 @@ def test_the_command_line_checks_a_1c_table_and_writes_the_protocol(
     proto = json.loads(out_1c.read_text(encoding="utf-8"))
     assert proto["ЗапретОплаты"] is False
     assert proto["СтатусВерификации"] == "ПровереноБезРасхождений"
-    assert verify_1c_protocol(
-        proto, signing_key=b"gs-key-for-tests-only-not-a-secret-at-all", require_hmac=True
-    ) == (True, "OK")
+    assert verify_1c_protocol(proto, signing_key=b"gs-key-for-tests-only-not-a-secret-at-all") == (True, "OK")
 
 
 def test_unit_normalization_in_kg_to_tonnes_material_audit() -> None:
@@ -1529,9 +1527,7 @@ def test_n07_cli_signing_key_file_removes_cli_secret_and_strict_bool_mandat(tmp_
     )
     assert rc == 0
     proto = json.loads(out_1c.read_text(encoding="utf-8"))
-    assert verify_1c_protocol(
-        proto, signing_key=b"file-secret-key-for-tests-only-not-a-secret", require_hmac=True
-    ) == (
+    assert verify_1c_protocol(proto, signing_key=b"file-secret-key-for-tests-only-not-a-secret") == (
         True,
         "OK",
     )
@@ -1551,6 +1547,22 @@ def test_n07_cli_signing_key_file_removes_cli_secret_and_strict_bool_mandat(tmp_
     )
     rc_mandat = cli_main(["mandat", "--package", str(bad_mandat)])
     assert rc_mandat == 1
+    # Non-numeric charter_extraction_confidence (null, bool, list) must fail as input error, not TypeError.
+    base_mandat = {
+        "inn": VALID_INN,
+        "company_status": "ACTIVE",
+        "transaction_amount_rub": "100000",
+        "mchd_valid_signature": True,
+        "mchd_chain_continuous": True,
+        "mchd_subdelegation_used": False,
+        "charter_allows_subdelegation": True,
+        "second_signature_present": False,
+    }
+    for bad_conf in (None, True, []):
+        bad_mandat.write_text(
+            json.dumps({**base_mandat, "charter_extraction_confidence": bad_conf}), encoding="utf-8"
+        )
+        assert cli_main(["mandat", "--package", str(bad_mandat)]) == 1
 
 
 def test_n08_onec_bridge_empty_key_require_hmac_and_replay_window() -> None:
@@ -1579,23 +1591,30 @@ def test_n08_onec_bridge_empty_key_require_hmac_and_replay_window() -> None:
     with pytest.raises(ValueError, match="non-empty"):
         to_1c_protocol(report, signing_key=b"")
 
-    # require_hmac=True rejects unsigned protocol
+    # An unsigned protocol is refused with a key and without one
     unsigned = to_1c_protocol(report)
-    ok_req, _ = verify_1c_protocol(unsigned, signing_key=b"k", require_hmac=True)
+    ok_req, _ = verify_1c_protocol(unsigned, signing_key=b"k")
     assert ok_req is False
+    assert verify_1c_protocol(unsigned) == (False, "HMAC verification required but no signing_key provided")
+    assert verify_1c_protocol(unsigned, seal_only=True) == (True, "OK")
 
     # Signed protocol contains UUID4 nonce & UTC timestamp and passes freshness window
     signed = to_1c_protocol(report, signing_key=b"secret-key", require_hmac=True)
     assert len(signed["ИдентификаторПротокола"]) >= 32
-    assert verify_1c_protocol(signed, signing_key=b"secret-key", require_hmac=True, max_age_seconds=300) == (
+    assert verify_1c_protocol(signed, signing_key=b"secret-key", max_age_seconds=300) == (
         True,
         "OK",
     )
+    upper_sha = {
+        **signed,
+        "КонтрольнаяСуммаПротоколаSHA256": signed["КонтрольнаяСуммаПротоколаSHA256"].upper(),
+    }
+    assert verify_1c_protocol(upper_sha, signing_key=b"secret-key") == (True, "OK")
 
     # Tampered stale timestamp fails freshness check (even if checksum is recomputed)
     stale = dict(signed)
     stale["ДатаФормированияUTC"] = "2020-01-01T00:00:00+00:00"
-    ok_stale, msg_stale = verify_1c_protocol(stale, max_age_seconds=60)
+    ok_stale, msg_stale = verify_1c_protocol(stale, signing_key=b"secret-key", max_age_seconds=60)
     assert ok_stale is False
     assert "freshness" in msg_stale
 

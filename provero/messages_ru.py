@@ -18,6 +18,24 @@ from typing import NamedTuple
 # A text of a document as Python writes it: in quotes, a quote or an odd character inside as an escape.
 _Q = r"(?:'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\")"
 _NUM = r"-?\d+(?:\.\d+)?"
+# A value of a protocol as the notary shows it: a text in quotes, a number, true or a word for the rest.
+_WRITTEN = rf"(?:{_Q}|nothing|true|false|a list or an object|-?[\d.eE+-]+)"
+_NOT_A_TEXT = {"nothing": "ничего", "a list or an object": "список или объект"}
+
+# What the answer of the notary comes to, for whoever ran verify-protocol or verify-lot.
+NOTARY_RU = {
+    "NOTARY_VERIFIED": "Протокол подписан этим ключом, после подписи его не меняли",
+    "NOTARY_SEAL_VERIFIED": (
+        "Файл цел, суммы в нём сходятся. Кто его составил, без ключа не видно: оплату по нему не проводите"
+    ),
+    "NOTARY_MISSING_KEY": "Протокол не проверен: нужен ключ подписи",
+    "NOTARY_INVALID_KEY": "Протокол не проверен: ключ подписи пустой",
+    "NOTARY_REJECTED": "Файлу верить нельзя",
+    "NOTARY_REJECTED_STRICT_JSON": "Файл записан с ошибкой, верить ему нельзя",
+    "NOTARY_REJECTED_SCHEMA": "Это другой документ",
+    "NOTARY_LIST_VERIFIED": "Список позиций цел, жребий бросят по курсам Банка России",
+    "NOTARY_DRAW_VERIFIED": "Жребий верен: тот же список и те же курсы дают те же позиции",
+}
 
 
 # Messages of the expat XML parser (xml.etree), as Python reports them.
@@ -398,7 +416,8 @@ _RULES: tuple[_Wording, ...] = tuple(
         (r"^JSON nesting depth exceeds limit (?P<n>\d+)$", "вложенность JSON глубже допустимых {n} уровней"),
         (rf"^JSON payload exceeds (?P<n>{_NUM}) byte limit$", "файл JSON больше допустимых {n} байт"),
         (
-            r"^(?P<jsonwhat>.+?): line (?P<line>\d+) column (?P<col>\d+) \(char \d+\)$",
+            # The words of the json module alone: a message around them has a rule of its own.
+            r"^(?P<jsonwhat>(?:[^:]|':')+): line (?P<line>\d+) column (?P<col>\d+) \(char \d+\)$",
             "{jsonwhat}, строка {line}, позиция {col}",
         ),
         (
@@ -596,8 +615,8 @@ _RULES: tuple[_Wording, ...] = tuple(
             "Сохраните лист как значения и загрузите снова",
         ),
         (
-            r"^(?P<file>.+) is (?P<kind>.+), not a table \(\.xlsx, \.csv\) or XML$",
-            "{file}: это {kind}. Программа читает таблицы .xlsx и .csv и файлы XML: сохраните документ в одном "
+            r"^(?P<file>.+) is (?P<kind>.+), not a table \(\.xlsx, \.csv\) or (?P<format>XML|JSON)$",
+            "{file}: это {kind}. Программа читает таблицы .xlsx и .csv и файлы {format}: сохраните документ в одном "
             "из этих форматов",
         ),
         (
@@ -638,6 +657,60 @@ _RULES: tuple[_Wording, ...] = tuple(
         (
             rf"^KS-6a journal (?P<file>.+?), row (?P<row>\d+): (?P<reason>(?:the captions )?{_Q} .+)$",
             "{file}, строка {row}: {reason}",
+        ),
+        (
+            rf"^(?P<column>{_Q}) names no year, and it takes one to tell what was done before (?P<day>\S+)$",
+            "заголовок {column} не называет год, и не видно, сделано ли это до {day}. Допишите год в заголовки "
+            "месяцев",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?): the caption (?P<column>.+) names no year, and the works of act "
+            rf"(?P<act>{_Q}) begin on (?P<day>\S+): write the year into the captions of the months$",
+            "в журнале КС-6а {file} заголовок {column} не называет год, а работы акта {act} начались {day}. "
+            "Допишите год в заголовки месяцев: иначе не видно, вошли ли в журнал сами проверяемые акты",
+        ),
+        (
+            rf"^KS-6a journal (?P<file>.+?) has the volumes of act (?P<act>{_Q}), which is under check, in the "
+            rf"column (?P<column>{_Q}): leave out the columns of the acts under check$",
+            "в журнале КС-6а {file} уже есть объёмы проверяемого акта {act}: графа {column}. Передайте журнал "
+            "без граф проверяемых актов, иначе их объёмы посчитаются дважды",
+        ),
+        (
+            rf"^(?P<column>{_Q}) is (?P<own>{_NUM}), and no column tells how much of it was done before "
+            r"(?P<day>\S+)$",
+            "в графе {column} стоит {own}, и по графам не видно, сколько из этого сделано до {day}. Разделите "
+            "объём по месяцам или дайте журнал на этот день",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) goes on into the time of the acts under check: (?P<columns>.+), and "
+            rf"the works of act (?P<act>{_Q}) begin on (?P<day>\S+)\. Add --ks6a-before (?P<before>\S+) to count "
+            r"only what was done earlier, or --ks6a-before (?P<after>\S+) when these acts are not in the journal "
+            r"yet$",
+            "в журнале КС-6а {file} есть объёмы за время проверяемых актов: {columns}. Работы акта {act} "
+            "начались {day}. Если эти объёмы и есть работы проверяемых актов, добавьте ключ --ks6a-before "
+            "{before}: программа возьмёт сделанное раньше. Если проверяемых актов в журнале нет, добавьте "
+            "--ks6a-before {after}",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) has volumes later than --ks6a-before (?P<before>\S+) and earlier than "
+            rf"the acts under check: (?P<columns>.+), and the works of act (?P<act>{_Q}) begin on (?P<day>\S+)\. "
+            r"Give --ks6a-before (?P<after>\S+), or add the acts of that time$",
+            "в журнале КС-6а {file} есть объёмы позже ключа --ks6a-before {before} и раньше проверяемых актов: "
+            "{columns}. Работы акта {act} начались {day}, и эти объёмы не попали бы ни в прошлые, ни в "
+            "проверяемые. Укажите --ks6a-before {after} или добавьте акты за это время",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) states one volume a work and no months: --ks6a-before is for a table$",
+            "в журнале КС-6а {file} у каждой работы один объём, месяцев в нём нет. Ключ --ks6a-before нужен "
+            "журналу в таблице, с графами по месяцам",
+        ),
+        (
+            rf"^--ks6a-before takes a month or a day, not (?P<raw>{_Q})$",
+            "ключу --ks6a-before нужен месяц (2026-01) или день (2026-01-15), а стоит {raw}",
+        ),
+        (
+            r"^--ks6a-before needs the journal: --ks6a$",
+            "ключ --ks6a-before делит журнал КС-6а по дню: добавьте сам журнал ключом --ks6a",
         ),
         (
             rf"^the captions (?P<column>{_Q}) and (?P<columns>{_Q}) do not tell whether one volume is inside "
@@ -699,6 +772,10 @@ _RULES: tuple[_Wording, ...] = tuple(
             "--price-scale: не больше {n} знаков после запятой",
         ),
         (
+            r"^price_spread must be from 0 to (?P<n>\d+) percent$",
+            "--price-spread: укажите процент от 0 до {n}",
+        ),
+        (
             r"^The copy of the estimate would not keep its positions as the original has them$",
             "с этим --price-scale позиции сметы с близкими ценами в копии слились бы. Файлы не записаны, "
             "возьмите другой множитель",
@@ -709,14 +786,19 @@ _RULES: tuple[_Wording, ...] = tuple(
             "или с другим --price-scale",
         ),
         (
-            r"^The folder (?P<dir>.+) already holds other files: (?P<files>.+)$",
-            "в папке {dir} уже лежат другие файлы: {files}. Возьмите пустую папку, чтобы вместе с копией не "
+            r"^The folder (?P<dir>.+) already holds files: (?P<files>.+)$",
+            "в папке {dir} уже лежат файлы: {files}. Возьмите новую или пустую папку, чтобы вместе с копией не "
             "отдать лишнее",
         ),
+        (r"^The check cannot read the act (?P<file>.+?): (?P<reason>.+)$", "акт {file}: {reason}"),
         (
-            rf"^Unsupported (?P<what>KS-2|KS-6a) anonymization format (?P<suffix>{_Q}) "
-            r"\(supported: (?P<formats>.+)\)$",
-            "формат {suffix} не поддерживается, подойдут {formats}",
+            r"^shift_days must be at most (?P<n>\d+) either way$",
+            "--shift-days: не больше {n} дней в любую сторону",
+        ),
+        (
+            r"^(?P<option>--[a-z0-9-]+) names the file of (?P<other>--[a-z0-9-]+): (?P<path>.+)$",
+            "{option} указывает на файл, который уже занят ключом {other}: {path}. Он остался бы без своего "
+            "содержимого, выберите другое имя",
         ),
         (
             r"^KS-6a JSON must be an object of volumes by work code or an array of rows$",
@@ -766,6 +848,10 @@ _RULES: tuple[_Wording, ...] = tuple(
             "--proof-json: в файле JSON нужен список хешей строками",
         ),
         (r"^Signing key file (?P<path>.+) is empty$", "файл ключа подписи {path} пуст"),
+        (
+            r"^Signing key file (?P<path>.+) is not a text; make one with: (?P<cmd>.+)$",
+            "в файле ключа подписи {path} не текст; создайте ключ командой {cmd}",
+        ),
         (
             r"^PROVERO_SIGNING_KEY environment variable is set but empty$",
             "переменная окружения PROVERO_SIGNING_KEY задана, но пуста",
@@ -1072,6 +1158,10 @@ _RULES: tuple[_Wording, ...] = tuple(
             "это не файл курсов Банка России на день (XML_daily.asp)",
         ),
         (r"^The rate of (?P<name>\S+) must be above zero$", "курс {name} должен быть больше нуля"),
+        (
+            r"^The rate of (?P<name>\S+) is not an official rate$",
+            "курс {name} не похож на официальный курс Банка России",
+        ),
         (r"^The file of rates has no (?P<names>.+)$", "в файле курсов нет: {names}"),
         (
             r"^The file has a field missing, extra or of another type$",
@@ -1131,7 +1221,146 @@ _RULES: tuple[_Wording, ...] = tuple(
             r"^The list does not match its SHA-256: it was changed after it was sealed$",
             "список не сходится со своим отпечатком SHA-256: его изменили после составления",
         ),
-        (r"^Strict I-JSON check failed: (?P<error>.+)$", "файл JSON не принят: {error}"),
+        (r"^Strict I-JSON check failed: (?P<error>.+)$", "{error}"),
+        # A protocol for 1C read by the notary (provero/notary.py)
+        (
+            r"^No signing key was given: the seal alone does not tell who made the protocol$",
+            "нужен ключ подписи: --signing-key-file или PROVERO_SIGNING_KEY. Контрольную сумму может пересчитать "
+            "любой, поэтому без ключа не видно, кто составил протокол. Проверить только целость файла: --without-key",
+        ),
+        (r"^The signing key is empty$", "ключ подписи пустой"),
+        (
+            r"^--without-key leaves the signature out: give it without --signing-key-file$",
+            "ключ --without-key проверяет файл без подписи. С --signing-key-file и --require-hmac он не сочетается: "
+            "оставьте что-то одно",
+        ),
+        (r"^Protocol root must be a JSON object$", "это не протокол: в файле нет объекта JSON"),
+        (
+            rf"^ФорматОбмена must be (?P<format>\S+), got (?P<raw>{_WRITTEN})$",
+            "ФорматОбмена: нужен {format}, а стоит {raw}",
+        ),
+        (
+            r"^ИдентификаторПротокола is missing or shorter than 8 characters$",
+            "ИдентификаторПротокола: номера нет, или он короче 8 знаков",
+        ),
+        (r"^(?P<name>ДатаФормированияUTC|РегистрДоказательств) is missing$", "{name}: в протоколе этого нет"),
+        (
+            rf"^ДатаФормированияUTC is no moment of time: (?P<raw>{_WRITTEN})$",
+            "ДатаФормированияUTC: вместо времени стоит {raw}",
+        ),
+        (
+            r"^The protocol is (?P<age>\d+) s old, and no more than (?P<most>\d+) s are allowed$",
+            "протоколу {age} с, а разрешено не больше {most} с",
+        ),
+        (
+            r"^The protocol is dated (?P<ahead>\d+) s from now, in the future$",
+            "протокол датирован будущим: до этого времени ещё {ahead} с",
+        ),
+        (
+            r"^The text does not match its SHA-256: the protocol was changed after it was made$",
+            "текст не сходится с контрольной суммой SHA-256: протокол изменили",
+        ),
+        (r"^The protocol is not signed$", "протокол не подписан"),
+        (
+            rf"^The signature is not of this key: the protocol names key (?P<named>{_Q}), this key is (?P<this>{_Q})$",
+            "подпись сделана не этим ключом: протокол называет ключ {named}, а проверяли ключом {this}",
+        ),
+        (
+            r"^The signature is not of this key, or the protocol was changed$",
+            "подпись сделана не этим ключом, или протокол изменили",
+        ),
+        (
+            rf"^(?P<name>\S+) must be a non-negative kopeck amount \(0\.01\), got (?P<raw>{_WRITTEN})$",
+            "{name}: нужна сумма с копейками, как 0.01, а стоит {raw}",
+        ),
+        (
+            rf"^The overpayment (?P<proven>{_NUM}) and the reserve (?P<reserve>{_NUM}) do not make the total "
+            rf"(?P<total>{_NUM})$",
+            "переплата {proven} ₽ и резерв {reserve} ₽ вместе не дают итога {total} ₽",
+        ),
+        (
+            rf"^(?P<name>\S+) is (?P<sum>{_NUM}), and its rows come to (?P<rows>{_NUM})$",
+            "{name}: {sum} ₽, а строки складываются в {rows} ₽",
+        ),
+        (r"^СтрокиРасхождений must be a list$", "СтрокиРасхождений: нужен список"),
+        (
+            r"^ПроверенныеАкты must be a list and КонтрольнаяСуммаСметыSHA256 a SHA-256$",
+            "протокол не называет документы: нужны список ПроверенныеАкты и КонтрольнаяСуммаСметыSHA256",
+        ),
+        (
+            r"^Every checked act needs its НомерАкта and КонтрольнаяСуммаАктаSHA256$",
+            "у каждого проверенного акта нужны НомерАкта и КонтрольнаяСуммаАктаSHA256",
+        ),
+        (
+            rf"^The sums of act (?P<act>{_Q}) do not add up: (?P<net>{_WRITTEN}), (?P<vat>{_WRITTEN}), "
+            rf"(?P<gross>{_WRITTEN})$",
+            "суммы акта {act} не сходятся: без НДС {net}, НДС {vat}, с НДС {gross}",
+        ),
+        (
+            rf"^ВнутреннийВердикт is unknown: (?P<raw>{_WRITTEN})$",
+            "ВнутреннийВердикт: такого вердикта нет ({raw})",
+        ),
+        (
+            rf"^The verdict (?P<verdict>\w+) has the status (?P<status>\w+), and the protocol says "
+            rf"(?P<raw>{_WRITTEN})$",
+            "вердикту {verdict} соответствует статус {status}, а в протоколе стоит {raw}",
+        ),
+        (
+            rf"^(?P<name>ЗапретОплаты) must be true or false, got (?P<raw>{_WRITTEN})$",
+            "{name}: нужно true или false, а стоит {raw}",
+        ),
+        (
+            r"^The verdict VERIFIED allows payment, and ЗапретОплаты stops it$",
+            "вердикт VERIFIED разрешает оплату, а ЗапретОплаты её останавливает",
+        ),
+        (
+            rf"^The verdict (?P<verdict>{_WRITTEN}) stops payment, and ЗапретОплаты allows it$",
+            "вердикт {verdict} останавливает оплату, а ЗапретОплаты её разрешает",
+        ),
+        (
+            r"^A protocol that allows payment has an overpayment or rows of findings$",
+            "протокол разрешает оплату, а в нём есть переплата или строки расхождений",
+        ),
+        (
+            r"^A protocol that allows payment states reasons to stop it$",
+            "протокол разрешает оплату, а в нём стоят причины запрета",
+        ),
+        (
+            r"^A protocol that allows payment was made without the KS-6a journal$",
+            "протокол разрешает оплату, а журнал КС-6а не передан",
+        ),
+        (
+            r"^A protocol that allows payment names no checked act$",
+            "протокол разрешает оплату, а проверенных актов в нём нет",
+        ),
+        (
+            r"^A protocol that allows payment counts an act that is not in order$",
+            "протокол разрешает оплату, а не все его акты без нарушений",
+        ),
+        (
+            rf"^ВызововLLMНаСмете must be 0, got (?P<raw>{_WRITTEN})$",
+            "ВызововLLMНаСмете: смету проверяют правила, здесь всегда ноль, а стоит {raw}",
+        ),
+        (
+            rf"^СтрокПоПозициямМодели must be a count, got (?P<raw>{_WRITTEN})$",
+            "СтрокПоПозициямМодели: нужно целое число от нуля, а стоит {raw}",
+        ),
+        (
+            r"^Lines checked by model matches, and no SHA-256 of the file that confirms them$",
+            "есть строки по позициям модели, а контрольной суммы файла подтверждений нет",
+        ),
+        (
+            r"^РегистрДоказательств is damaged: the place in the ledger, the SHA-256 or the root$",
+            "РегистрДоказательств: место записи, её SHA-256 или корень записаны неверно",
+        ),
+        (
+            r"^КореньМерклаRFC6962 is not the root that was kept$",
+            "КореньМерклаRFC6962 не совпадает с сохранённым корнем журнала",
+        ),
+        (
+            r"^The proof does not place the record of the protocol in the ledger$",
+            "доказательство не подтверждает, что запись протокола есть в журнале",
+        ),
         # Positions a model proposed (provero/model_matches.py)
         (
             r"^Model matches file was made for another estimate$",
@@ -1262,6 +1491,9 @@ def _fields(groups: dict[str, str], figures: tuple[str, ...]) -> dict[str, str]:
             fields[captions] = _QUOTED.sub(lambda m: _unquote(m.group(0)), groups[captions])
     if "sheets" in fields:
         fields["sheets"] = fields["sheets"].replace("» (hidden)", "» (скрыт)")
+    for name in ("raw", "net", "vat", "gross", "verdict"):
+        if fields.get(name) in _NOT_A_TEXT:
+            fields[name] = _NOT_A_TEXT[fields[name]]
     if "column" in fields:
         for english, russian in _UNFIT.items():
             fields["column"] = fields["column"].replace(f"» is {english}", f"» {russian}")

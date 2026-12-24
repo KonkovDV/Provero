@@ -1,7 +1,8 @@
 """The notary accepts every protocol the core writes and refuses one that contradicts itself.
 
-A forger without the key can still count the SHA-256 seal again, so here every changed protocol is
-sealed anew: what is left to catch it is the document's own arithmetic and logic.
+A forger without the key can still count the SHA-256 seal again. With the customer's key such a protocol
+is refused whatever it says; a reader without the key has only the document's own arithmetic and logic,
+so most tests here seal every changed protocol anew and check it for what it says (`seal_only`).
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ def _sealed(protocol: dict[str, Any]) -> str:
 
 
 def _check(protocol: dict[str, Any]) -> NotaryCheckResult:
-    return verify_1c_protocol_independently(_sealed(protocol))
+    return verify_1c_protocol_independently(_sealed(protocol), seal_only=True)
 
 
 @pytest.fixture(scope="module")
@@ -93,8 +94,8 @@ def test_a_whole_number_of_milliseconds_is_no_forgery() -> None:
     text = json.dumps(protocol, ensure_ascii=False)
     assert '"ВремяПроверкиМс": 1,' in text
     for spelling in (text, text.replace('"ВремяПроверкиМс": 1,', '"ВремяПроверкиМс": 1.0,')):
-        assert verify_1c_protocol_independently(spelling).ok
-        assert verify_1c_protocol(json.loads(spelling)) == (True, "OK")
+        assert verify_1c_protocol_independently(spelling, seal_only=True).ok
+        assert verify_1c_protocol(json.loads(spelling), seal_only=True) == (True, "OK")
 
 
 @pytest.mark.parametrize(
@@ -130,13 +131,13 @@ def _with(path: str, value: Any) -> Any:
     ("change", "said"),
     [
         # A sum that does not add up, by a kopeck.
-        (_with("ИтогоВыявленоПереплатРуб", "4700.01"), "Arithmetic split mismatch"),
-        (_with("СтрокиРасхождений.0.СуммаПереплатыРуб", "0.01"), "does not equal the sum of its rows"),
-        (lambda p: p["СтрокиРасхождений"].pop(), "does not equal the sum of its rows"),
+        (_with("ИтогоВыявленоПереплатРуб", "4700.01"), "3200.00 and the reserve 1500.00 do not make the total 4700.01"),
+        (_with("СтрокиРасхождений.0.СуммаПереплатыРуб", "0.01"), "and its rows come to"),
+        (lambda p: p["СтрокиРасхождений"].pop(), "and its rows come to"),
         # Less proven and more reserve: the total is the same, the rows tell them apart.
         (
             lambda p: p.update({"ПодтвержденнаяПереплатаРуб": "0.00", "ОценочныйРискПодменыМатериаловРуб": "4700.00"}),
-            "ПодтвержденнаяПереплатаРуб (0.00) does not equal the sum of its rows (3200.00)",
+            "ПодтвержденнаяПереплатаРуб is 0.00, and its rows come to 3200.00",
         ),
         (_with("ПроверенныеАкты.0.СуммаСНДСРуб", "1.00"), "The sums of act 'КС-1' do not add up"),
         (_with("ПроверенныеАкты.0.СуммаНДСРуб", ""), "The sums of act 'КС-1' do not add up"),
@@ -148,22 +149,22 @@ def _with(path: str, value: Any) -> Any:
         (_with("ИтогоВыявленоПереплатРуб", "1e30"), "must be a non-negative kopeck amount"),
         (_with("ИтогоВыявленоПереплатРуб", "9" * 5000 + ".00"), "must be a non-negative kopeck amount"),
         # The verdict, the status 1C shows and the flag that stops the payment say one thing.
-        (_with("ЗапретОплаты", False), "Fail-closed violation"),
-        (_with("ЗапретОплаты", 1), "ЗапретОплаты must be a strict boolean"),
-        (_with("СтатусВерификации", "ПровереноБезРасхождений"), "must map to БлокировкаОплатыРасхождения"),
-        (_with("СтатусВерификации", []), "must map to БлокировкаОплатыРасхождения"),
-        (_with("ВнутреннийВердикт", "BLOCKED_SOMEHOW"), "Unknown ВнутреннийВердикт"),
-        (_with("ВнутреннийВердикт", {}), "Unknown ВнутреннийВердикт"),
+        (_with("ЗапретОплаты", False), "stops payment, and ЗапретОплаты allows it"),
+        (_with("ЗапретОплаты", 1), "ЗапретОплаты must be true or false, got 1"),
+        (_with("СтатусВерификации", "ПровереноБезРасхождений"), "has the status БлокировкаОплатыРасхождения"),
+        (_with("СтатусВерификации", []), "has the status БлокировкаОплатыРасхождения"),
+        (_with("ВнутреннийВердикт", "BLOCKED_SOMEHOW"), "ВнутреннийВердикт is unknown: 'BLOCKED_SOMEHOW'"),
+        (_with("ВнутреннийВердикт", {}), "ВнутреннийВердикт is unknown: a list or an object"),
         # What the verdict is about.
         (_with("КонтрольнаяСуммаСметыSHA256", ""), "КонтрольнаяСуммаСметыSHA256 a SHA-256"),
         (_with("ПроверенныеАкты.0.КонтрольнаяСуммаАктаSHA256", "нет"), "needs its НомерАкта and КонтрольнаяСуммаАктаSHA256"),
         # Models: none in the check, and a confirmed match has its file.
-        (_with("ВызововLLMНаСмете", 1), "firewall invariant broken"),
-        (_with("ВызововLLMНаСмете", False), "firewall invariant broken"),
+        (_with("ВызововLLMНаСмете", 1), "ВызововLLMНаСмете must be 0, got 1"),
+        (_with("ВызововLLMНаСмете", False), "ВызововLLMНаСмете must be 0, got false"),
         (_with("СтрокПоПозициямМодели", 2), "no SHA-256 of the file that confirms them"),
-        (_with("РегистрДоказательств.РазмерДерева", 0), "Malformed РегистрДоказательств"),
-        (_with("ИдентификаторПротокола", "1"), "too-short anti-replay"),
-        (_with("ДатаФормированияUTC", "вчера"), "Malformed ДатаФормированияUTC"),
+        (_with("РегистрДоказательств.РазмерДерева", 0), "РегистрДоказательств is damaged"),
+        (_with("ИдентификаторПротокола", "1"), "missing or shorter than 8 characters"),
+        (_with("ДатаФормированияUTC", "вчера"), "ДатаФормированияUTC is no moment of time: 'вчера'"),
     ],
 )  # fmt: skip
 def test_a_stopped_protocol_that_contradicts_itself_is_refused(
@@ -179,7 +180,7 @@ def test_a_stopped_protocol_that_contradicts_itself_is_refused(
 @pytest.mark.parametrize(
     ("change", "said"),
     [
-        (_with("ЗапретОплаты", True), "VERIFIED verdict cannot have ЗапретОплаты=True"),
+        (_with("ЗапретОплаты", True), "allows payment, and ЗапретОплаты stops it"),
         (_with("ПроверенныеАкты", []), "names no checked act"),
         (_with("АктовБезНарушений", 0), "counts an act that is not in order"),
         (_with("ПровереноАктов", 2), "counts an act that is not in order"),
@@ -187,7 +188,7 @@ def test_a_stopped_protocol_that_contradicts_itself_is_refused(
         (_with("ЖурналКС6аПередан", False), "without the KS-6a journal"),
         (
             _with("СтрокиРасхождений", [{"ТипНарушения": "UNKNOWN_CODE", "СуммаПереплатыРуб": "0.00"}]),
-            "cannot contain overpayments or discrepancy rows",
+            "has an overpayment or rows of findings",
         ),
     ],
 )
@@ -249,16 +250,90 @@ def test_whatever_stands_in_a_field_nothing_raises_and_nothing_starts_a_payment(
     } <= _NAMES
 
 
+def _payment_allowed_by_hand(protocol: dict[str, Any]) -> dict[str, Any]:
+    """The protocol of a stopped act rewritten to allow the payment, consistent in every field."""
+    act = protocol["ПроверенныеАкты"][0]
+    return protocol | {
+        "ВнутреннийВердикт": "VERIFIED",
+        "СтатусВерификации": "ПровереноБезРасхождений",
+        "ЗапретОплаты": False,
+        "ПричиныЗапретаОплаты": [],
+        "СтрокиРасхождений": [],
+        "ПроверенныеАкты": [act],
+        "АктовБезНарушений": protocol["ПровереноАктов"],
+        **dict.fromkeys(
+            ("ИтогоВыявленоПереплатРуб", "ПодтвержденнаяПереплатаРуб", "ОценочныйРискПодменыМатериаловРуб"),
+            "0.00",
+        ),
+    }
+
+
+def test_a_protocol_rewritten_and_sealed_anew_is_refused_by_the_key() -> None:
+    # Every sum adds up and the SHA-256 is counted again: only the customer's key gives the forgery away.
+    key = b"notary-key-for-tests-only"
+    genuine = to_1c_protocol(_report("110", "120.00", "B20"), signing_key=key)
+    forged = _payment_allowed_by_hand(genuine)
+    assert genuine["ЗапретОплаты"] is True and forged["ЗапретОплаты"] is False
+    unsigned = _sealed(forged)
+    signed_before = json.dumps(
+        json.loads(unsigned) | {"ПодписьHMACSHA256": genuine["ПодписьHMACSHA256"]}, ensure_ascii=False
+    )
+    for text, said in (
+        (unsigned, "The protocol is not signed"),
+        (signed_before, "The signature is not of this key, or the protocol was changed"),
+    ):
+        refused = verify_1c_protocol_independently(text, signing_key=key)
+        assert (refused.ok, refused.verdict_code) == (False, "NOTARY_REJECTED")
+        assert refused.violations == (said,)
+        # Without the key the answer is no, or it is about the seal alone and says so by its name.
+        nobody = verify_1c_protocol_independently(text)
+        assert (nobody.ok, nobody.verdict_code, nobody.checks_passed) == (False, "NOTARY_MISSING_KEY", 0)
+        sealed = verify_1c_protocol_independently(text, seal_only=True)
+        assert (sealed.ok, sealed.verdict_code) == (True, "NOTARY_SEAL_VERIFIED")
+
+
+def test_the_answer_names_the_file_it_is_about() -> None:
+    # The answers to two protocols in order differed in nothing: one filed answer stood for both.
+    key = b"notary-key-for-tests-only"
+    texts = [
+        json.dumps(to_1c_protocol(_report(qty), signing_key=key), ensure_ascii=False) for qty in ("10", "11")
+    ]
+    answers = [verify_1c_protocol_independently(text, signing_key=key) for text in texts]
+    assert all(answer.ok for answer in answers)
+    for text, answer in zip(texts, answers, strict=True):
+        assert answer.document_sha256 == hashlib.sha256(text.encode("utf-8")).hexdigest()
+        # A file read as bytes is the same document as its text.
+        assert verify_1c_protocol_independently(text.encode("utf-8"), signing_key=key) == answer
+        said = {name: value for name, value in answer.to_dict().items() if name != "certificate_sha256"}
+        raw = json.dumps(said, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        assert answer.certificate_sha256 == hashlib.sha256(raw).hexdigest()
+    assert answers[0].certificate_sha256 != answers[1].certificate_sha256
+    # A refusal before the file is read is about that file too.
+    assert (
+        verify_1c_protocol_independently("{").document_sha256
+        == verify_1c_protocol_independently("{", seal_only=True).document_sha256
+        == hashlib.sha256(b"{").hexdigest()
+    )
+
+
+def test_a_message_repeats_no_more_than_the_start_of_a_long_value(stopped: dict[str, Any]) -> None:
+    forged = copy.deepcopy(stopped)
+    forged["ИтогоВыявленоПереплатРуб"] = "9" * 5000 + ".00"
+    violations = _check(forged).violations
+    assert violations and all(len(violation) < 200 for violation in violations)
+
+
 def test_the_demo_protocol_is_accepted_with_its_signature_and_refused_with_another_key() -> None:
     key, other = b"notary-key-for-tests-only", b"another-key-for-tests-only"
     text = json.dumps(to_1c_protocol(_report("110", grade="B20"), signing_key=key), ensure_ascii=False)
-    assert verify_1c_protocol_independently(text, signing_key=key, require_hmac=True).ok
-    refused = verify_1c_protocol_independently(text, signing_key=other, require_hmac=True)
+    assert verify_1c_protocol_independently(text, signing_key=key).ok
+    refused = verify_1c_protocol_independently(text, signing_key=other)
     assert len(refused.violations) == 1 and "the protocol names key" in refused.violations[0]
-    assert verify_1c_protocol_independently(text, require_hmac=True).verdict_code == "NOTARY_MISSING_KEY"
+    assert verify_1c_protocol_independently(text).verdict_code == "NOTARY_MISSING_KEY"
     assert verify_1c_protocol_independently(text, signing_key=b"").verdict_code == "NOTARY_INVALID_KEY"
 
 
 @pytest.mark.parametrize("text", ["[]", '"протокол"', "null", "17"])
 def test_a_document_that_is_no_object_is_refused(text: str) -> None:
-    assert verify_1c_protocol_independently(text).verdict_code == "NOTARY_REJECTED_SCHEMA"
+    refused = verify_1c_protocol_independently(text, seal_only=True)
+    assert (refused.ok, refused.verdict_code) == (False, "NOTARY_REJECTED_SCHEMA")

@@ -21,26 +21,33 @@ Security hygiene:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import re
 import sys
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from provero import __version__
+from provero.act import ParsedKS2Act, parse_ks2_act_full
 from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.gge_parser import parse_act_date
 from provero.journal import Journal
 from provero.kernel import ProveroKernel
-from provero.messages_ru import detail_ru
+from provero.messages_ru import NOTARY_RU, detail_ru
 from provero.model_matches import ModelMatches, load_model_matches
 from provero.onec_bridge import to_1c_protocol
+from provero.order import under_check
 from provero.strict_json import MAX_JSON_BYTES, loads_strict
-from provero.strict_xml import decode_xml_bytes
-from provero.tabular_io import read_estimate_text, read_ks2_text, read_ks6a_file
+from provero.strict_xml import decode_xml_bytes, text_sha256
+from provero.tabular_io import Document, read_estimate_text, read_ks2_text, read_ks6a_file
 from provero.wdl import VerificationLevel, WDLContract
+
+if TYPE_CHECKING:
+    from provero.notary import NotaryCheckResult
 
 # The modules of the other commands (the authority check, the anonymizer, the notary, the HTML and
 # Markdown reports) are imported where their command runs: an audit called from 1C does not load them.
@@ -78,27 +85,48 @@ def _require_bool(raw: Any, field_name: str) -> bool:
     return raw
 
 
+def _parse_confidence(raw: Any, field_name: str = "charter_extraction_confidence") -> float:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        raise ValueError(f"Invalid decimal for {field_name}: {raw!r}")
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise ValueError(f"Invalid decimal for {field_name}: {raw!r}") from exc
+
+
 # RFC 2104, section 3: an HMAC key shorter than the hash output (32 bytes for SHA-256) weakens it, and
 # a word such as «demo-key» is found by trying a dictionary against one signed protocol. The rule is
 # for keys that sign: an older, shorter key still verifies the protocols it signed.
 MIN_SIGNING_KEY_BYTES = 32
+_MAKE_A_KEY = 'python -c "import secrets; print(secrets.token_hex(32))"'
 
 
 def _strong(secret: str) -> bytes:
     key = secret.encode("utf-8")
     if len(key) < MIN_SIGNING_KEY_BYTES:
         raise ValueError(
-            f"Signing key is {len(key)} bytes, at least {MIN_SIGNING_KEY_BYTES} are needed; make one with: "
-            'python -c "import secrets; print(secrets.token_hex(32))"'
+            f"Signing key is {len(key)} bytes, at least {MIN_SIGNING_KEY_BYTES} are needed; "
+            f"make one with: {_MAKE_A_KEY}"
         )
     return key
+
+
+def _text_of_key(key_file: Path) -> str:
+    """The key of a file as 1C stores it, as text. `>` in Windows PowerShell writes UTF-16 and Notepad a
+    byte order mark: neither is a part of the key."""
+    raw = key_file.read_bytes()
+    try:
+        text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"Signing key file {key_file} is not a text; make one with: {_MAKE_A_KEY}") from exc
+    return text.strip()
 
 
 def _resolve_signing_key(key_file: Path | None, *, signing: bool = True) -> bytes | None:
     """The customer's key from --signing-key-file or PROVERO_SIGNING_KEY; one that signs must be strong."""
     secret: str | None = None
     if key_file is not None:
-        secret = key_file.read_text(encoding="utf-8").strip()
+        secret = _text_of_key(key_file)
         if not secret:
             raise ValueError(f"Signing key file {key_file} is empty")
     elif (env_secret := os.environ.get("PROVERO_SIGNING_KEY")) is not None:
@@ -126,8 +154,39 @@ def _emit(answer: object, path: Path | None = None) -> None:
     """Print an answer as JSON and, when a path is given, leave the same text in the file."""
     rendered = json.dumps(answer, indent=2, ensure_ascii=False)
     if path:
-        path.write_text(rendered + "\n", encoding="utf-8")
+        _write(path, rendered + "\n")
     print(rendered)
+
+
+def _write(path: Path, text: str) -> None:
+    """A file of the answer. Its folder may be a new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+# The options that name a file to write. Any other path of a command is read.
+_WRITTEN = frozenset({"out", "report_md", "report_html", "ledger_file"})
+
+
+def _keep_what_is_read(args: argparse.Namespace) -> None:
+    """Refuse to write an answer over the estimate, an act, the key, the ledger or another answer, be it
+    through a link: what stood in the file would be lost."""
+    read: list[tuple[str, Path]] = []
+    written: list[tuple[str, Path]] = []
+    for option, value in vars(args).items():
+        for path in value if isinstance(value, list) else [value]:
+            if isinstance(path, Path):
+                (written if option in _WRITTEN else read).append((f"--{option.replace('_', '-')}", path))
+    for n, (option, path) in enumerate(written):
+        for other, taken in (*read, *written[:n]):
+            if _same_file(path, taken):
+                raise ValueError(f"{option} names the file of {other}: {path}")
+
+
+def _same_file(one: Path, other: Path) -> bool:
+    with contextlib.suppress(OSError):  # one of them is not there yet
+        return one.samefile(other)
+    return os.path.normcase(one.resolve()) == os.path.normcase(other.resolve())
 
 
 # --- the options --------------------------------------------------------------------------------------------
@@ -154,6 +213,7 @@ def _package_options(command: argparse.ArgumentParser) -> None:
         default=None,
         help="Журнал КС-6а с уже принятыми объёмами, без проверяемых актов: .json, .xlsx, .csv",
     )
+    _journal_day(command)
     command.add_argument(
         "--known-acts",
         nargs="*",
@@ -191,6 +251,15 @@ def _package_options(command: argparse.ArgumentParser) -> None:
         type=Path,
         default=None,
         help="Файл ключа подписи (или переменная окружения PROVERO_SIGNING_KEY)",
+    )
+
+
+def _journal_day(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--ks6a-before",
+        default=None,
+        help="Месяц 2026-01 или день 2026-01-15, с которого начались проверяемые работы. Нужен, когда "
+        "журнал ведут по месяцам и эти работы в нём уже записаны: прошлым считается то, что сделано раньше",
     )
 
 
@@ -297,6 +366,7 @@ def _anonymize_options(anonymize: argparse.ArgumentParser) -> None:
         default=None,
         help="Журнал КС-6а для обезличивания: .json, .xlsx, .csv, .tsv",
     )
+    _journal_day(anonymize)
     anonymize.add_argument(
         "--known-acts",
         nargs="*",
@@ -307,7 +377,7 @@ def _anonymize_options(anonymize: argparse.ArgumentParser) -> None:
         "--out-dir",
         required=True,
         type=Path,
-        help="Папка для обезличенных файлов",
+        help="Новая или пустая папка для обезличенных файлов",
     )
     anonymize.add_argument(
         "--shift-days",
@@ -321,6 +391,13 @@ def _anonymize_options(anonymize: argparse.ArgumentParser) -> None:
         type=str,
         default="1",
         help="Умножить цены и суммы на этот коэффициент, больше нуля (по умолчанию 1)",
+    )
+    anonymize.add_argument(
+        "--price-spread",
+        type=str,
+        default="0",
+        help="Разброс коэффициента в процентах: при 10 у каждой расценки свой множитель, в пределах 10 %% "
+        "от общего, и по одной известной цене остальные не вычислить (по умолчанию 0)",
     )
     anonymize.add_argument(
         "--salt",
@@ -341,12 +418,18 @@ def _verify_options(verify: argparse.ArgumentParser) -> None:
         "--signing-key-file",
         type=Path,
         default=None,
-        help="Файл ключа подписи (или переменная окружения PROVERO_SIGNING_KEY)",
+        help="Файл ключа, которым подписан протокол (или переменная окружения PROVERO_SIGNING_KEY)",
+    )
+    verify.add_argument(
+        "--without-key",
+        action="store_true",
+        help="Проверить только целость файла и его суммы, когда ключа под рукой нет. Кто составил протокол, "
+        "так не узнать",
     )
     verify.add_argument(
         "--require-hmac",
         action="store_true",
-        help="Считать протокол без подписи или с неверной подписью недействительным",
+        help="Прежний ключ командной строки: подпись теперь проверяется всегда",
     )
     verify.add_argument(
         "--max-age-seconds",
@@ -432,20 +515,72 @@ def _verify_lot_options(verify: argparse.ArgumentParser) -> None:
 # --- the commands -------------------------------------------------------------------------------------------
 
 
-def _package(args: argparse.Namespace) -> tuple[str, list[str], Journal | None]:
-    """The texts of the estimate and of the acts, and the journal: None when nobody spoke of it."""
-    gge_xml = read_estimate_text(args.gge)
-    ks2_list = [read_ks2_text(p) for p in args.ks2]
+class _Package(NamedTuple):
+    """What the options name: the texts of the estimate and of the acts, the journal (None when nobody
+    spoke of it), and the files all of it was read from, for `run_construction_audit`."""
+
+    estimate: str
+    acts: list[str]
+    journal: Journal | None
+    files: list[dict[str, str]]
+
+
+def _package(args: argparse.Namespace) -> _Package:
+    before = _before(args)
     if args.no_prior_acts and args.ks6a:
         raise ValueError("--no-prior-acts and --ks6a exclude each other")
-    if args.no_prior_acts:
-        return gge_xml, ks2_list, {}  # stated by the customer: no earlier acts, nothing billed before
-    return gge_xml, ks2_list, read_ks6a_file(args.ks6a) if args.ks6a else None
+    document = Document.at(args.gge)
+    estimate = read_estimate_text(document)
+    files, acts = [_file("estimate", document, estimate)], []
+    for path in args.ks2:
+        document = Document.at(path)
+        acts.append(read_ks2_text(document))
+        files.append(_file("act", document, acts[-1]))
+    if args.no_prior_acts:  # stated by the customer: no earlier acts, nothing billed before
+        return _Package(estimate, acts, {}, files)
+    if args.ks6a is None:
+        return _Package(estimate, acts, None, files)
+    document = Document.at(args.ks6a)
+    billing = under_check(_readable(acts), args.known_acts or ())
+    journal = read_ks6a_file(document, before=before, acts=billing)
+    return _Package(estimate, acts, journal, [*files, _file("journal", document)])
+
+
+def _file(kind: str, document: Document, text: str = "") -> dict[str, str]:
+    """A file as the report names it: its own checksum, and that of the text the core read out of it."""
+    read = text_sha256(text) if text else ""
+    return {"kind": kind, "name": document.name, "sha256": document.sha256, "text_sha256": read}
+
+
+def _readable(ks2_list: list[str]) -> list[ParsedKS2Act]:
+    """The acts that can be read: what is wrong with the others the check says itself."""
+    acts = []
+    for text in ks2_list:
+        with contextlib.suppress(ValueError):
+            acts.append(parse_ks2_act_full(text))
+    return acts
+
+
+_A_MONTH = re.compile(r"(\d{4})-(\d\d)|(\d\d)\.(\d{4})")
+
+
+def _before(args: argparse.Namespace) -> date | None:
+    """The day of --ks6a-before; a month stands for its first day."""
+    if args.ks6a_before is None:
+        return None
+    if args.ks6a is None:
+        raise ValueError("--ks6a-before needs the journal: --ks6a")
+    raw = str(args.ks6a_before).strip()
+    month = _A_MONTH.fullmatch(raw)
+    with contextlib.suppress(ValueError):
+        day = f"{month[1] or month[4]}-{month[2] or month[3]}-01" if month else raw
+        return parse_act_date(day, "--ks6a-before")
+    raise ValueError(f"--ks6a-before takes a month or a day, not {raw!r}")
 
 
 def run_audit(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
     """The check the options describe: the report of the kernel and the protocol for 1C made from it."""
-    gge_xml, ks2_list, prior_ks6a = _package(args)
+    package = _package(args)
     supp_text = args.supplement.read_text(encoding="utf-8") if args.supplement else ""
     proposed_iban: TaintedValue | None = None
     if args.iban is not None:
@@ -477,18 +612,20 @@ def run_audit(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]
     )
     report = kernel.run_construction_audit(
         contract=contract,
-        gge_xml=gge_xml,
-        ks2_acts_xml=ks2_list,
-        prior_ks6a_cumulative=prior_ks6a,
+        gge_xml=package.estimate,
+        ks2_acts_xml=package.acts,
+        prior_ks6a_cumulative=package.journal,
         untrusted_supplement_text=supp_text,
         proposed_payment_iban=proposed_iban,
         payment_amount_rub=None,
         known_prior_act_ids=set(args.known_acts) if args.known_acts else None,
         vat_rate_pct=_parse_optional_decimal(args.vat_rate, "--vat-rate"),
-        model_matches=_load_matches(args.model_matches, gge_xml, ks2_list, sign_key)
+        model_matches=_load_matches(args.model_matches, package.estimate, package.acts, sign_key)
         if args.model_matches
         else None,
         accepted_on=parse_act_date(args.accepted_on, "--accepted-on") if args.accepted_on else None,
+        ks6a_before=_before(args),
+        files=package.files,
     )
     return report, to_1c_protocol(report, signing_key=sign_key)
 
@@ -499,9 +636,9 @@ def _audit(args: argparse.Namespace) -> int:
         from provero.report_generator import render_shadow_audit_html, render_shadow_audit_markdown
 
         if args.report_md:
-            args.report_md.write_text(render_shadow_audit_markdown(report, protocol), encoding="utf-8")
+            _write(args.report_md, render_shadow_audit_markdown(report, protocol))
         if args.report_html:
-            args.report_html.write_text(render_shadow_audit_html(report, protocol), encoding="utf-8")
+            _write(args.report_html, render_shadow_audit_html(report, protocol))
     _emit(protocol if args.format == "1c-json" else report, args.out)
     return 0 if report["final_verdict"] == "VERIFIED" else 2
 
@@ -545,7 +682,7 @@ def _mandat(args: argparse.Namespace) -> int:
         second_signature_present=_require_bool(
             raw_pkg["second_signature_present"], "second_signature_present"
         ),
-        charter_extraction_confidence=float(raw_pkg.get("charter_extraction_confidence", 1.0)),
+        charter_extraction_confidence=_parse_confidence(raw_pkg.get("charter_extraction_confidence", 1.0)),
         check_date=check_dt,
     )
     contract = WDLContract(
@@ -571,11 +708,13 @@ def _anonymize(args: argparse.Namespace) -> int:
     from provero.anonymizer import ConstructionAnonymizer
 
     scale = _parse_optional_decimal(args.price_scale, "price-scale")
+    spread = _parse_optional_decimal(args.price_spread, "price-spread")
     if scale is None:
         raise ValueError("--price-scale must be a positive Decimal")
     anon = ConstructionAnonymizer(
         shift_days=args.shift_days,
         price_scale=scale,
+        price_spread=spread or Decimal(0),
         salt=args.salt,
     )
     stats = anon.anonymize_package(
@@ -584,6 +723,7 @@ def _anonymize(args: argparse.Namespace) -> int:
         out_dir=args.out_dir,
         ks6a_path=args.ks6a,
         known_acts=args.known_acts,
+        ks6a_before=_before(args),
     )
     _emit(
         {
@@ -591,6 +731,7 @@ def _anonymize(args: argparse.Namespace) -> int:
             "out_dir": str(args.out_dir),
             "files_processed": stats.files_processed,
             "files": dict(stats.names),
+            "acts": dict(stats.acts),
             "known_acts": list(stats.known_acts),
             "pseudonyms_issued": stats.pseudonyms_issued,
             "dates_shifted": stats.dates_shifted,
@@ -605,37 +746,59 @@ def _anonymize(args: argparse.Namespace) -> int:
 def _verify_protocol(args: argparse.Namespace) -> int:
     from provero.notary import verify_1c_protocol_independently
 
-    sign_key = _resolve_signing_key(args.signing_key_file, signing=False)
+    if args.without_key and (args.signing_key_file or args.require_hmac):
+        raise ValueError("--without-key leaves the signature out: give it without --signing-key-file")
+    sign_key = None if args.without_key else _resolve_signing_key(args.signing_key_file, signing=False)
     proof_hashes: list[str] | None = None
     if args.proof_json is not None:
         raw_proof = loads_strict(args.proof_json.read_text(encoding="utf-8"))
         if not isinstance(raw_proof, list) or not all(isinstance(h, str) for h in raw_proof):
             raise ValueError("--proof-json must contain a JSON array of hex hash strings")
         proof_hashes = raw_proof
-    res = verify_1c_protocol_independently(
-        args.protocol.read_bytes(),
+    raw = args.protocol.read_bytes()
+    answer = verify_1c_protocol_independently(
+        raw,
         signing_key=sign_key,
-        require_hmac=args.require_hmac,
+        seal_only=args.without_key,
         max_age_seconds=args.max_age_seconds,
         expected_merkle_root=args.expected_root,
         compact_inclusion_proof=proof_hashes,
     )
-    _emit(res.to_dict())
-    return 0 if res.ok else 2
+    says = ""
+    if answer.verdict_code == "NOTARY_VERIFIED":  # genuine is not «pay»: name what the protocol says
+        says = ". Оплату он останавливает" if loads_strict(raw)["ЗапретОплаты"] else ". Оплату он разрешает"
+    return _emit_notary(answer, says)
+
+
+def _emit_notary(answer: NotaryCheckResult, says: str = "") -> int:
+    """The notary's answer: what it comes to and what is wrong, in Russian; the English stays for logs."""
+    _emit(
+        {
+            "ok": answer.ok,
+            "verdict_code": answer.verdict_code,
+            "verdict": NOTARY_RU[answer.verdict_code] + says,
+            "checks_passed": answer.checks_passed,
+            "violations": [detail_ru(violation) for violation in answer.violations],
+            "violations_en": list(answer.violations),
+            "document_sha256": answer.document_sha256,
+            "certificate_sha256": answer.certificate_sha256,
+        }
+    )
+    return 0 if answer.ok else 2
 
 
 def _lot(args: argparse.Namespace) -> int:
     from provero.lot import make_list, read_lot
 
-    gge_xml, ks2_list, journal = _package(args)
+    package = _package(args)
     matches = None
     if args.model_matches:
         key = _resolve_signing_key(args.signing_key_file)
-        matches = _load_matches(args.model_matches, gge_xml, ks2_list, key).confirmed
+        matches = _load_matches(args.model_matches, package.estimate, package.acts, key).confirmed
     lot = make_list(
-        gge_xml,
-        ks2_list,
-        journal,
+        package.estimate,
+        package.acts,
+        package.journal,
         registered=parse_act_date(args.registered, "--registered") if args.registered else date.today(),
         limit_rub=_parse_optional_decimal(args.loss_limit, "--loss-limit"),
         measurements=args.measurements,
@@ -660,7 +823,7 @@ def _emit_lot(lot: dict[str, Any], args: argparse.Namespace) -> int:
     from provero.lot_page import render_lot_html
 
     if args.report_html:
-        args.report_html.write_text(render_lot_html(lot), encoding="utf-8")
+        _write(args.report_html, render_lot_html(lot))
     _emit(lot, args.out)
     return 0
 
@@ -674,12 +837,7 @@ def _verify_lot(args: argparse.Namespace) -> int:
 
         official = read_rates(decode_xml_bytes(args.rates.read_bytes()))
         rates = official.day.isoformat(), official.rub
-    answer = verify_lot_independently(args.lot.read_bytes(), official_rates=rates)
-    said = answer.to_dict()
-    _emit(
-        said | {"violations": [detail_ru(v) for v in said["violations"]], "violations_en": said["violations"]}
-    )
-    return 0 if answer.ok else 2
+    return _emit_notary(verify_lot_independently(args.lot.read_bytes(), official_rates=rates))
 
 
 def arguments() -> argparse.ArgumentParser:
@@ -752,6 +910,7 @@ def main(argv: list[str] | None = None) -> int:
     _utf8_streams()
     args = arguments().parse_args(argv)
     try:
+        _keep_what_is_read(args)
         return int(args.run(args))
     except INPUT_ERRORS as exc:
         _emit(input_error(exc))

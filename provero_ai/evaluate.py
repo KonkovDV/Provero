@@ -40,6 +40,7 @@ import math
 import random
 import re
 import statistics
+import sys
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
@@ -779,12 +780,18 @@ def data_digest(paths: Sequence[Path] = (DATA / "gesn_names.csv", DATA / "act_li
     return digest.hexdigest()
 
 
+def _peak_memory_mb() -> int | None:
+    if sys.platform == "win32":
+        return None
+    import resource
+
+    return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+
+
 def speed(embedder: Any, rates: Sequence[Rate], count: int = 8) -> dict[str, Any]:
     """Seconds to place the lines of one act against one estimate, vectors computed afresh, on the
     embedder's threads and on one thread. Every similarity on several threads must equal the one-thread
     one bit for bit: `threads_identical` records it."""
-    import resource
-
     from provero_ai.matcher import vector_scorer
     from provero_ai.model import OnnxEmbedder
 
@@ -822,7 +829,7 @@ def speed(embedder: Any, rates: Sequence[Rate], count: int = 8) -> dict[str, Any
         "seconds_median_one_thread": round(statistics.median(one_times), 3),
         "threads_identical": threads_same,
         "repeat_identical": repeat_same,
-        "peak_memory_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
+        "peak_memory_mb": _peak_memory_mb(),
     }
 
 

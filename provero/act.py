@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from provero.figures import ZERO, exact, read_figure
@@ -20,6 +20,7 @@ ACT_VAT_FIELDS = ("vatTotal", "ndsTotal")
 ACT_SUM_FIELDS = ("actTotal",)
 ACT_GROSS_FIELDS = ("actTotalWithVat",)
 ACT_DATE_FIELDS = ("date", "actDate", "docDate")
+ACT_PERIOD_FIELDS = ("periodFrom",)  # the first day of «Отчетный период»
 ACT_NUMBER_FIELDS = ("actId", "id", "number")
 # «file»: the number is the name of the file, for the table gives none (provero/act_table.py).
 ACT_NUMBER_FROM_FIELDS = ("numberFrom",)
@@ -38,15 +39,6 @@ LINE_FIELDS = field_map(
     position=("estimatePosition", "position"),
     name=("name", "caption"),
 )
-# Every name an act in XML has for the check: a figure under another one may be money.
-ACT_FIELDS = frozenset(LINE_FIELDS) | {
-    name.lower()
-    for names in (
-        *(ACT_NUMBER_FIELDS, ACT_NUMBER_FROM_FIELDS, ACT_TYPE_FIELDS, ACT_REF_FIELDS, ACT_DATE_FIELDS),
-        *(ACT_VAT_FIELDS, ACT_SUM_FIELDS, ACT_GROSS_FIELDS),
-    )
-    for name in names
-}
 # How an act says that it corrects an earlier one; any other type is an ordinary act.
 STORNO_ACT_TYPES = frozenset({"STORNO", "CORRECTIVE", "СТОРНО", "КОРРЕКТИРОВКА", "КОРРЕКТИРОВОЧНЫЙ"})
 # An act's number is repeated in every finding and in every row of the protocol: a number of a million
@@ -68,6 +60,16 @@ def parse_act_date(raw: str, whose: str) -> date:
     except ValueError:
         pass
     raise ValueError(f"Invalid date of {whose}: {raw!r}")
+
+
+# The act for a month is often signed in the first days of the next one.
+_FIRST_DAYS = 10
+
+
+def works_begin_by(act_date: date) -> date:
+    """The first day that the works of an act with this date and no reporting period may be of."""
+    in_the_month = act_date.day > _FIRST_DAYS
+    return (act_date if in_the_month else act_date - timedelta(days=act_date.day)).replace(day=1)
 
 
 def _act_number(raw: str) -> str:
@@ -123,6 +125,14 @@ class ParsedKS2Act:
     printed_total: Decimal | None = None  # «Итого» under the lines
     printed_gross: Decimal | None = None  # «Всего по акту»
     numbered: bool = True  # False when the act has no number of its own and goes by its file's name
+    period_from: date | None = None  # where its reporting period begins
+
+    @property
+    def works_since(self) -> date | None:
+        """The first day its works may be of: that of the reporting period, or what the date tells."""
+        if self.period_from is None or self.act_date is None:
+            return self.period_from or (works_begin_by(self.act_date) if self.act_date else None)
+        return min(self.period_from, self.act_date.replace(day=1))
 
     def says_the_same(self, other: ParsedKS2Act) -> bool:
         """Whether two acts of one number, however each spells it, are one document in two files."""
@@ -153,6 +163,8 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     )
     raw_date = attribute(root, *ACT_DATE_FIELDS)
     act_date = parse_act_date(raw_date, f"KS-2 act {act_id}") if raw_date and raw_date.strip() else None
+    raw_since = attribute(root, *ACT_PERIOD_FIELDS)
+    period_from = parse_act_date(raw_since, f"KS-2 act {act_id}") if raw_since and raw_since.strip() else None
     raw_sum, raw_gross = attribute(root, *ACT_SUM_FIELDS), attribute(root, *ACT_GROSS_FIELDS)
     printed_total = read_figure(raw_sum, f"{act_id}.actTotal", allow_negative=is_storno) if raw_sum else None
     printed_gross = (
@@ -213,6 +225,7 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
         printed_total=printed_total,
         printed_gross=printed_gross,
         numbered=attribute(root, *ACT_NUMBER_FROM_FIELDS) != "file",
+        period_from=period_from,
     )
 
 

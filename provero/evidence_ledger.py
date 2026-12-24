@@ -31,6 +31,11 @@ from typing import Any, TypeVar
 from provero.strict_json import loads_strict
 
 _Row = TypeVar("_Row")
+_HEX_CHARS = frozenset("0123456789abcdefABCDEF")
+
+
+def _is_hex64(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(c in _HEX_CHARS for c in value)
 
 
 def _canonical_json_str(obj: Any) -> str:
@@ -356,11 +361,13 @@ class MerkleEvidenceLedger:
         """Verify direction-free RFC 9162 section 2.1.3.2 inclusion proof."""
         if tree_size <= 0 or not (0 <= index < tree_size):
             return False
+        if not (_is_hex64(entry_hash) and _is_hex64(expected_root)):
+            return False
         fn = index
         sn = tree_size - 1
-        acc = entry_hash
+        acc = entry_hash.lower()
         for sibling in proof:
-            if sn == 0:
+            if sn == 0 or not _is_hex64(sibling):
                 return False
             if (fn & 1) or (fn == sn):
                 acc = _hash_node(sibling, acc)
@@ -372,7 +379,7 @@ class MerkleEvidenceLedger:
                 acc = _hash_node(acc, sibling)
             fn >>= 1
             sn >>= 1
-        return sn == 0 and hmac.compare_digest(acc, expected_root)
+        return sn == 0 and hmac.compare_digest(acc, expected_root.lower())
 
     def consistency_proof(self, old_size: int, new_size: int | None = None) -> list[str]:
         """Generate RFC 6962 section 2.1.2 consistency proof between two ledger checkpoints."""
@@ -396,10 +403,14 @@ class MerkleEvidenceLedger:
         """Verify RFC 6962/9162 append-only consistency proof in O(log n) hashes."""
         if old_size <= 0 or old_size > new_size:
             return False
+        if not (_is_hex64(old_root) and _is_hex64(new_root)):
+            return False
+        old_norm = old_root.lower()
+        new_norm = new_root.lower()
         if old_size == new_size:
-            return len(proof) == 0 and hmac.compare_digest(old_root, new_root)
+            return len(proof) == 0 and hmac.compare_digest(old_norm, new_norm)
         proof_list = list(proof)
-        if not proof_list:
+        if not proof_list or not all(_is_hex64(item) for item in proof_list):
             return False
 
         node = old_size - 1
@@ -409,12 +420,12 @@ class MerkleEvidenceLedger:
             last_node >>= 1
 
         if node != 0:
-            fn_hash = proof_list[0]
-            sn_hash = proof_list[0]
+            fn_hash = proof_list[0].lower()
+            sn_hash = proof_list[0].lower()
             rest = proof_list[1:]
         else:
-            fn_hash = old_root
-            sn_hash = old_root
+            fn_hash = old_norm
+            sn_hash = old_norm
             rest = proof_list
 
         for sibling in rest:
@@ -433,21 +444,25 @@ class MerkleEvidenceLedger:
 
         return (
             last_node == 0
-            and hmac.compare_digest(fn_hash, old_root)
-            and hmac.compare_digest(sn_hash, new_root)
+            and hmac.compare_digest(fn_hash, old_norm)
+            and hmac.compare_digest(sn_hash, new_norm)
         )
 
     @staticmethod
     def verify_inclusion_proof(entry_hash: str, proof: list[tuple[str, str]], expected_root: str) -> bool:
-        acc = entry_hash
+        if not (_is_hex64(entry_hash) and _is_hex64(expected_root)):
+            return False
+        acc = entry_hash.lower()
         for direction, sibling in proof:
+            if not _is_hex64(sibling):
+                return False
             if direction == "R":
                 acc = _hash_node(acc, sibling)
             elif direction == "L":
                 acc = _hash_node(sibling, acc)
             else:
                 return False
-        return hmac.compare_digest(acc, expected_root)
+        return hmac.compare_digest(acc, expected_root.lower())
 
     def verify_integrity(self) -> tuple[bool, str]:
         """Recompute all leaf hashes, chain links, and anchored RFC 6962 Merkle checkpoints."""
