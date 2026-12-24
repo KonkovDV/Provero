@@ -46,8 +46,6 @@ FIXTURE_FILES = [
 
 TEXT_SUFFIXES = {".md", ".html"}
 SKIP_DIRS = {".git", ".venv", "var", "_site", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache"}
-# archive/ holds drafts kept as history (archive/README.md), not current numbers.
-SKIP_DIRS |= {"archive"}
 # History keeps the numbers that were true when each version shipped.
 SKIP_FILES = {"CHANGELOG.md"}
 # Lines that describe other repositories quote their own test counts.

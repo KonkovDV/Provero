@@ -4,8 +4,8 @@
 
 ## Чек-лист перед слиянием
 
-- [ ] `dependencies = []` в `pyproject.toml` сохранён (0 сторонних runtime-пакетов)
-- [ ] `ruff check provero reliability_lab tests scripts` и `mypy provero` и `bandit -r provero -ll` проходят без ошибок
-- [ ] `pytest -v` и `python -m reliability_lab.runner --enforce-gates --out-dir var/bench` проходят
-- [ ] `python scripts/build_evidence.py --verify` и `python scripts/lint_claims.py` проходят
-- [ ] В изменениях нет неанонимизированных ПДн, ИНН и реквизитов заказчиков
+- [ ] `dependencies = []` в `pyproject.toml` сохранён (0 сторонних библиотек в ядре)
+- [ ] `make check` проходит без ошибок (`ruff`, `mypy`, `bandit`, `pytest`, тест-стенд, `evidence.json`, утверждения, стиль)
+- [ ] Если менялись файлы `integrations/1c/*.bsl` — `make bsl` и тесты в OneScript проходят без замечаний
+- [ ] `python scripts/check_links.py`, `python scripts/check_repo.py` и `python scripts/check_application.py` проходят
+- [ ] В изменениях нет реальных ПДн, ИНН, ФИО и реквизитов заказчиков

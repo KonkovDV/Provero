@@ -76,8 +76,8 @@ def test_ordinary_russian_and_code_pass(tmp_path: Path) -> None:
     assert lint_style.scan(tmp_path, files) == []
 
 
-def test_archive_is_not_checked(tmp_path: Path) -> None:
-    files = _write(tmp_path, {"archive/docs/01.md": "Shadow Audit и SOTA, стоит отметить.\n"})
+def test_font_licenses_are_not_checked(tmp_path: Path) -> None:
+    files = _write(tmp_path, {"site/assets/fonts/OFL.txt": "Shadow Audit и SOTA, стоит отметить.\n"})
     assert lint_style.scan(tmp_path, files) == []
 
 

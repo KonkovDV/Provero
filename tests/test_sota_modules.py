@@ -1,4 +1,4 @@
-"""Tests for SOTA modules ported from KonkovDV flagship repos (0 runtime deps)."""
+"""Tests for strict JSON (RFC 7493/8785), Merkle ledger proofs, independent notary and anonymizer invariance."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ EXAMPLES = ROOT / "examples"
 
 def _make_contract() -> WDLContract:
     return WDLContract(
-        contract_id="urn:provero:construction:sota-test:v1",
+        contract_id="urn:provero:construction:core-contracts:v1",
         intent="Verify KS-2 acts deterministically",
         executor_id="contractor_intake",
         verifier_id="provero_deterministic_verifier_v1",
