@@ -97,8 +97,7 @@ def main(argv: list[str] | None = None) -> int:
             for phrase in phrases:
                 if phrase.lower() in lower:
                     hits.append(f"{shown.as_posix()}:{number}: {phrase!r}")
-            # archive/ keeps old drafts as history (CONTRIBUTING.md, rule 12); current texts may not state one.
-            if "archive" not in shown.parts and (claim := ACCURACY.search(line)) is not None:
+            if (claim := ACCURACY.search(line)) is not None:
                 hits.append(f"{shown.as_posix()}:{number}: accuracy figure {claim.group(0)!r}")
     if hits:
         print("Banned claims found (see BANNED_CLAIMS.txt and CLAIMS_REGISTRY.md):", file=sys.stderr)

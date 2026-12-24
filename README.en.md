@@ -6,108 +6,109 @@
 </p>
 
 <p align="center">
-  <a href="https://konkovdv.github.io/Provero/"><img alt="Site" src="https://img.shields.io/badge/Site-GitHub_Pages-059669?style=for-the-badge"></a>
-  <a href="https://konkovdv.github.io/Provero/demo.html"><img alt="Demo in the browser" src="https://img.shields.io/badge/Demo-in_the_browser-0F172A?style=for-the-badge"></a>
-  <a href="https://konkovdv.github.io/Provero/pitch.html"><img alt="Deck, 11 slides" src="https://img.shields.io/badge/Deck-11_slides-2563EB?style=for-the-badge"></a>
-</p>
-
-<p align="center">
   <a href="https://github.com/KonkovDV/Provero/actions/workflows/docs-audit.yml"><img alt="CI" src="https://github.com/KonkovDV/Provero/actions/workflows/docs-audit.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/KonkovDV/Provero/actions/workflows/pages.yml"><img alt="Pages" src="https://github.com/KonkovDV/Provero/actions/workflows/pages.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/KonkovDV/Provero/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/KonkovDV/Provero/actions/workflows/codeql.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/KonkovDV/Provero/actions/workflows/secret-scan.yml"><img alt="Secret Scan" src="https://github.com/KonkovDV/Provero/actions/workflows/secret-scan.yml/badge.svg?branch=main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/KonkovDV/Provero"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/KonkovDV/Provero/badge"></a>
   <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white">
-  <img alt="No third-party libraries" src="https://img.shields.io/badge/third--party_libraries-0-059669">
+  <img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime_dependencies-0-059669">
 </p>
 
 <p align="center">
-  <a href="README.md">Русская версия</a> ·
+  <a href="https://konkovdv.github.io/Provero/demo.html"><b>Browser demo</b></a> ·
+  <a href="https://konkovdv.github.io/Provero/pitch-1c.html">1C deck</a> ·
+  <a href="https://konkovdv.github.io/Provero/pitch.html">Overview deck</a> ·
   <a href="LIMITS.md">Limits</a> ·
-  <a href="CLAIMS_REGISTRY.md">Claims registry</a> ·
   <a href="SECURITY.md">Security</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="README.md">Русская версия</a>
 </p>
 
 # Provero.Stroy
 
-**Checks a construction work act (KS-2) before it is paid in 1C and shows how much of it is too much.**
+**Catches overbilling in construction work acts (KS-2) against the approved estimate and cumulative KS-6a ledger before 1C releases payment.**
 
-A contractor sends an act for 4.6 million roubles. The estimate allows 1,140 m³ of concrete, and together with the past acts the contractor has now claimed 1,560. Provero.Stroy compares the act with the estimate and the KS-6a journal, finds 1,365,000 roubles too many and answers 1C: stop the payment. Another 485,000 roubles wait for a look at the site, because the rebar in the act is of another grade. Under every sum there is a calculation that an estimator can repeat on a pocket calculator.
+A contractor submits a KS-2 act for 4.6 million roubles. The approved estimate allows 1,140 m³ of concrete, yet together with prior acts the contractor has now billed 1,560 m³. Provero.Stroy flags 1,365,000 ₽ in excess volume and returns a payment-block protocol to 1C. Another 485,000 ₽ is held in a risk reserve for site inspection because the act specifies A400 rebar instead of A500C. Every flagged amount comes with a line-by-line calculation an estimator can reproduce on a calculator.
 
-This is our demo act. **[Check it yourself](https://konkovdv.github.io/Provero/demo.html)** in your browser, then **[try to inflate one](https://konkovdv.github.io/Provero/lot.html)**: what gets measured on site is decided by a draw that nobody can rig. The customer installs the program on its own server, and it works without the internet.
+**[Run this demo act in your browser](https://konkovdv.github.io/Provero/demo.html)** (your files never leave your machine), or **[try gaming the site-inspection lottery](https://konkovdv.github.io/Provero/lot.html)**. In production, the software deploys on the customer's server with no internet access.
 
 <p align="center">
-  <a href="https://konkovdv.github.io/Provero/report.html"><img src="docs/assets/demo-report.png" alt="The report on the demo act: 4 598 333,70 roubles claimed, 1 365 000,00 of calculated overpayment, 485 000,06 set aside for a material grade, the decision is to stop the payment" width="760"></a>
+  <a href="https://konkovdv.github.io/Provero/report.html"><img src="docs/assets/demo-report.png" alt="Provero.Stroy report on the demo act: 4,598,333.70 RUB billed, 1,365,000.00 RUB confirmed overpayment, 485,000.06 RUB material-grade reserve, verdict: block payment" width="760"></a>
 </p>
-<p align="center"><sub>The top of the report the finance director reads. The data are a model, the report is the program's own output.</sub></p>
+<p align="center"><sub>Summary of the report generated on synthetic demo data.</sub></p>
 
 > [!NOTE]
-> The Russian documents are the primary ones. [LIMITS.md](LIMITS.md) says what this version guarantees, what people confirm and what comes in 2027.
+> The Russian documentation is authoritative. See [LIMITS.md](LIMITS.md) for current guarantees, manual responsibilities, and the 2027 roadmap.
 
-## The problem
+## Why it matters
 
-Every month a developer pays its contractors by KS-2 acts. An estimator compares each act with the estimate in Excel: dozens of lines, different units, the volumes of past months, reversals. At the developer APRI one act took 40–60 minutes ([Napoleon IT's case, in Russian](https://napoleonit.ru/blog/case-apri)). What nobody noticed gets paid. In 2025 the Accounts Chamber found 3.1 billion roubles of inflated volumes, undone works and works out of contract in the road contracts of three regions. Once the money is gone, it comes back through claims and courts.
+Developers review dozens of contractor KS-2 acts every month in Excel: reconciling mixed units, prior billed volumes, material grades, and reversals. At the Russian developer APRI, manual review took 40–60 minutes per act ([Napoleon IT case study, Russian](https://napoleonit.ru/blog/case-apri)). Missed discrepancies are paid out and must be recovered through disputes or courts. In 2025, Russia's Accounts Chamber uncovered 3.1 billion ₽ in inflated volumes, unperformed work, and out-of-contract billing across road contracts in three regions.
 
-AI has raised the stakes. It makes a plausible act or a photo of finished works in a minute: in a survey of the Ural Federal University a construction photo made or altered by AI was taken for a real one in 50.6 % of cases. So Provero.Stroy checks twice: the documents line by line, the volume on site by measurements that nobody can predict.
+Generative AI raises the stakes further: fabricating a plausible act or site photo now takes a minute. In a Ural Federal University study, respondents mistook AI-generated or edited construction photos for genuine ones 50.6 % of the time. Reliable control therefore requires both deterministic document verification and unpredictable physical spot checks.
 
-## How it works
+## Three verification layers
 
-1. **The customer gives three files:** the estimate, the KS-2 act and the KS-6a journal. XML by the schema of the Russian Ministry of Construction, the way GRAND-Smeta and other estimate programs export it, Excel and CSV from 1C and the official forms all work ([field by field, in Russian](docs/FORMATS.md)).
-2. **The program compares every line:** the volume since the start of the works, the price after unit conversion, the material grade, the arithmetic, VAT on the date of the act, repeated act numbers, reversals. For a line without a code a local AI model shows the three closest estimate positions, and a person chooses.
-3. **The finance director reads the report.** Every finding has a sum, a calculation and the number of a [rule](docs/RULES.md) to quote in the refusal.
-4. **1C gets a protocol,** pay or stop, sealed with a code on the customer's key. A protocol changed on the way fails the check, and only the act it names, for the same sum, opens the payment.
-5. **The engineer goes to the site with a short list** made by the draw: 4–5 positions of an act with 500 lines.
+1. **Deterministic rule engine (21 rules, zero LLMs in financial math).** Reads estimates in Russian Ministry of Construction XML (`.gge`, exported from GRAND-Smeta and peers) or spreadsheets, plus KS-2 acts and KS-6a cumulative ledgers from 1C ([formats, Russian](docs/FORMATS.md)). Checks cumulative volumes, unit-converted prices (`100 m³` vs `m³`), material grades, line and document arithmetic, VAT by acceptance date (20 % / 22 % under Federal Law 425-FZ), duplicate acts, and reversals. A 1,000-line act runs in a fraction of a second, and every finding cites its [rule](docs/RULES.md) and exact formula.
+2. **Optional local AI matching for uncoded lines (human-confirmed).** When a contractor omits rate codes and describes work in free text, an optional CPU-only local model ([model card](docs/MODEL_CARD.md)) surfaces the top three matching estimate positions. Nothing changes in the verdict until an estimator confirms the match; financial math remains strictly rule-based.
+3. **1C payment gate and site-inspection lottery.** 1C receives an HMAC-SHA256 authenticated protocol. The native 1C module ([integrations/1c](integrations/1c/README.md)) unlocks payment only when the act number, amount, contract estimate hash (`СметаSHA256`), and list of previously accepted acts (`ПринятыеАкты`) all match. For clean acts, **Provero.Lot** selects 4–5 items out of 500 for physical measurement using Bank of Russia exchange rates published after the list is sealed.
 
-## What it finds
+## What it catches
 
-Every example is the program's answer to an act from [examples](examples/), and a test keeps it so.
+Every row below is produced by running the CLI against the sample acts in [examples](examples/), verified continuously in tests.
 
-| What is wrong | Example | What the program answers |
+| Discrepancy | Example | Program output |
 | --- | --- | --- |
-| Volume over the estimate | 1,140 m³ of concrete in the estimate, 1,560 m³ claimed with the past acts | 1 365 000,00 ₽ of overpayment |
-| Another grade | rebar A500C in the estimate, A400 in the act | 485 000,06 ₽ set aside until someone looks at the site |
-| Inflated price | 200 m³ of masonry at 4,250 ₽, 4,100 ₽ in the estimate | 30 000,00 ₽ of overpayment |
-| A line that does not add up | 45 t at 38,039.22 ₽ make 1,711,764.90 ₽, the act says 1,811,764.90 ₽ | 100 000,00 ₽ of overpayment |
-| The wrong VAT rate | works accepted on 31 December 2025, taxed at 22 % | 85 735,30 ₽ of extra tax |
-| Work outside the estimate | 100 m² of wall tiles at 1,850 ₽ added to the act | 185 000,00 ₽, the whole line stopped |
-| A repeated act | act No. 7 was accepted before | 4 286 764,90 ₽, the whole act stopped |
+| Volume over estimate | 1,140 m³ concrete approved; 1,560 m³ billed cumulatively | 1 365 000,00 ₽ overpayment |
+| Material grade mismatch | A500C rebar approved; A400 billed | 485 000,06 ₽ site-inspection reserve |
+| Inflated unit price | 200 m³ masonry at 4,250 ₽ vs 4,100 ₽ approved | 30 000,00 ₽ overpayment |
+| Line arithmetic error | 45 t × 38,039.22 ₽ = 1,711,764.90 ₽; act claims 1,811,764.90 ₽ | 100 000,00 ₽ overpayment |
+| Wrong VAT rate | Work accepted 31 Dec 2025, taxed at 22 % instead of 20 % | 85 735,30 ₽ excess VAT |
+| Work outside estimate | 100 m² wall tiling at 1,850 ₽ not in estimate | 185 000,00 ₽ blocked in full |
+| Duplicate act | Act No. 7 already accepted | 4 286 764,90 ₽ blocked in full |
 
-## The draw: why overstating stops paying off
+## Site-inspection lottery: making volume inflation unprofitable
 
-The documents agree, but were the works done? Only the site can tell, and there is no time to measure everything. Measure the dearest positions every time, and the contractor inflates the others. [Provero.Lot](docs/LOT.md) gives every position a chance to be measured: the dearer it is, the higher the chance. The choice is made by the exchange rates that the Bank of Russia sets after the list is sealed.
+Clean paperwork still does not prove concrete was poured. Measuring every line on site is impractical, while always inspecting only the largest lines invites contractors to pad smaller ones. [Provero.Lot](docs/LOT.md) assigns each position an inspection probability proportional to its value and seals the list with SHA-256 on submission day. The final draw uses official Bank of Russia exchange rates published after sealing, so nobody can predict or bias the selection.
 
-| Which two positions of four are measured | What overstating brings on average |
+| Inspection strategy (2 of 4 positions) | Expected contractor gain from overstating |
 | --- | --- |
-| the dearest | 1,600,000 ₽ |
-| random ones | 355,882 ₽ |
-| those the draw names | **0 ₽** |
+| Always measure the two largest | 1,600,000 ₽ |
+| Pick two at random | 355,882 ₽ |
+| Draw via Provero.Lot | **0 ₽** |
 
-This is a sample act of 4.3 million roubles with a penalty of 1 million; the contractor knows the rules and picks the best plan. The zero is proved for any plan ([theorems 11–13](docs/FORMAL_MODEL.md)).
+Calculated on a 4.3 million ₽ sample act with a 1 million ₽ contractual penalty, assuming a rational contractor who knows the rules. Zero expected gain is proved in [theorems 11–13](docs/FORMAL_MODEL.md).
 
-## What works now
+## 1C integration
 
-Every number can be repeated: the command or the source is in the [claims registry](CLAIMS_REGISTRY.md).
+Two native 1C modules (`8.3.11+`, no external components or internet) live in [integrations/1c](integrations/1c/README.md):
 
-| What was checked | What came out |
+- [`provero_client.bsl`](integrations/1c/provero_client.bsl) verifies protocol integrity, HMAC-SHA256, freshness window, act number, amount, contract estimate hash (`СметаSHA256`), accepted acts (`ПринятыеАкты`), and optional act file hash (`АктSHA256`).
+- [`provero_lot.bsl`](integrations/1c/provero_lot.bsl) runs and verifies the site-inspection lottery directly from exchange rates stored in 1C.
+
+Both modules execute against real protocols in OneScript on every commit and pass BSL Language Server with default rules and zero warnings (`make bsl`).
+
+## Verification & test evidence
+
+Every metric is reproducible via commands in [CLAIMS_REGISTRY.md](CLAIMS_REGISTRY.md) and locked in [evidence.json](evidence.json).
+
+| Check | Result |
 | --- | --- |
-| 600 synthetic KS-2 packages | all 406 with errors stopped, all 194 clean ones passed for payment |
-| 200 attacks through contractor files | all stopped: text in a file leaves the checking rules intact |
-| 50 forgeries of the log | all found: the control number is kept elsewhere, so even an edit by the database administrator shows |
-| 1476 automated tests | pass on every change on Python 3.11–3.14, on Windows and on [Astra Linux 1.8](scripts/astra_check.sh) |
-| 1,063 small mistakes we made in the core on purpose, one at a time | all noticed except 13, and those 13 change no answer ([report, in Russian](reliability_lab/reports/MUTATION_REPORT.md)) |
-| The customer's flow in Docker without a network | archive anonymized, checked, protocol verified by a separate command; on every change |
-| Two modules in the 1C language | run in OneScript on real protocols; the BSL Language Server finds nothing to remark on ([how to connect, in Russian](integrations/1c/README.md)) |
-| A year of one project | 12 acts of 1,000 lines against an estimate of 5,000 positions in under a second on one CPU core ([report](reliability_lab/reports/SCALE_REPORT.md)) |
-| The AI module on 155 synthetic lines in the contractor's own words | the right estimate position was among the three shown for all 155 ([model card](docs/MODEL_CARD.md)) |
-| Third-party libraries in the core | zero: the Python standard library is enough, and security can read the whole code |
+| 600 synthetic KS-2 audit packages | 406/406 defective blocked, 194/194 clean approved ([report](reliability_lab/reports/BENCHMARK_REPORT.md)) |
+| 200 adversarial contractor-file attacks | 200/200 blocked; untrusted document text cannot alter rules or payment details |
+| 50 audit-log tampering trials | 50/50 detected via external RFC 6962 Merkle root |
+| 1476 automated tests | pass in CI across Python 3.11–3.14, Windows, and [Astra Linux 1.8](scripts/astra_check.sh) |
+| 1,063 single-fault core mutations | all caught except 13 proven behavior-preserving equivalents ([report](reliability_lab/reports/MUTATION_REPORT.md)) |
+| Offline Docker customer workflow | anonymize, audit, and independent protocol verification run in CI on every commit |
+| Native 1C modules | pass OneScript suites and BSL Language Server with 0 warnings |
+| Full-year project benchmark | 12 acts × 1,000 lines against a 5,000-line estimate in under 1 s on one CPU core ([report](reliability_lab/reports/SCALE_REPORT.md)) |
+| Optional AI matcher on 155 synthetic free-text lines | right position in top 3 on 155/155 cases ([model card](docs/MODEL_CARD.md)) |
+| Core runtime dependencies | 0 (Python standard library only, 40 core modules) |
 
-Customer archives come next.
+## Quick start
 
-## Try it
+**In the browser:** [demo.html](https://konkovdv.github.io/Provero/demo.html) executes the actual Python kernel via Pyodide and locks down network access before reading local files.
 
-**In the browser, with nothing to install.** The [demo page](https://konkovdv.github.io/Provero/demo.html) runs the program of this repository: Python works inside the browser. Check the demo act or your own files: an estimate in `.gge`, Excel or XML, acts and a journal in Excel, CSV and XML. The page closes its own access to the network before it reads them, so they stay on your computer.
-
-**On your computer.** Python 3.11 or newer is all you need.
+**From the CLI** (Python 3.11+):
 
 ```bash
 git clone https://github.com/KonkovDV/Provero.git
@@ -121,43 +122,40 @@ PROVERO_SIGNING_KEY=demo-key-for-examples-only-not-a-secret provero audit \
   --format 1c-json --out protocol_1c.json --report-md report.md
 ```
 
-`report.md` is the report from the picture above, `protocol_1c.json` is the answer for 1C. Exit code 2 means "stop the payment", 0 means "fine to pay", 1 means that an Excel, CSV or JSON file could not be read, and the message in Russian says why.
+Exit codes: `0` = approved for payment, `2` = block payment (discrepancy or human sign-off threshold), `1` = unreadable input file with a clear Russian diagnostic.
 
-The act agrees with the estimate, but are the works done? The first command seals the list of positions with their chances, the second draws the lot by the rates of the Bank of Russia that were unknown on the day of the list. `order.html` tells the engineer what to measure:
+Generate a sealed inspection list and run the draw using published Bank of Russia rates:
 
 ```bash
 provero lot --gge examples/simple_estimate_sections.xml --ks2 examples/ks2_unified_form.csv \
   --no-prior-acts --loss-limit 1000000 --registered 18.12.2026 --out lot.json
-```
-
-```bash
 provero draw --lot lot.json --rates examples/cbr_rates_2026-12-22.xml \
   --out draw.json --report-html order.html
 ```
 
-Two separate commands, `provero verify-protocol` and `provero verify-lot`, repeat the answer without the core of the program. The first one asks for the key the protocol is signed with: anyone can count the checksum of a changed file again, and only the owner of the key can sign it.
+Verify a protocol or draw independently without importing the audit engine via `provero verify-protocol` (requires signing key by default) and `provero verify-lot`.
 
-## Now and in 2027
+## Current scope and 2027 plan
 
-| | Version 0.1 | Next |
+| Area | Version 0.1 | Next (2027) |
 | --- | --- | --- |
-| Files | estimates in the Ministry's XML and as tables, acts and the journal in Excel and CSV | scans, second half of 2027 |
-| 1C | two modules in the 1C language: the protocol and the draw | in spring a run on the 1C platform and on a copy of a customer's database, in the second half of the year an extension for 1C:ERP |
-| Measuring | the draw in the command line, in 1C and on the site | the first measurement on site, in the pilot |
-| AI | shows the three closest positions, a person chooses | a measurement on a customer's archive |
-| Decision | a person decides, a payment above the limit waits for a controller's signature | it stays that way |
+| Formats | `.gge` XML, spreadsheet estimates, Excel/CSV KS-2 and KS-6a | Local scan recognition (H2 2027) |
+| 1C | Two native BSL modules (protocol gate and inspection lottery) | 1C:Enterprise 8.3 platform test in spring; 1C:ERP extension in H2 |
+| Site checks | Lottery in CLI, 1C module, and web simulator | First live site measurements during pilots |
+| AI assist | Top-3 estimate suggestions for uncoded lines, human-confirmed | Evaluation on real customer archives |
+| Payment control | Human decision; amounts above threshold require controller sign-off | Remains human-controlled |
 
-Paid archive audits start in spring 2027: 48 hours per project, 200,000 roubles for the first two customers, then 400,000–500,000, credited towards the yearly contract.
+Paid 48-hour archive audits launch in spring 2027 (200,000 ₽ for the first two customers, 400,000–500,000 ₽ thereafter, credited toward annual subscriptions).
 
 ## Team and contacts
 
-- **Dmitry Konkov** — project lead and architect. Designed Provero.Stroy and answers for its code: the check, the draw, the protocol for 1C. Leads the first sales.
-- **Elena Konkova** — systems engineer, Bauman Moscow State Technical University. Requirements and risks, measurement method, testing and acceptance.
+- **Dmitry Konkov** — project lead and architect. Designed Provero.Stroy and owns the codebase (verification kernel, inspection lottery, 1C modules) and initial customer discovery.
+- **Elena Konkova** — systems engineer, Bauman Moscow State Technical University. Owns requirements, measurement methodology, verification, and pilot acceptance.
 
-We know construction from our own programs. [AeroBIM](https://github.com/KonkovDV/AeroBIM) compares a building model with drawings and schedules before the state review, and in September 2026, at the «Лидеры цифровой трансформации» hackathon, we worked on the task of the Moscow construction supervision: comparing design, working and as-built documents by 132 parameters ([Kontur](https://github.com/KonkovDV/Kontur)). Our other projects are in the [portfolio](https://konkovdv.github.io/demo/).
+Our prior construction software includes [AeroBIM](https://github.com/KonkovDV/AeroBIM) (BIM/drawing/schedule consistency before state expertise) and [Kontur](https://github.com/KonkovDV/Kontur) (132-parameter verification for Moscow Construction Supervision at the 2026 Leaders of Digital Transformation hackathon). Full portfolio: [konkovdv.github.io/demo](https://konkovdv.github.io/demo/).
 
-Write to [konkov-dmitrij@yandex.ru](mailto:konkov-dmitrij@yandex.ru) or call +7 915 452-88-64. We work in Moscow.
+Contact: [konkov-dmitrij@yandex.ru](mailto:konkov-dmitrij@yandex.ru), +7 915 452-88-64 (Moscow).
 
-## Rights
+## License and notices
 
-The source is published for evaluation under [LicenseRef-Provero-Evaluation](LICENSE); use in operations, pilots included, is by written agreement with the rights holder, Dmitry Konkov ([NOTICE.md](NOTICE.md)). «1С», GRAND-Smeta and other product names belong to their owners; Provero.Stroy is an independent product. Companies, tax numbers and amounts in the demo data are fictional.
+Source code is published for evaluation under [LicenseRef-Provero-Evaluation](LICENSE). Operational and pilot use requires a written agreement with rights holder Dmitry Konkov ([NOTICE.md](NOTICE.md)). "1C", "GRAND-Smeta", and other product names belong to their respective owners; Provero.Stroy is an independent product. All demo companies, tax IDs, and figures are fictional.
