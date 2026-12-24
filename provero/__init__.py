@@ -75,6 +75,7 @@ _SUBMODULES = frozenset(
         "grades",
         "journal",
         "journal_table",
+        "journal_volumes",
         "kernel",
         "keys",
         "linking",

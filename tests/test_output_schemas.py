@@ -132,8 +132,8 @@ def test_the_validator_rejects_a_protocol_that_breaks_the_contract(tmp_path: Pat
 def test_the_protocol_names_what_its_answer_depends_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Code, journal, accepted acts and a VAT rate given by hand are sealed into the protocol: whoever
-    # holds the same files and these four can run the check again and get the same answer.
+    # Code, journal, its day, accepted acts and a VAT rate given by hand are sealed into the protocol:
+    # whoever holds the same files and these can run the check again and get the same answer.
     from provero.kernel import core_sha256, journal_sha256
     from provero.notary import verify_1c_protocol_independently
 
@@ -159,6 +159,7 @@ def test_the_protocol_names_what_its_answer_depends_on(
     assert params == {
         "КонтрольнаяСуммаКодаЯдраSHA256": core_sha256(),
         "КонтрольнаяСуммаЖурналаКС6аSHA256": journal_sha256(journal),
+        "ЖурналКС6аДо": "",
         "РанееПринятыеАкты": ["KS2-04", "KS2-05"],
         "СтавкаНДСЗаданаВручнуюПроцент": "22",
         "ДатаПриемки": "",

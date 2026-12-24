@@ -369,6 +369,18 @@ class ReferenceModel:
             out.to_pay += _paid_at_most(placed.act, rate)
         return out
 
+    def counted_twice(self, answer: Answer) -> bool:
+        """Whether a journal that holds the works of the acts already would explain every volume above
+        the estimate: it has as much of each, and by itself no more than is approved."""
+        if not any(finding_type == "DOUBLE_BILLING" for _, _, finding_type, _ in answer.findings):
+            return False
+        for item in self.items:
+            had = answer.before.get(item.key, Fraction(0))
+            new = answer.after.get(item.key, had) - had
+            if new > 0 and (new > had or had > _approved(item).volume):
+                return False
+        return True
+
     def _admitted(
         self, texts: Sequence[str], accepted: set[str], matches: Matches, out: Answer
     ) -> tuple[list[Placed], list[Placed]]:
@@ -727,6 +739,7 @@ def disagreements(
         ("the sum claimed", res.total_claimed_rub, kopecks(answer.claimed)),
         ("the most to pay", res.most_to_pay_rub, answer.to_pay),
         ("the lines returned", res.storno_adjustments_applied, answer.returned_lines),
+        ("the journal with the acts in it", res.ks6a_may_hold_the_acts, model.counted_twice(answer)),
     ):
         if Fraction(core_says) != model_says:
             found.append(f"{what} is {core_says}, the reference model gives {_decimal(Fraction(model_says))}")

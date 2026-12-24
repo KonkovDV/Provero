@@ -24,12 +24,13 @@ from provero.onec_bridge import to_1c_protocol
 from provero.report_generator import (
     EMPTY_JOURNALS,
     GAPS_RU,
+    JOURNAL_DAY_NOTE,
     render_shadow_audit_html,
     render_shadow_audit_markdown,
 )
 from provero.wdl import VerificationLevel, WDLContract
 
-RATE = "ГЭСН06-01-001-01"
+RATE, OTHER = "ГЭСН06-01-001-01", "ГЭСН06-01-019-01"
 CONTRACT = WDLContract(
     contract_id="urn:provero:test:report",
     intent="Audit KS-2",
@@ -128,6 +129,38 @@ def test_silence_is_never_read_as_checked(kind: str) -> None:
     text = _section(render_shadow_audit_markdown(report), "Что осталось непроверенным")
     assert before in text and after in text and "{" not in text
     assert before.replace("&", "&amp;") in render_shadow_audit_html(report)
+
+
+@pytest.mark.parametrize(
+    ("journal", "second_line", "said"),
+    [
+        # The estimate has 100 and 20. The acts bill 40 and 5, and the journal of the last day has both.
+        ({RATE: 100, OTHER: 5}, "5", True),
+        # The second work is new: these acts are not in the journal, and the volume above is their own.
+        ({RATE: 100}, "5", False),
+        ({RATE: 100, OTHER: 4}, "5", False),
+        # The journal alone is above the estimate: a second count does not explain that.
+        ({RATE: 101, OTHER: 5}, "5", False),
+        # Nothing is above the estimate, and nothing is to be explained.
+        ({RATE: 60, OTHER: 5}, "5", False),
+    ],
+)
+def test_a_journal_with_the_acts_in_it_is_told_from_an_overrun(
+    journal: dict[str, int], second_line: str, said: bool
+) -> None:
+    gge = (
+        '<GgeEstimate objectId="O">'
+        f'<Item code="{RATE}" unit="м3" qty="100" unitPrice="100.00"/>'
+        f'<Item code="{OTHER}" unit="т" qty="20" unitPrice="10.00"/></GgeEstimate>'
+    )
+    act = (
+        f'<KS2Act actId="7"><Line lineNo="1" code="{RATE}" unit="м3" qty="40" unitPrice="100.00" total="4000.00"/>'
+        f'<Line lineNo="2" code="{OTHER}" unit="т" qty="{second_line}" unitPrice="10.00" total="50.00"/></KS2Act>'
+    )
+    report = _report(gge, act, journal={code: Decimal(volume) for code, volume in journal.items()})
+    assert report["audit"]["ks6a_may_hold_the_acts"] is said
+    assert (JOURNAL_DAY_NOTE in render_shadow_audit_markdown(report)) is said
+    assert (JOURNAL_DAY_NOTE in render_shadow_audit_html(report)) is said
 
 
 def test_every_kind_the_core_can_name_has_its_words() -> None:

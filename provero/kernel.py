@@ -170,8 +170,12 @@ class ProveroKernel:
         vat_rate_pct: Decimal | None = None,
         model_matches: ModelMatches | None = None,
         accepted_on: date | None = None,
+        ks6a_before: date | None = None,
     ) -> dict[str, Any]:
-        """Run full Double-Entry construction verification with contract-enforced CaMeL guard."""
+        """Run full Double-Entry construction verification with contract-enforced CaMeL guard.
+
+        `ks6a_before` is the day up to which the journal was read (`provero.journal_table.Cut`). The volumes
+        come here without the later ones, and the day goes into the record of the check."""
         contract.validate()
         active_guard = self._guard_for_contract(contract)
 
@@ -193,6 +197,7 @@ class ProveroKernel:
             "core_sha256": core_sha256(),
             "approval_limit_rub": f"{active_guard.hard_ruin_limit_rub:.2f}",
             "ks6a_sha256": journal_sha256(prior_ks6a_cumulative),
+            "ks6a_before": "" if ks6a_before is None else ks6a_before.isoformat(),
             "known_prior_act_ids": sorted(known_prior_act_ids or ()),
             "vat_rate_pct": "" if vat_rate_pct is None else format(vat_rate_pct, "f"),
             "accepted_on": "" if accepted_on is None else accepted_on.isoformat(),

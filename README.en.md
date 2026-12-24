@@ -93,7 +93,7 @@ Every number can be repeated: the command or the source is in the [claims regist
 | 600 synthetic KS-2 packages | all 406 with errors stopped, all 194 clean ones passed for payment |
 | 200 attacks through contractor files | all stopped: text in a file leaves the checking rules intact |
 | 50 forgeries of the log | all found: the control number is kept elsewhere, so even an edit by the database administrator shows |
-| 1346 automated tests | pass on every change on Python 3.11–3.14, on Windows and on [Astra Linux 1.8](scripts/astra_check.sh) |
+| 1412 automated tests | pass on every change on Python 3.11–3.14, on Windows and on [Astra Linux 1.8](scripts/astra_check.sh) |
 | 1,063 small mistakes we made in the core on purpose, one at a time | all noticed except 13, and those 13 change no answer ([report, in Russian](reliability_lab/reports/MUTATION_REPORT.md)) |
 | The customer's flow in Docker without a network | archive anonymized, checked, protocol verified by a separate command; on every change |
 | Two modules in the 1C language | run in OneScript on real protocols; the BSL Language Server finds nothing to remark on ([how to connect, in Russian](integrations/1c/README.md)) |

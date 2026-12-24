@@ -7,6 +7,7 @@ refusal is addressed to that act. Two archives with the same acts must not name 
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Iterable
 from datetime import date
 
 from provero.act import ParsedKS2Act
@@ -17,6 +18,18 @@ from provero.keys import act_key, code_key, position_key
 ActEntry = tuple[int, str, ParsedKS2Act | Exception]
 _ReadEntry = tuple[int, str, ParsedKS2Act]
 _DIGITS = re.compile(r"(\d+)")
+
+
+def under_check(acts: Iterable[ParsedKS2Act], accepted: Collection[str] = ()) -> list[ParsedKS2Act]:
+    """The acts of a package that bill new work: neither a correction nor an act accepted before."""
+    known = set(map(act_key, accepted))
+    return [act for act in acts if not act.is_storno and act_key(act.act_id) not in known]
+
+
+def first_to_begin(acts: Iterable[ParsedKS2Act]) -> ParsedKS2Act | None:
+    """The act whose works may have begun first; None when no act tells a day."""
+    dated = [act for act in acts if act.works_since]
+    return min(dated, key=lambda act: (act.works_since or date.max, number_order(act.act_id)), default=None)
 
 
 def number_order(act_id: str) -> list[object]:

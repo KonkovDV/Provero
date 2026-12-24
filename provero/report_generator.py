@@ -126,6 +126,11 @@ ADVICE_NOTE = (
     "Отказ принять работы оформляют мотивированным отказом (ст. 753 ГК РФ); "
     "за просрочку оплаты принятых работ договор или закон может предусматривать неустойку."
 )
+JOURNAL_DAY_NOTE = (
+    "В журнале КС-6а уже есть все работы этих актов в том же или большем объёме, и без второго счёта они "
+    "укладываются в смету. Проверьте, на какой день взят журнал: нужен день до начала этих работ. Если день "
+    "верный, посмотрите, не оплачены ли они по прошлым актам."
+)
 SCOPE_NOTE = (
     "Отчёт сверяет акты со сметой и с журналом КС-6а по документам и арифметике. Выполнены ли работы на "
     "самом деле и нет ли скрытых дефектов, проверяет строительный контроль на объекте."
@@ -349,6 +354,7 @@ def _findings(report: dict[str, Any]) -> Section | None:
     return Section(
         "Расхождения",
         [
+            *([Note(JOURNAL_DAY_NOTE)] if audit.get("ks6a_may_hold_the_acts") else []),
             Paragraph(
                 "Сводка по правилам: одно решение на правило, а не на строку. Номер правила — в каталоге "
                 "правил и в основаниях отказа."
@@ -388,6 +394,12 @@ def _not_checked(report: dict[str, Any]) -> Section | None:
     rows: list[Text] = [(*_gap(kind, gaps), *_places(gaps)) for kind, gaps in by_kind.items()]
     # The journal of a building covers all its estimates, so a code this estimate does not have is no
     # reason to stop; a slip in a code looks the same, so a person reads the list.
+    if before := (report.get("inputs") or {}).get("ks6a_before"):
+        rows.append(
+            f"Журнал КС-6а взят до {ru_day(before)}: сделанное в этот день и позже к прошлым объёмам не "
+            "отнесено. Акты, принятые после этого дня, передавайте вместе с проверяемыми: без них программа "
+            "этих объёмов не увидит."
+        )
     if strangers := audit.get("ks6a_not_in_estimate") or []:
         rows.append(
             f"В журнале КС-6а есть шифры, которых нет в этой смете: {_some(strangers, 8)}. Их объёмы в "
@@ -511,7 +523,8 @@ def _documents(report: dict[str, Any]) -> Section | None:
     if journal:
         none_paid = _paid_before(report) == "no acts"
         title = "Журнал КС-6а: прошлых актов не было" if none_paid else "Журнал КС-6а"
-        rows.append((title, "", "", "", Code(journal)))
+        before = (report.get("inputs") or {}).get("ks6a_before")
+        rows.append((title, f"до {ru_day(before)}" if before else "", "", "", Code(journal)))
     rows += [
         (
             ("Акт ", Code(a["act_id"])),

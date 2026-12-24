@@ -13,6 +13,8 @@ since the start. All of them come to one number a row.
 - «Выполнено» that names no time is the whole when it stands alone or comes to what the others say.
 - The volume of the estimate is not work done, and the volume of one period is not all of it: a journal
   that says no more is refused.
+- A journal goes on month by month, and by the time an act is checked it may hold the volumes of that act.
+  Then the caller names the day before which the volumes count.
 
 A volume that is lost here lets the same work be paid for twice. So nothing is passed over in silence: a
 row that has a volume and names no work, a hidden row with a volume, a column of figures whose caption
@@ -23,23 +25,22 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+from provero.act import ParsedKS2Act
 from provero.figures import MAX_FIGURE, ZERO
 from provero.journal import JournalRow
-from provero.keys import code_key
+from provero.journal_volumes import DONE, PLAIN, Cut, DoubtError, Stated, Volumes, host_of
+from provero.keys import act_key, code_key
+from provero.order import first_to_begin
 from provero.periods import (
-    APART,
     BEFORE,
-    HOLDS,
-    INSIDE,
     PART,
     PAST,
     PERIOD,
-    SAME,
     SINCE,
     SPAN,
     UNTIL,
@@ -48,7 +49,6 @@ from provero.periods import (
     is_a_part_of_another,
     names_a_place,
     period_of,
-    relation,
 )
 from provero.spreadsheet import Sheet, column_letters, row_number
 from provero.table_layout import (
@@ -78,9 +78,6 @@ def has_journal_columns(kinds: set[str]) -> bool:
 
 
 # ---- The time of each column ---------------------------------------------------------------------------
-
-DONE = "done, no time named"  # «Выполнено», «Принято», «Факт»
-PLAIN = "a quantity of nothing in particular"  # «Кол-во», «Объём»
 
 # A plan, a remainder, a share: no volume of work done, whatever else the caption says.
 _NOT_DONE = re.compile(
@@ -140,7 +137,7 @@ def _speaks_of_a_contract(text: str) -> bool:
     return re.search(r"\bдоговор|\bконтракт|\bприложен|\bчертеж|\bлист", text) is not None
 
 
-def _with_years(times: Mapping[int, Period]) -> tuple[dict[int, Period], frozenset[int]]:
+def _with_years(times: Mapping[int, Period]) -> tuple[dict[int, Period], dict[int, frozenset[int]]]:
     """The same times with a year given to the months and quarters that name none, and a day to «ранее».
 
     The columns run from left to right in time. A month without a year goes on from what stands before it
@@ -149,10 +146,11 @@ def _with_years(times: Mapping[int, Period]) -> tuple[dict[int, Period], frozens
     that year or come after it. «С начала года» after some months ends with the last of them.
 
     The last months of a year before a column of a year are a guess: «декабрь | 2025 год» may be the month
-    the works began and all of the next year. Such columns come back too: the figures of a row settle it.
+    the works began and all of the next year. Such years come back too, each with the columns it dated: the
+    figures of a row settle it.
     """
     dated = dict(times)
-    guessed: set[int] = set()
+    guessed: dict[int, frozenset[int]] = {}
     waiting: list[int] = []  # the columns without a year since the last one that has it
     month: int | None = None  # the column of the last month or quarter
     closing: Period | None = None  # the day of «на 01.02.2026» or of a year's total that stands after it
@@ -166,19 +164,21 @@ def _with_years(times: Mapping[int, Period]) -> tuple[dict[int, Period], frozens
                 dated[k] = dated[k].in_year(dated[k].start.year + shift)
             waiting.clear()
 
-    def settle_in(year: int) -> bool:
-        """The same for the months before a year. True when they are the last of a year and not all of it."""
-        columns = list(waiting)
+    def settle_in(column: int, year: int) -> None:
+        """The same for the months before a year: a guess when they are the last of it and not all of it."""
+        columns = frozenset(waiting)
         settle(date(year + 1, 1, 1))
-        given = [dated[k] for k in columns]
-        return any(time.end == date(year + 1, 1, 1) for time in given) and all(
+        given = [dated[k] for k in columns if times[k].kind == SPAN]  # «с начала года» is no month
+        if any(time.end == date(year + 1, 1, 1) for time in given) and all(
             time.start != date(year, 1, 1) for time in given
-        )
+        ):
+            before = max((k for k in times if k < min(columns)), default=min(columns))
+            guessed[column] = columns | {before} if times[before].kind in (BEFORE, PAST) else columns
 
     for k, time in sorted(times.items()):
         before = closing or (None if month is None else dated[month])
         if time.kind == SPAN and not time.is_of_years:
-            host = _host(k, times) if time.inside else None
+            host = host_of(k, times) if time.inside else None
             if time.dated:
                 settle(time.end if before is not None and time.days > before.days else time.start)
             elif host is not None and dated[host].dated and (year := dated[host].year):
@@ -187,10 +187,10 @@ def _with_years(times: Mapping[int, Period]) -> tuple[dict[int, Period], frozens
                 time = before.followed_by(time)
             dated[k], month, closing = time, k, None
         elif time.kind == SINCE:
-            if time.dated and settle_in(time.start.year):
-                guessed.add(k)
+            if time.dated:
+                settle_in(k, time.start.year)
             if month is not None and closing is None and (not time.dated or time.year == dated[month].year):
-                time = Period(SPAN, date(dated[month].start.year, 1, 1), dated[month].end)
+                time = Period(SPAN, date(dated[month].start.year, 1, 1), dated[month].end, total=True)
             elif closing is not None and not time.dated:
                 time = Period(SINCE, date(closing.end.year, 1, 1))
             dated[k] = time
@@ -200,12 +200,11 @@ def _with_years(times: Mapping[int, Period]) -> tuple[dict[int, Period], frozens
         elif time.kind == SPAN and time.year is not None:
             closes = bool(waiting) or (month is not None and dated[month].start.year == time.year)
             next_year = date(time.year + 1, 1, 1)
-            if settle_in(time.year):
-                guessed.add(k)
+            settle_in(k, time.year)
             month, closing = None, Period(SPAN, next_year, next_year) if closes else None
         if dated[k].kind in (SPAN, SINCE) and not dated[k].dated:
             waiting.append(k)
-    return _with_the_day_of_before(dated), frozenset(guessed)
+    return _with_the_day_of_before(dated), guessed
 
 
 def _with_the_day_of_before(times: Mapping[int, Period]) -> dict[int, Period]:
@@ -220,167 +219,7 @@ def _with_the_day_of_before(times: Mapping[int, Period]) -> dict[int, Period]:
     return dated
 
 
-def _host(column: int, times: Mapping[int, Period]) -> int | None:
-    """The column that «в том числе» speaks of: the nearest one on the left that is no such part."""
-    return max((k for k, time in times.items() if k < column and not time.inside), default=None)
-
-
-# ---- The volume of a row ---------------------------------------------------------------------------------
-
-
-class _DoubtError(ValueError):
-    """What leaves the volume of a row open."""
-
-
-@dataclass(frozen=True)
-class _Node:
-    """A column with a figure and the columns right inside it. `sure` are the sums among them that surely
-    do not overlap, when the captions leave some pair open."""
-
-    column: int
-    inside: tuple[int, ...]
-    sure: tuple[tuple[int, ...], ...] = ()
-
-
-class Volumes:
-    """The columns that hold the volumes of work done, and how they make the volume of a row. `guessed` are
-    the years that gave the months before them their year (`_with_years`)."""
-
-    def __init__(
-        self, times: Mapping[int, Period], shown: Mapping[int, str], guessed: frozenset[int] = frozenset()
-    ) -> None:
-        self.times = times
-        self.columns = sorted(times)
-        self._shown = shown
-        self._guessed = guessed
-        self.whole = [k for k in self.columns if times[k].kind == WHOLE]
-        self._unnamed = [k for k in self.columns if times[k].kind in (DONE, PLAIN)]
-        self._timed = [k for k in self.columns if k not in self._unnamed]
-        self._holders, self._apart = _standing(self._timed, times)
-        self._plans: dict[tuple[int, ...], tuple[list[_Node], tuple[int, ...]]] = {}
-
-    def of(self, stated: Mapping[int, Decimal]) -> Decimal:
-        """The volume of a row out of the figures of its cells; an empty cell is not in the mapping."""
-        filled = tuple(k for k in self._timed if stated.get(k))  # a zero adds nothing
-        if filled not in self._plans:
-            self._plans[filled] = self._plan(filled)
-        nodes, roots = self._plans[filled]
-        worth: dict[int, Decimal] = {}
-        for node in nodes:
-            own = stated[node.column]
-            if node.column in self._guessed:
-                self._check_the_guess(node, own, worth)
-            if node.sure:
-                if own < max(sum((worth[k] for k in sure), ZERO) for sure in node.sure):
-                    raise self._open(node.inside)
-                worth[node.column] = own
-            else:
-                parts = sum((worth[k] for k in node.inside), ZERO)
-                worth[node.column] = max(own, parts) if node.inside else own
-        total = sum((worth[k] for k in roots), ZERO)
-        for k in self._unnamed:
-            if stated.get(k):
-                total = self._with(k, stated[k], total, filled)
-        return total
-
-    def _check_the_guess(self, node: _Node, own: Decimal, worth: Mapping[int, Decimal]) -> None:
-        """The months before a year belong to it when they come to its volume. Otherwise they may be the
-        last ones of the year before."""
-        before = [k for k in node.inside if k < node.column]
-        parts = sum((worth[k] for k in before), ZERO)
-        if before and own != parts:
-            raise _DoubtError(
-                f"{self._shown[node.column]!r} is {own:f} and the columns before it come to {parts:f}: "
-                f"name their year"
-            )
-
-    def _with(self, column: int, own: Decimal, total: Decimal, filled: Sequence[int]) -> Decimal:
-        """The volume with that of a column that names no time taken into account."""
-        done = self.times[column].kind == DONE
-        if done and not filled:
-            return own
-        kinds = {self.times[k].kind for k in filled}
-        if own == total and kinds & {SPAN, SINCE, PART, PERIOD}:
-            return total
-        if done and WHOLE in kinds:
-            return max(own, total)
-        apart = f"{self._shown[column]!r} is {own:f} and the other columns come to {total:f}"
-        raise _DoubtError(f"{apart}: name its time" if done else f"{apart}: name what it is of")
-
-    def _plan(self, filled: tuple[int, ...]) -> tuple[list[_Node], tuple[int, ...]]:
-        """The columns with figures as a tree, the inner ones first, and those that no other holds."""
-        holders = {k: [h for h in filled if h in self._holders[k]] for k in filled}
-        inside: dict[int | None, list[int]] = {}
-        for k in filled:
-            nearest = max(holders[k], key=lambda h: len(holders[h]), default=None)
-            inside.setdefault(nearest, []).append(k)
-        roots = inside.get(None, [])
-        if not self._all_apart(roots):
-            raise self._open(roots)
-        nodes = [
-            _Node(k, tuple(within), () if self._all_apart(within) else self._sure_sums(within))
-            for k in sorted(filled, key=lambda k: -len(holders[k]))
-            for within in (inside.get(k, []),)
-        ]
-        return nodes, tuple(roots)
-
-    def _all_apart(self, columns: Sequence[int]) -> bool:
-        return all(b in self._apart[a] for n, a in enumerate(columns) for b in columns[n + 1 :])
-
-    def _sure_sums(self, columns: Sequence[int]) -> tuple[tuple[int, ...], ...]:
-        """Sets of columns that surely do not overlap, one grown from each column."""
-        found = set()
-        for first in columns:
-            taken = [first]
-            for k in columns:
-                if k != first and all(k in self._apart[t] for t in taken):
-                    taken.append(k)
-            found.add(tuple(sorted(taken)))
-        return tuple(sorted(found))
-
-    def _open(self, columns: Sequence[int]) -> _DoubtError:
-        pairs = ((a, b) for n, a in enumerate(columns) for b in columns[n + 1 :])
-        one, other = next(pair for pair in pairs if pair[1] not in self._apart[pair[0]])
-        return _DoubtError(
-            f"the captions {self._shown[one]!r} and {self._shown[other]!r} do not tell whether one volume "
-            f"is inside the other"
-        )
-
-
-def _standing(
-    columns: Sequence[int], times: Mapping[int, Period]
-) -> tuple[dict[int, set[int]], dict[int, set[int]]]:
-    """For each column, those that hold its time and those apart from it."""
-    holders: dict[int, set[int]] = {k: set() for k in columns}
-    apart: dict[int, set[int]] = {k: set() for k in columns}
-    hosts = {k: _host(k, times) for k in columns if times[k].inside}
-    open_pairs: list[tuple[int, int]] = []
-    for n, one in enumerate(columns):
-        for other in columns[n + 1 :]:
-            found = INSIDE if hosts.get(one) == other else relation(times[one], times[other])
-            if hosts.get(other) == one:
-                found = HOLDS
-            if found in (HOLDS, SAME):
-                holders[other].add(one)
-            elif found == INSIDE:
-                holders[one].add(other)
-            elif found == APART:
-                apart[one].add(other)
-                apart[other].add(one)
-            else:
-                open_pairs.append((one, other))
-    for k in columns:  # what holds a holder holds the column too
-        reached = list(holders[k])
-        while reached:
-            further = holders[reached.pop()] - holders[k] - {k}
-            holders[k] |= further
-            reached += further
-    for one, other in open_pairs:  # two parts of times that are apart are apart
-        around = {other, *holders[other]}
-        if any(apart[k] & around for k in (one, *holders[one])):
-            apart[one].add(other)
-            apart[other].add(one)
-    return holders, apart
+# ---- The columns of the volumes ---------------------------------------------------------------------------
 
 
 def _volume_columns(header: Header, hidden: frozenset[int], file: str) -> Volumes:
@@ -400,7 +239,7 @@ def _volume_columns(header: Header, hidden: frozenset[int], file: str) -> Volume
         if (time := _time_of(caption, kind, priced)) and not (k in hidden and time.kind == PLAIN)
     }
     for k, time in times.items():
-        host = _host(k, times) if time.inside else None
+        host = host_of(k, times) if time.inside else None
         if host is not None and times[host].kind in (DONE, PLAIN):  # «Выполнено», «в том числе январь»
             times[host] = Period(WHOLE)
     kinds = {time.kind for time in times.values()}
@@ -609,12 +448,45 @@ _RATE = re.compile(r"\D{0,8}\d\d(?:-\d\d-\d{3}-\d\d|\.\d+\.\d\d\.\d\d-\d{4})")
 # ---- The rows ----------------------------------------------------------------------------------------------
 
 
-def journal_rows(table: JournalTable, file: str) -> list[JournalRow]:
-    """The rows of a journal: each work with its volume, in the unit the row or the caption states."""
-    volumes, column = table.volumes, table.columns_of_a_work
-    of_the_caption = _unit_of_the_captions(table, file)
+def journal_rows(
+    table: JournalTable, file: str, *, before: date | None = None, acts: Sequence[ParsedKS2Act] = ()
+) -> list[JournalRow]:
+    """The rows of a journal: each work with its volume, in the unit the row or the caption states.
+
+    `before` leaves out what was done on that day and after it. Without it a journal that may have the
+    volumes of `acts`, the ones under check, is refused: they would count twice."""
+    volumes, of_the_caption = table.volumes, _unit_of_the_captions(table, file)
+    works = list(_works(table, file))
+    read = [stated for _, _, stated in works]
+    done = volumes.of if before is None else Cut(volumes, before, read).of
     rows: list[JournalRow] = []
-    section = ""
+    for where, text, stated in works:
+        try:
+            qty = done(stated)
+        except DoubtError as doubt:
+            raise ValueError(f"{where}: {doubt}") from None
+        if qty < ZERO:
+            raise ValueError(f"Negative or non-finite KS-6a quantity for {_work(text)!r}: {qty}")
+        if before and not qty:  # the work began on that day or after it
+            continue
+        if of_the_caption:
+            if text["unit"] and not _is_one_unit(text["unit"], of_the_caption):
+                raise ValueError(
+                    f"{where} counts in {text['unit']!r} and the caption of the volume in {of_the_caption!r}"
+                )
+            text["unit"] = of_the_caption
+        rows.append(JournalRow(**text, qty=qty))
+    if before is None:
+        _refuse_volumes_of_the_acts(table, read, acts, file)
+    else:
+        _refuse_lost_volumes(table, read, before, acts, file)
+    return rows
+
+
+def _works(table: JournalTable, file: str) -> Iterator[tuple[str, dict[str, str], dict[int, Decimal]]]:
+    """Each row with a volume: its place for a message, the fields that name the work, and its figures by
+    column. A row takes its section from the heading above unless a column gives it."""
+    column, section = table.columns_of_a_work, ""
     for i in range(table.header.last + 1, len(table.rows)):
         row = table.rows[i]
         if i not in table.works:
@@ -623,24 +495,85 @@ def journal_rows(table: JournalTable, file: str) -> list[JournalRow]:
             continue
         where = f"KS-6a journal {file}, row {row_number(table.rows, i)}"
         text = {kind: cell_at(row, column.get(kind)) for kind in _OF_A_WORK}
-        work = text["code"] or text["position"] or text["name"]
+        work = _work(text)
         if not work:
             raise ValueError(f"{where}: a volume of no named work")
-        stated = {k: _quantity(cell, work) for k in volumes.columns if (cell := table.volume(row, k))}
-        try:
-            qty = volumes.of(stated)
-        except _DoubtError as doubt:
-            raise ValueError(f"{where}: {doubt}") from None
-        if qty < ZERO:
-            raise ValueError(f"Negative or non-finite KS-6a quantity for {work!r}: {qty}")
-        if of_the_caption:
-            if text["unit"] and not _is_one_unit(text["unit"], of_the_caption):
-                raise ValueError(
-                    f"{where} counts in {text['unit']!r} and the caption of the volume in {of_the_caption!r}"
-                )
-            text["unit"] = of_the_caption
-        rows.append(JournalRow(**{**text, "section": text["section"] or section}, qty=qty))
-    return rows
+        cells = {k: cell for k in table.volumes.columns if (cell := table.volume(row, k))}
+        text["section"] = text["section"] or section
+        yield where, text, {k: _quantity(cell, work) for k, cell in cells.items()}
+
+
+def _work(text: Mapping[str, str]) -> str:
+    """How a message names the work of a row."""
+    return text["code"] or text["position"] or text["name"]
+
+
+# «Акт № 7», «КС-2 № 7», «Процентовка 7»: the number in the caption is that of an act.
+_OF_AN_ACT = re.compile(r"\bакт|\bкс ?-? ?2|\bпроцентовк")
+
+
+def _refuse_volumes_of_the_acts(
+    table: JournalTable, read: Sequence[Stated], acts: Sequence[ParsedKS2Act], file: str
+) -> None:
+    """The acts are drawn up from the journal, so it may hold what they bill, and then the same work would
+    count as done before and as billed now. The captions tell it by the month or by the number of the act."""
+    volumes, first = table.volumes, first_to_begin(acts)
+    begun = first.works_since if first else None
+    if first and begun:
+        cut = Cut(volumes, begun, read)
+        if later := sorted(set().union(*map(cut.beyond, read))):
+            # A period from the 26th of one month to the 25th of the next: the journal divides by months.
+            opens = (
+                begun if begun.day == 1 else min((volumes.times[k].start for k in cut.later), default=begun)
+            )
+            raise ValueError(
+                f"KS-6a journal {file} goes on into the time of the acts under check: "
+                f"{_some(volumes, later)}, and the works of act {first.act_id!r} begin on {begun}. Add "
+                f"--ks6a-before {_month_or_day(opens)} to count only what was done earlier, or --ks6a-before "
+                f"{_month_or_day(cut.after(later))} when these acts are not in the journal yet"
+            )
+    numbers = {act_key(act.act_id): act.act_id for act in acts}
+    months = {day.month: act for act in reversed(acts) for day in (act.act_date, act.works_since) if day}
+    no_year = volumes.without_a_year(read)
+    for k in sorted({k for stated in read for k, qty in stated.items() if qty}):
+        time, shown = volumes.times[k], volumes.shown[k]
+        act_id = numbers.get(act_key(time.number)) if time.number else None
+        if act_id and _OF_AN_ACT.search(table.header.captions[k].full):
+            raise ValueError(
+                f"KS-6a journal {file} has the volumes of act {act_id!r}, which is under check, in the column "
+                f"{shown!r}: leave out the columns of the acts under check"
+            )
+        if k in no_year and time.kind == SPAN and (act := months.get(time.start.month)):
+            raise ValueError(
+                f"KS-6a journal {file}: the caption {shown!r} names no year, and the works of act "
+                f"{act.act_id!r} begin on {act.works_since}: write the year into the captions of the months"
+            )
+
+
+def _refuse_lost_volumes(
+    table: JournalTable, read: Sequence[Stated], before: date, acts: Sequence[ParsedKS2Act], file: str
+) -> None:
+    """Work done after the day of --ks6a-before and before the works of the acts under check would be
+    neither among the earlier volumes nor in an act: a slip in the month would let it be paid for twice."""
+    volumes, first = table.volumes, first_to_begin(acts)
+    begun = first.works_since if first else None
+    if first is None or begun is None or begun <= before:
+        return
+    after = [k for k in sorted(Cut(volumes, before, read).later) if volumes.times[k].start < begun]
+    if lost := [k for k in after if any(stated.get(k) for stated in read)]:
+        raise ValueError(
+            f"KS-6a journal {file} has volumes later than --ks6a-before {_month_or_day(before)} and earlier "
+            f"than the acts under check: {_some(volumes, lost)}, and the works of act {first.act_id!r} begin "
+            f"on {begun}. Give --ks6a-before {_month_or_day(begun)}, or add the acts of that time"
+        )
+
+
+def _some(volumes: Volumes, columns: Sequence[int]) -> str:
+    return ", ".join(repr(volumes.shown[k]) for k in columns[:4]) + ", ..." * (len(columns) > 4)
+
+
+def _month_or_day(day: date) -> str:
+    return f"{day:%Y-%m}" if day.day == 1 else day.isoformat()
 
 
 # «Выполнено, 100 м3», «Объём (м2)», «Принято в тоннах», «Выполнено м3».

@@ -72,14 +72,15 @@ def _map_1c_status(verdict: str) -> str:
 
 def _check_parameters(inputs: dict[str, Any] | None) -> dict[str, Any]:
     """What the answer depends on besides the estimate and the acts, inside the sealed body: the code
-    that checked, the KS-6a journal, the acts accepted earlier, a VAT rate given by hand, the day of
-    acceptance the VAT rate was taken on, and the sum above which a person signs."""
+    that checked, the KS-6a journal and the day it was read up to, the acts accepted earlier, a VAT rate
+    given by hand, the day of acceptance the VAT rate was taken on, and the sum above which a person signs."""
     if not inputs:
         return {}
     return {
         "ПараметрыПроверки": {
             "КонтрольнаяСуммаКодаЯдраSHA256": inputs.get("core_sha256", ""),
             "КонтрольнаяСуммаЖурналаКС6аSHA256": inputs.get("ks6a_sha256", ""),
+            "ЖурналКС6аДо": inputs.get("ks6a_before", ""),
             "РанееПринятыеАкты": list(inputs.get("known_prior_act_ids", [])),
             "СтавкаНДСЗаданаВручнуюПроцент": inputs.get("vat_rate_pct", ""),
             "ДатаПриемки": inputs.get("accepted_on", ""),

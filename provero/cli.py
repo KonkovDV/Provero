@@ -21,8 +21,10 @@ Security hygiene:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import re
 import sys
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -30,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from provero import __version__
+from provero.act import ParsedKS2Act, parse_ks2_act_full
 from provero.camel_guard import AutonomyLevel, TaintedValue
 from provero.gge_parser import parse_act_date
 from provero.journal import Journal
@@ -37,6 +40,7 @@ from provero.kernel import ProveroKernel
 from provero.messages_ru import detail_ru
 from provero.model_matches import ModelMatches, load_model_matches
 from provero.onec_bridge import to_1c_protocol
+from provero.order import under_check
 from provero.strict_json import MAX_JSON_BYTES, loads_strict
 from provero.strict_xml import decode_xml_bytes
 from provero.tabular_io import read_estimate_text, read_ks2_text, read_ks6a_file
@@ -154,6 +158,7 @@ def _package_options(command: argparse.ArgumentParser) -> None:
         default=None,
         help="Журнал КС-6а с уже принятыми объёмами, без проверяемых актов: .json, .xlsx, .csv",
     )
+    _journal_day(command)
     command.add_argument(
         "--known-acts",
         nargs="*",
@@ -191,6 +196,15 @@ def _package_options(command: argparse.ArgumentParser) -> None:
         type=Path,
         default=None,
         help="Файл ключа подписи (или переменная окружения PROVERO_SIGNING_KEY)",
+    )
+
+
+def _journal_day(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--ks6a-before",
+        default=None,
+        help="Месяц 2026-01 или день 2026-01-15, с которого начались проверяемые работы. Нужен, когда "
+        "журнал ведут по месяцам и эти работы в нём уже записаны: прошлым считается то, что сделано раньше",
     )
 
 
@@ -297,6 +311,7 @@ def _anonymize_options(anonymize: argparse.ArgumentParser) -> None:
         default=None,
         help="Журнал КС-6а для обезличивания: .json, .xlsx, .csv, .tsv",
     )
+    _journal_day(anonymize)
     anonymize.add_argument(
         "--known-acts",
         nargs="*",
@@ -436,11 +451,41 @@ def _package(args: argparse.Namespace) -> tuple[str, list[str], Journal | None]:
     """The texts of the estimate and of the acts, and the journal: None when nobody spoke of it."""
     gge_xml = read_estimate_text(args.gge)
     ks2_list = [read_ks2_text(p) for p in args.ks2]
+    before = _before(args)
     if args.no_prior_acts and args.ks6a:
         raise ValueError("--no-prior-acts and --ks6a exclude each other")
     if args.no_prior_acts:
         return gge_xml, ks2_list, {}  # stated by the customer: no earlier acts, nothing billed before
-    return gge_xml, ks2_list, read_ks6a_file(args.ks6a) if args.ks6a else None
+    if args.ks6a is None:
+        return gge_xml, ks2_list, None
+    acts = under_check(_readable(ks2_list), args.known_acts or ())
+    return gge_xml, ks2_list, read_ks6a_file(args.ks6a, before=before, acts=acts)
+
+
+def _readable(ks2_list: list[str]) -> list[ParsedKS2Act]:
+    """The acts that can be read: what is wrong with the others the check says itself."""
+    acts = []
+    for text in ks2_list:
+        with contextlib.suppress(ValueError):
+            acts.append(parse_ks2_act_full(text))
+    return acts
+
+
+_A_MONTH = re.compile(r"(\d{4})-(\d\d)|(\d\d)\.(\d{4})")
+
+
+def _before(args: argparse.Namespace) -> date | None:
+    """The day of --ks6a-before; a month stands for its first day."""
+    if args.ks6a_before is None:
+        return None
+    if args.ks6a is None:
+        raise ValueError("--ks6a-before needs the journal: --ks6a")
+    raw = str(args.ks6a_before).strip()
+    month = _A_MONTH.fullmatch(raw)
+    with contextlib.suppress(ValueError):
+        day = f"{month[1] or month[4]}-{month[2] or month[3]}-01" if month else raw
+        return parse_act_date(day, "--ks6a-before")
+    raise ValueError(f"--ks6a-before takes a month or a day, not {raw!r}")
 
 
 def run_audit(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -489,6 +534,7 @@ def run_audit(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]
         if args.model_matches
         else None,
         accepted_on=parse_act_date(args.accepted_on, "--accepted-on") if args.accepted_on else None,
+        ks6a_before=_before(args),
     )
     return report, to_1c_protocol(report, signing_key=sign_key)
 
@@ -584,6 +630,7 @@ def _anonymize(args: argparse.Namespace) -> int:
         out_dir=args.out_dir,
         ks6a_path=args.ks6a,
         known_acts=args.known_acts,
+        ks6a_before=_before(args),
     )
     _emit(
         {

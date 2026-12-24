@@ -15,8 +15,11 @@ do not load them.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
+from provero.act import ParsedKS2Act
 from provero.journal import Journal, JournalRow, journal_of_json
 from provero.strict_json import loads_strict
 from provero.strict_xml import decode_xml_bytes
@@ -74,17 +77,29 @@ def tabular_ks2_to_xml(path: Path, act_id: str | None = None) -> str:
     return act_xml(find_act_table(read_sheets(path), path.name), path.name, act_id or "")
 
 
-def load_tabular_ks6a(path: Path) -> list[JournalRow]:
+def load_tabular_ks6a(
+    path: Path, *, before: date | None = None, acts: Sequence[ParsedKS2Act] = ()
+) -> list[JournalRow]:
     """The rows of a KS-6a journal laid out as a table. Hidden rows are looked at too: a volume left
-    out would let the same work be paid for twice."""
+    out would let the same work be paid for twice. `before` and `acts` are of `journal_rows`."""
     from provero.journal_table import find_journal_table, journal_rows
     from provero.spreadsheet import read_sheets
 
-    return journal_rows(find_journal_table(read_sheets(path, hidden=True), path.name), path.name)
+    table = find_journal_table(read_sheets(path, hidden=True), path.name)
+    return journal_rows(table, path.name, before=before, acts=acts)
 
 
-def read_ks6a_file(path: Path) -> Journal:
-    """A KS-6a journal from a file: a table, or JSON with volumes by work or with rows."""
+def read_ks6a_file(path: Path, *, before: date | None = None, acts: Sequence[ParsedKS2Act] = ()) -> Journal:
+    """A KS-6a journal from a file: a table, or JSON with volumes by work or with rows. JSON states one
+    volume a work, so nothing in it tells what was done before a day."""
     if path.suffix.lower() in TABLE_SUFFIXES:
-        return load_tabular_ks6a(path)
-    return journal_of_json(loads_strict(path.read_text(encoding="utf-8"), exact_fractions=True))
+        return load_tabular_ks6a(path, before=before, acts=acts)
+    if before is not None:
+        raise no_months(path.name)
+    return journal_of_json(loads_strict(path.read_text(encoding="utf-8-sig"), exact_fractions=True))
+
+
+def no_months(file: str) -> ValueError:
+    return ValueError(
+        f"KS-6a journal {file} states one volume a work and no months: --ks6a-before is for a table"
+    )

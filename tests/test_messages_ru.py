@@ -118,9 +118,14 @@ IN_BRACES = {
         "_COLUMNS[kind][1]": "cost",
     },
     "journal_table.py": {
-        "apart": "'Кол-во' is 1000 and the other columns come to 200",
+        "act.works_since": "2025-09-01",
+        "begun": "2025-09-01",
         "doubt": "'Кол-во' is 1000 and the other columns come to 200: name what it is of",
         "where": "KS-6a journal журнал.csv, row 7",
+    },
+    "journal_volumes.py": {
+        "apart": "'Кол-во' is 1000 and the other columns come to 200",
+        "self.day": "2025-09-01",
     },
     "lot.py": {
         "rates.day": "2026-12-23",

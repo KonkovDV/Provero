@@ -31,6 +31,7 @@ import xml.etree.ElementTree as ET  # nosec B405
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -57,7 +58,7 @@ from provero.journal import Journal, JournalRow, journal_of_json
 from provero.journal_table import find_journal_table, journal_rows
 from provero.keys import act_key
 from provero.masking import ACT, Masker, is_inn, is_sum_alone, number
-from provero.order import in_order_of_events, number_order
+from provero.order import in_order_of_events, number_order, under_check
 from provero.spreadsheet import (
     Rows,
     Sheet,
@@ -76,7 +77,7 @@ from provero.table_layout import (
     is_figure,
     signer_label_cell,
 )
-from provero.tabular_io import TABLE_SUFFIXES, read_estimate_text
+from provero.tabular_io import TABLE_SUFFIXES, no_months, read_estimate_text
 
 # ---- XML ---------------------------------------------------------------------------------------------------
 
@@ -206,14 +207,18 @@ def _read_act(name: str, raw: bytes) -> _Act:
     raise ValueError(f"Unsupported KS-2 anonymization format {suffix!r} (supported: .xml, .csv, .tsv, .xlsx)")
 
 
-def _read_journal(name: str, raw: bytes) -> tuple[list[JournalRow] | None, Journal]:
+def _read_journal(
+    name: str, raw: bytes, *, before: date | None = None, acts: Sequence[ParsedKS2Act] = ()
+) -> tuple[list[JournalRow] | None, Journal]:
     """The rows of a journal, unless the file is JSON, and the journal as the check reads it."""
     suffix = Path(name).suffix
     if suffix.lower() == ".json":
-        return None, journal_of_json(loads_strict(raw.decode("utf-8"), exact_fractions=True))
+        if before is not None:
+            raise no_months(name)
+        return None, journal_of_json(loads_strict(raw.decode("utf-8-sig"), exact_fractions=True))
     if suffix.lower() in TABLE_SUFFIXES:
         sheets = read_xlsx_sheets(raw, hidden=True) if suffix.lower() == ".xlsx" else [parse_csv(raw)[0]]
-        rows = journal_rows(find_journal_table(sheets, name), name)
+        rows = journal_rows(find_journal_table(sheets, name), name, before=before, acts=acts)
         return rows, rows
     raise ValueError(
         f"Unsupported KS-6a anonymization format {suffix!r} (supported: .json, .csv, .tsv, .xlsx)"
@@ -590,8 +595,12 @@ class ConstructionAnonymizer(Masker):
         out_dir: Path,
         ks6a_path: Path | None = None,
         known_acts: Sequence[str] = (),
+        ks6a_before: date | None = None,
     ) -> AnonymizeStats:
-        """Anonymize an estimate, its acts and an optional KS-6a journal into `out_dir`."""
+        """Anonymize an estimate, its acts and an optional KS-6a journal into `out_dir`.
+
+        The copy of a journal has one volume a work and no months, so what belongs to the checked acts is
+        left out here: `ks6a_before` is the day of `--ks6a-before`."""
         # Every file is hidden before the first is written: a refusal leaves no half of a package.
         # The copy of a table is the XML the check makes of it: the rows of the table and nothing else.
         suffix = ".gge" if gge_path.suffix.lower() == ".gge" else ".xml"
@@ -605,7 +614,11 @@ class ConstructionAnonymizer(Masker):
         copies_of_acts = [_read_act(name, text.encode("utf-8")) for _, name, text in copies[1:]]
         journal = journal_copy = None
         if ks6a_path is not None:
-            rows, journal = _read_journal(ks6a_path.name, raw := ks6a_path.read_bytes())
+            read = [act.read for act in acts if isinstance(act.read, ParsedKS2Act)]
+            billing = under_check(read, known_acts)
+            rows, journal = _read_journal(
+                ks6a_path.name, raw := ks6a_path.read_bytes(), before=ks6a_before, acts=billing
+            )
             if rows is None:
                 name, text = "ks6a.json", self.anonymize_ks6a_json_str(raw.decode("utf-8"))
             else:

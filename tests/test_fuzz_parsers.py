@@ -259,13 +259,24 @@ def _signed_protocol() -> bytes:
     return json.dumps(protocol, ensure_ascii=False).encode("utf-8")
 
 
+def _said(protocol: bytes) -> dict[str, Any]:
+    """What a protocol says. A space between two fields is not part of it, nor is a capital letter in a
+    checksum: neither changes a value."""
+    seals = ("КонтрольнаяСуммаПротоколаSHA256", "ПодписьHMACSHA256")
+    said: dict[str, Any] = json.loads(protocol)
+    return said | {name: said[name].lower() for name in seals}
+
+
 def test_notary_reports_damaged_protocols_without_raising() -> None:
     rng = random.Random(SEED + 3)
     protocol = _signed_protocol()
-    assert verify_1c_protocol_independently(protocol, signing_key=b"fuzz-key", require_hmac=True).ok
+    respelled = json.dumps(json.loads(protocol), ensure_ascii=False, indent=1).encode("utf-8")
+    assert respelled != protocol and _said(respelled) == _said(protocol)
+    for genuine in (protocol, respelled):
+        assert verify_1c_protocol_independently(genuine, signing_key=b"fuzz-key", require_hmac=True).ok
     for blob in mutations(protocol, rng):
         result = verify_1c_protocol_independently(blob, signing_key=b"fuzz-key", require_hmac=True)
-        assert blob == protocol or not result.ok, "a damaged protocol must not verify"
+        assert not result.ok or _said(blob) == _said(protocol), "a changed protocol must not verify"
 
 
 def test_cli_answers_a_damaged_workbook_with_a_message(tmp_path: Path, capsys: Any) -> None:

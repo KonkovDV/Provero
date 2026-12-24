@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import random
+from collections import Counter
 from collections.abc import Iterable
 from decimal import Decimal, getcontext
 from pathlib import Path
@@ -21,9 +22,12 @@ import pytest
 from provero import lot
 from provero.act import parse_ks2_act_full
 from provero.audit import AuditFinding, ConstructionAuditResult, NotChecked, audit_construction_package
+from provero.estimate import parse_estimate_full
 from provero.rules import RULES
+from provero.unit_normalizer import parse_unit
 from reliability_lab import properties
 from reliability_lab.oracle import disagreements
+from reliability_lab.packages import random_package
 from reliability_lab.properties import (
     contract_violations,
     line_money_violations,
@@ -424,6 +428,26 @@ def test_random_packages_agree_with_the_reference_model() -> None:
     # Every rule is met but two that stop a package before anything is counted (an unreadable journal,
     # a package without acts): there is nothing there for a second calculation to compare.
     assert set(suite["packages_by_finding_type"]) == set(RULES) - {"MALFORMED_KS6A", "EMPTY_PACKAGE"}
+
+
+def test_a_journal_with_the_acts_in_it_agrees_with_the_reference_model() -> None:
+    # The same packages with the journal of a later day: it holds the volumes of the acts as well.
+    told: Counter[bool] = Counter()
+    for seed in range(120):
+        package = random_package(random.Random(f"late/{seed}"))
+        acts, settings = list(package.acts), package.settings()
+        first = audit_construction_package(package.estimate, acts, **settings)
+        items = parse_estimate_full(package.estimate).items if first.volumes else {}
+        settings["prior_ks6a_cumulative"] = {
+            key: volume / parse_unit(items[key].unit).scale_to_base
+            for key, volume in first.volumes.items()
+            if volume > 0
+        }
+        late = audit_construction_package(package.estimate, acts, **settings)
+        if late.verdict != "BLOCKED_MALFORMED":
+            assert disagreements(package.estimate, acts, late, **settings) == []
+            told[late.ks6a_may_hold_the_acts] += 1
+    assert told[True] > 40 and told[False] > 20  # of 120
 
 
 def test_the_suite_reports_a_core_that_is_wrong(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -874,7 +874,7 @@ class Checker:
             page.set_input_files("#acts", [str(path) for path in acts])
             page.set_input_files("#journal", [str(earlier)] if earlier else [])
             page.set_checked("input[name=no_prior_acts]", earlier is None)
-            for field in ("known_acts", "vat_rate", "accepted_on"):
+            for field in ("known_acts", "vat_rate", "accepted_on", "ks6a_before"):
                 page.fill(f"#{field}", more.get(field, ""))
             want = self.demo_run(
                 page,

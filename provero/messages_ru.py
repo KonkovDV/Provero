@@ -640,6 +640,60 @@ _RULES: tuple[_Wording, ...] = tuple(
             "{file}, строка {row}: {reason}",
         ),
         (
+            rf"^(?P<column>{_Q}) names no year, and it takes one to tell what was done before (?P<day>\S+)$",
+            "заголовок {column} не называет год, и не видно, сделано ли это до {day}. Допишите год в заголовки "
+            "месяцев",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?): the caption (?P<column>.+) names no year, and the works of act "
+            rf"(?P<act>{_Q}) begin on (?P<day>\S+): write the year into the captions of the months$",
+            "в журнале КС-6а {file} заголовок {column} не называет год, а работы акта {act} начались {day}. "
+            "Допишите год в заголовки месяцев: иначе не видно, вошли ли в журнал сами проверяемые акты",
+        ),
+        (
+            rf"^KS-6a journal (?P<file>.+?) has the volumes of act (?P<act>{_Q}), which is under check, in the "
+            rf"column (?P<column>{_Q}): leave out the columns of the acts under check$",
+            "в журнале КС-6а {file} уже есть объёмы проверяемого акта {act}: графа {column}. Передайте журнал "
+            "без граф проверяемых актов, иначе их объёмы посчитаются дважды",
+        ),
+        (
+            rf"^(?P<column>{_Q}) is (?P<own>{_NUM}), and no column tells how much of it was done before "
+            r"(?P<day>\S+)$",
+            "в графе {column} стоит {own}, и по графам не видно, сколько из этого сделано до {day}. Разделите "
+            "объём по месяцам или дайте журнал на этот день",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) goes on into the time of the acts under check: (?P<columns>.+), and "
+            rf"the works of act (?P<act>{_Q}) begin on (?P<day>\S+)\. Add --ks6a-before (?P<before>\S+) to count "
+            r"only what was done earlier, or --ks6a-before (?P<after>\S+) when these acts are not in the journal "
+            r"yet$",
+            "в журнале КС-6а {file} есть объёмы за время проверяемых актов: {columns}. Работы акта {act} "
+            "начались {day}. Если эти объёмы и есть работы проверяемых актов, добавьте ключ --ks6a-before "
+            "{before}: программа возьмёт сделанное раньше. Если проверяемых актов в журнале нет, добавьте "
+            "--ks6a-before {after}",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) has volumes later than --ks6a-before (?P<before>\S+) and earlier than "
+            rf"the acts under check: (?P<columns>.+), and the works of act (?P<act>{_Q}) begin on (?P<day>\S+)\. "
+            r"Give --ks6a-before (?P<after>\S+), or add the acts of that time$",
+            "в журнале КС-6а {file} есть объёмы позже ключа --ks6a-before {before} и раньше проверяемых актов: "
+            "{columns}. Работы акта {act} начались {day}, и эти объёмы не попали бы ни в прошлые, ни в "
+            "проверяемые. Укажите --ks6a-before {after} или добавьте акты за это время",
+        ),
+        (
+            r"^KS-6a journal (?P<file>.+?) states one volume a work and no months: --ks6a-before is for a table$",
+            "в журнале КС-6а {file} у каждой работы один объём, месяцев в нём нет. Ключ --ks6a-before нужен "
+            "журналу в таблице, с графами по месяцам",
+        ),
+        (
+            rf"^--ks6a-before takes a month or a day, not (?P<raw>{_Q})$",
+            "ключу --ks6a-before нужен месяц (2026-01) или день (2026-01-15), а стоит {raw}",
+        ),
+        (
+            r"^--ks6a-before needs the journal: --ks6a$",
+            "ключ --ks6a-before делит журнал КС-6а по дню: добавьте сам журнал ключом --ks6a",
+        ),
+        (
             rf"^the captions (?P<column>{_Q}) and (?P<columns>{_Q}) do not tell whether one volume is inside "
             r"the other$",
             "из заголовков {column} и {columns} не видно, входит ли один объём в другой. Допишите в них сроки "
