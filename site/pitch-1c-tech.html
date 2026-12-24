@@ -63,11 +63,11 @@ scripts: pitch.js
           <table class="tbl">
             <thead><tr><th scope="col">Объект 1С</th><th scope="col">Что делает</th><th scope="col">Срок</th></tr></thead>
             <tbody>
-              <tr><td>Общий модуль приёма протокола</td><td>Проверяет код HMAC, смету, номер и сумму акта. Разрешает оплату только этого акта</td><td><span class="state state-done">готов</span></td></tr>
+              <tr><td>Общий модуль приёма протокола</td><td>Проверяет код HMAC, смету договора, номер и сумму акта, список принятых. Разрешает оплату только этого акта</td><td><span class="state state-done">готов</span></td></tr>
               <tr><td>Общий модуль жребия</td><td>По курсам валют из базы 1С выбирает позиции для обмера и проверяет чужой жребий</td><td><span class="state state-done">готов</span></td></tr>
               <tr><td>Команда «Проверить акт»</td><td>В документе «Акт о приёмке выполненных работ от подрядчика» выгружает акт, смету и объёмы КС-6а, запускает проверку и загружает протокол</td><td><span class="state state-plan">2027 год</span></td></tr>
               <tr><td>Регистр сведений протоколов</td><td>Хранит вывод по акту, суммы, SHA-256 сметы и акта, дату проверки</td><td><span class="state state-plan">2027 год</span></td></tr>
-              <tr><td>Согласование заявки на расходование денежных средств</td><td>Пропускает оплату, если в протоколе есть этот акт и эта сумма. Остальное отдаёт контролёру</td><td><span class="state state-plan">2027 год</span></td></tr>
+              <tr><td>Согласование заявки на расходование денежных средств</td><td>Передаёт модулю акт, смету договора и список принятых актов. Оплату, которую он закрыл, отдаёт контролёру</td><td><span class="state state-plan">2027 год</span></td></tr>
               <tr><td>Ключ и запуск программы</td><td>Ключ лежит в безопасном хранилище БСП, программа запускается через профиль безопасности, безопасный режим остаётся включённым</td><td><span class="state state-plan">2027 год</span></td></tr>
               <tr><td>Поставка</td><td>Расширение вида «Дополнение», типовая конфигурация остаётся на поддержке. После первого пилота — «1С:Совместимо»</td><td><span class="state state-plan">2027 год</span></td></tr>
             </tbody>
@@ -80,7 +80,7 @@ scripts: pitch.js
 
     <section class="slide" data-slide="3">
       <div class="slide-top"><span>Техническое приложение: протокол</span><span>3</span></div>
-      <h2 class="slide-title">1С платит только тот акт, который назван в протоколе,<br> и только на ту же сумму</h2>
+      <h2 class="slide-title">1С платит только тот акт, который проверен:<br> по той же смете и на ту же сумму</h2>
       <div class="slide-body">
         <div class="cols-2">
           <div>
@@ -102,9 +102,9 @@ scripts: pitch.js
                 <table class="tbl">
                   <thead><tr><th scope="col">Что пришло</th><th scope="col">Ответ</th></tr></thead>
                   <tbody>
-                    <tr><td>Протокол «можно платить», акт и сумма те же</td><td><span class="state state-done">оплата разрешена</span></td></tr>
-                    <tr><td>Другой акт или другая сумма</td><td><span class="state state-stop">оплата закрыта</span></td></tr>
-                    <tr><td>Акт в вызове пропущен</td><td><span class="state state-stop">оплата закрыта</span></td></tr>
+                    <tr><td>Протокол «можно платить», всё сошлось</td><td><span class="state state-done">оплата разрешена</span></td></tr>
+                    <tr><td>Другой акт, другая сумма или другой договор</td><td><span class="state state-stop">оплата закрыта</span></td></tr>
+                    <tr><td>После проверки приняли ещё один акт</td><td><span class="state state-stop">проверить заново</span></td></tr>
                     <tr><td>Протокол «остановить»</td><td><span class="state state-stop">оплата закрыта</span></td></tr>
                     <tr><td>Протокол правили после проверки или код пересчитали чужим ключом</td><td><span class="state state-stop">протокол отклонён</span></td></tr>
                   </tbody>

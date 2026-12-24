@@ -8,7 +8,8 @@ Security & integrity guarantees:
 - Distinct status mapping preserving overpayment vs malformed vs security vs HITL.
 - Anti-replay metadata: unique `ИдентификаторПротокола` (UUID4 nonce) and `ДатаФормированияUTC`.
 - Bound to its documents (format v2): SHA-256 of the estimate, and for every checked act its number,
-  date, sums and SHA-256, so a protocol issued for one act cannot unlock the payment of another.
+  date, sums and SHA-256, so a protocol issued for one act cannot unlock the payment of another. The
+  SHA-256 of the files themselves stand beside: 1C counts them for the files it keeps with a document.
 - Rejects empty HMAC keys (`b""`); seals payload with SHA-256 + optional/required HMAC-SHA256.
 - `verify_1c_protocol()` verifies integrity, HMAC signature, and optional freshness window.
 """
@@ -124,6 +125,9 @@ def to_1c_protocol(
         )
 
     matches = kernel_report.get("model_matches") or {}
+    files = kernel_report.get("files") or []
+    of_act = {file["text_sha256"]: file["sha256"] for file in files if file["kind"] == "act"}
+    one_of = {file["kind"]: file["sha256"] for file in files if file["kind"] != "act"}
     acts = [
         {
             "НомерАкта": a["act_id"],
@@ -133,6 +137,7 @@ def to_1c_protocol(
             "СуммаНДСРуб": a["vat_rub"],
             "СуммаСНДСРуб": a["gross_rub"],
             "КонтрольнаяСуммаАктаSHA256": a["sha256"],
+            "КонтрольнаяСуммаФайлаSHA256": of_act.get(a["sha256"], ""),
         }
         for a in audit.get("checked_acts", [])
     ]
@@ -141,6 +146,8 @@ def to_1c_protocol(
         "ВерсияПрограммы": __version__,
         # What the verdict is about: a protocol for one act cannot unlock the payment of another.
         "КонтрольнаяСуммаСметыSHA256": audit.get("estimate_sha256", ""),
+        "КонтрольнаяСуммаФайлаСметыSHA256": one_of.get("estimate", ""),
+        "КонтрольнаяСуммаФайлаЖурналаSHA256": one_of.get("journal", ""),
         "ПроверенныеАкты": acts,
         # Fail closed: a report without the field does not claim that the journal was given.
         "ЖурналКС6аПередан": bool(audit.get("prior_volumes_known", False)),

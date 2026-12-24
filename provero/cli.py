@@ -29,7 +29,7 @@ import sys
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from provero import __version__
 from provero.act import ParsedKS2Act, parse_ks2_act_full
@@ -42,8 +42,8 @@ from provero.model_matches import ModelMatches, load_model_matches
 from provero.onec_bridge import to_1c_protocol
 from provero.order import under_check
 from provero.strict_json import MAX_JSON_BYTES, loads_strict
-from provero.strict_xml import decode_xml_bytes
-from provero.tabular_io import read_estimate_text, read_ks2_text, read_ks6a_file
+from provero.strict_xml import decode_xml_bytes, text_sha256
+from provero.tabular_io import Document, read_estimate_text, read_ks2_text, read_ks6a_file
 from provero.wdl import VerificationLevel, WDLContract
 
 if TYPE_CHECKING:
@@ -468,19 +468,41 @@ def _verify_lot_options(verify: argparse.ArgumentParser) -> None:
 # --- the commands -------------------------------------------------------------------------------------------
 
 
-def _package(args: argparse.Namespace) -> tuple[str, list[str], Journal | None]:
-    """The texts of the estimate and of the acts, and the journal: None when nobody spoke of it."""
-    gge_xml = read_estimate_text(args.gge)
-    ks2_list = [read_ks2_text(p) for p in args.ks2]
+class _Package(NamedTuple):
+    """What the options name: the texts of the estimate and of the acts, the journal (None when nobody
+    spoke of it), and the files all of it was read from, for `run_construction_audit`."""
+
+    estimate: str
+    acts: list[str]
+    journal: Journal | None
+    files: list[dict[str, str]]
+
+
+def _package(args: argparse.Namespace) -> _Package:
     before = _before(args)
     if args.no_prior_acts and args.ks6a:
         raise ValueError("--no-prior-acts and --ks6a exclude each other")
-    if args.no_prior_acts:
-        return gge_xml, ks2_list, {}  # stated by the customer: no earlier acts, nothing billed before
+    document = Document.at(args.gge)
+    estimate = read_estimate_text(document)
+    files, acts = [_file("estimate", document, estimate)], []
+    for path in args.ks2:
+        document = Document.at(path)
+        acts.append(read_ks2_text(document))
+        files.append(_file("act", document, acts[-1]))
+    if args.no_prior_acts:  # stated by the customer: no earlier acts, nothing billed before
+        return _Package(estimate, acts, {}, files)
     if args.ks6a is None:
-        return gge_xml, ks2_list, None
-    acts = under_check(_readable(ks2_list), args.known_acts or ())
-    return gge_xml, ks2_list, read_ks6a_file(args.ks6a, before=before, acts=acts)
+        return _Package(estimate, acts, None, files)
+    document = Document.at(args.ks6a)
+    billing = under_check(_readable(acts), args.known_acts or ())
+    journal = read_ks6a_file(document, before=before, acts=billing)
+    return _Package(estimate, acts, journal, [*files, _file("journal", document)])
+
+
+def _file(kind: str, document: Document, text: str = "") -> dict[str, str]:
+    """A file as the report names it: its own checksum, and that of the text the core read out of it."""
+    read = text_sha256(text) if text else ""
+    return {"kind": kind, "name": document.name, "sha256": document.sha256, "text_sha256": read}
 
 
 def _readable(ks2_list: list[str]) -> list[ParsedKS2Act]:
@@ -511,7 +533,7 @@ def _before(args: argparse.Namespace) -> date | None:
 
 def run_audit(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
     """The check the options describe: the report of the kernel and the protocol for 1C made from it."""
-    gge_xml, ks2_list, prior_ks6a = _package(args)
+    package = _package(args)
     supp_text = args.supplement.read_text(encoding="utf-8") if args.supplement else ""
     proposed_iban: TaintedValue | None = None
     if args.iban is not None:
@@ -543,19 +565,20 @@ def run_audit(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]
     )
     report = kernel.run_construction_audit(
         contract=contract,
-        gge_xml=gge_xml,
-        ks2_acts_xml=ks2_list,
-        prior_ks6a_cumulative=prior_ks6a,
+        gge_xml=package.estimate,
+        ks2_acts_xml=package.acts,
+        prior_ks6a_cumulative=package.journal,
         untrusted_supplement_text=supp_text,
         proposed_payment_iban=proposed_iban,
         payment_amount_rub=None,
         known_prior_act_ids=set(args.known_acts) if args.known_acts else None,
         vat_rate_pct=_parse_optional_decimal(args.vat_rate, "--vat-rate"),
-        model_matches=_load_matches(args.model_matches, gge_xml, ks2_list, sign_key)
+        model_matches=_load_matches(args.model_matches, package.estimate, package.acts, sign_key)
         if args.model_matches
         else None,
         accepted_on=parse_act_date(args.accepted_on, "--accepted-on") if args.accepted_on else None,
         ks6a_before=_before(args),
+        files=package.files,
     )
     return report, to_1c_protocol(report, signing_key=sign_key)
 
@@ -717,15 +740,15 @@ def _emit_notary(answer: NotaryCheckResult, says: str = "") -> int:
 def _lot(args: argparse.Namespace) -> int:
     from provero.lot import make_list, read_lot
 
-    gge_xml, ks2_list, journal = _package(args)
+    package = _package(args)
     matches = None
     if args.model_matches:
         key = _resolve_signing_key(args.signing_key_file)
-        matches = _load_matches(args.model_matches, gge_xml, ks2_list, key).confirmed
+        matches = _load_matches(args.model_matches, package.estimate, package.acts, key).confirmed
     lot = make_list(
-        gge_xml,
-        ks2_list,
-        journal,
+        package.estimate,
+        package.acts,
+        package.journal,
         registered=parse_act_date(args.registered, "--registered") if args.registered else date.today(),
         limit_rub=_parse_optional_decimal(args.loss_limit, "--loss-limit"),
         measurements=args.measurements,

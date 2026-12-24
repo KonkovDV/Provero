@@ -9,6 +9,7 @@ and a test of a contract should not need one either.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from decimal import Decimal
@@ -95,6 +96,8 @@ DEMO = (
 )
 DEMO += ("--ks6a", str(EXAMPLES / "ks6a_prior.json"))
 CLEAN = ("--gge", str(EXAMPLES / "simple_estimate_sections.xml"), "--ks2", str(EXAMPLES / "ks2_from_1c.xlsx"))
+TABLES = ("--gge", str(EXAMPLES / "contract_estimate.xlsx"), "--ks2", str(EXAMPLES / "contract_ks2.xlsx"))
+TABLES += ("--ks6a", str(EXAMPLES / "contract_ks6a.xlsx"))
 
 
 @pytest.mark.parametrize("package", [DEMO, CLEAN], ids=["blocked", "clean"])
@@ -108,6 +111,25 @@ def test_1c_protocol_matches_its_schema(
         monkeypatch.delenv("PROVERO_SIGNING_KEY", raising=False)
     protocol = _run(tmp_path, "audit", *package, "--format", "1c-json")
     assert validate(protocol, _schema("1c_protocol.schema.json")) == []
+
+
+@pytest.mark.parametrize("package", [DEMO, CLEAN, TABLES], ids=["blocked", "clean", "tables"])
+def test_every_file_of_a_check_is_named_by_its_own_checksum(tmp_path: Path, package: tuple[str, ...]) -> None:
+    given = {name: Path(path) for name, path in zip(package[::2], package[1::2], strict=True)}
+    kinds = {"--gge": "estimate", "--ks2": "act", "--ks6a": "journal"}
+    sums = {kinds[name]: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in given.items()}
+    report = _run(tmp_path, "audit", *package)
+    assert {file["kind"]: (file["name"], file["sha256"]) for file in report["files"]} == {
+        kinds[name]: (path.name, sums[kinds[name]]) for name, path in given.items()
+    }
+    protocol = _run(tmp_path, "audit", *package, "--format", "1c-json")
+    assert protocol["КонтрольнаяСуммаФайлаСметыSHA256"] == sums["estimate"]
+    assert protocol["КонтрольнаяСуммаФайлаЖурналаSHA256"] == sums.get("journal", "")
+    [act] = protocol["ПроверенныеАкты"]
+    assert act["КонтрольнаяСуммаФайлаSHA256"] == sums["act"]
+    # An XML in UTF-8 is read as it is, a table is read into a text of its own.
+    of_text = {protocol["КонтрольнаяСуммаСметыSHA256"], act["КонтрольнаяСуммаАктаSHA256"]}
+    assert of_text.isdisjoint(sums.values()) == (package is TABLES)
 
 
 @pytest.mark.parametrize("package", [DEMO, CLEAN], ids=["blocked", "clean"])

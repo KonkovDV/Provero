@@ -31,11 +31,12 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Context, Decimal, InvalidOperation
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import zipfile
+
+    from provero.tabular_io import File
 
 # csv, zipfile and zlib are imported where a table is read: an act in XML, the usual case from 1C,
 # does not load them.
@@ -182,16 +183,16 @@ def parse_csv(raw: bytes) -> tuple[Sheet, str]:
     return rows, separator
 
 
-def read_csv_rows(path: Path) -> Sheet:
+def read_csv_rows(file: File) -> Sheet:
     """The rows of a CSV or TSV file that are not empty (`;`, `,` or a tab; UTF-8 or cp1251)."""
-    return parse_csv(path.read_bytes())[0]
+    return parse_csv(file.read_bytes())[0]
 
 
-def read_sheets(path: Path, *, hidden: bool = False) -> list[Sheet]:
+def read_sheets(file: File, *, hidden: bool = False) -> list[Sheet]:
     """The tables of a file: every visible sheet of a workbook, or the one table of a CSV or TSV file."""
-    if path.suffix.lower() == ".xlsx":
-        return read_xlsx_sheets(path, hidden=hidden)
-    return [read_csv_rows(path)]
+    if file.suffix.lower() == ".xlsx":
+        return read_xlsx_sheets(file, hidden=hidden)
+    return [read_csv_rows(file)]
 
 
 # ---- The archive of a workbook -------------------------------------------------------------------------
@@ -239,8 +240,8 @@ class _Book:
     day_zero: date = date(1899, 12, 30)
 
 
-def read_xlsx_sheets(source: Path | bytes, *, hidden: bool = False) -> list[Sheet]:
-    """The visible worksheets of an .xlsx workbook (a path or its bytes), read under streaming byte
+def read_xlsx_sheets(source: File | bytes, *, hidden: bool = False) -> list[Sheet]:
+    """The visible worksheets of an .xlsx workbook (a file or its bytes), read under streaming byte
     limits. Hidden rows and columns are left out, or with `hidden` kept and named by the sheet."""
     raw = source if isinstance(source, bytes) else source.read_bytes()
     name = "workbook" if isinstance(source, bytes) else source.name
@@ -648,7 +649,7 @@ def _prints_other_digits(number_format: str, value: str) -> bool:
     return not _SHOWS_VALUE.search(section[1])
 
 
-def read_xlsx_rows(source: Path | bytes) -> Sheet:
-    """Read first non-empty worksheet of an .xlsx workbook (a path or its bytes)."""
+def read_xlsx_rows(source: File | bytes) -> Sheet:
+    """Read first non-empty worksheet of an .xlsx workbook (a file or its bytes)."""
     sheets = read_xlsx_sheets(source)
     return sheets[0] if sheets else Sheet()

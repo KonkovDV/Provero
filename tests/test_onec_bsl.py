@@ -46,12 +46,14 @@ ESTIMATE = (
 )
 
 
-def _act(act_id: str, price: str, detail_name: str = "Бетонная подготовка", date: str = "") -> str:
-    total = (Decimal("10") * Decimal(price)).quantize(Decimal("0.01"))
+def _act(
+    act_id: str, price: str, detail_name: str = "Бетонная подготовка", date: str = "", qty: str = "10"
+) -> str:
+    total = (Decimal(qty) * Decimal(price)).quantize(Decimal("0.01"))
     dated = f' date="{date}"' if date else ""
     return (
         f'<KS2Act actId="{act_id}"{dated}><Line lineNo="1" code="ГЭСН 06-01-001-01" name="{detail_name}" unit="м3" '
-        f'grade="B7,5" qty="10" unitPrice="{price}" total="{total}"/></KS2Act>'
+        f'grade="B7,5" qty="{qty}" unitPrice="{price}" total="{total}"/></KS2Act>'
     )
 
 
@@ -88,9 +90,23 @@ def _reseal(protocol: dict[str, Any], key: str | None) -> dict[str, Any]:
     return body
 
 
+def _to_pay(protocol: dict[str, Any], at: int = 0, **changed: Any) -> dict[str, Any]:
+    """What 1C says of the act it is about to pay: here an act of the protocol, of the same contract, with
+    nothing accepted since the check. `...` takes a field out."""
+    act = protocol["ПроверенныеАкты"][at]
+    said = {
+        "Номер": act["НомерАкта"],
+        "Сумма": float(act["СуммаСНДСРуб"] or act["СуммаБезНДСРуб"]),
+        "СметаSHA256": protocol["КонтрольнаяСуммаСметыSHA256"],
+        "ПринятыеАкты": protocol["ПараметрыПроверки"]["РанееПринятыеАкты"],
+        **changed,
+    }
+    return {field: value for field, value in said.items() if value is not ...}
+
+
 def _run(tmp_path: Path, cases: list[dict[str, Any]]) -> dict[str, tuple[str, str, str]]:
     """The answers of the module to the files of the cases: a `protocol`, a `text` as it is, or a `file`
-    that is there already."""
+    that is there already; with a `key` and an `act` to pay, or without."""
     module = tmp_path / "provero_client.os"
     shutil.copyfile(ROOT / "integrations" / "1c" / "provero_client.bsl", module)
     listing = []
@@ -126,9 +142,8 @@ def _run(tmp_path: Path, cases: list[dict[str, Any]]) -> dict[str, tuple[str, st
 def test_the_1c_module_accepts_genuine_protocols_and_refuses_the_rest(tmp_path: Path) -> None:
     clean = _protocol(_act("KS2-11", "5000.00"))
     blocked = _protocol(_act("KS2-12", "6500.00", detail_name="Бетон «особый» \\ ё 🧱\tтаб"))
-    act = clean["ПроверенныеАкты"][0]
-    gross = float(act["СуммаСНДСРуб"] or act["СуммаБезНДСРуб"])
-    net = float(act["СуммаБезНДСРуб"])
+    due = _to_pay(clean)
+    net = float(clean["ПроверенныеАкты"][0]["СуммаБезНДСРуб"])
     forged = dict(clean, ИдентификаторОбъекта="OBJ-OTHER")  # changed after sealing
     blocked_forged = _reseal(
         dict(blocked, ВнутреннийВердикт="VERIFIED", СтатусВерификации="ПровереноБезРасхождений"), None
@@ -141,47 +156,19 @@ def test_the_1c_module_accepts_genuine_protocols_and_refuses_the_rest(tmp_path: 
     )
 
     cases = [
-        {"name": "verified_gross", "protocol": clean, "key": KEY, "act_number": "KS2-11", "act_sum": gross},
-        {"name": "verified_net", "protocol": clean, "key": KEY, "act_number": "KS2-11", "act_sum": net},
-        {"name": "verified_no_act", "protocol": clean, "key": KEY, "act_number": "", "act_sum": 0},
-        {
-            "name": "verified_other_act",
-            "protocol": clean,
-            "key": KEY,
-            "act_number": "KS2-99",
-            "act_sum": gross,
-        },
-        {
-            "name": "verified_other_sum",
-            "protocol": clean,
-            "key": KEY,
-            "act_number": "KS2-11",
-            "act_sum": gross + 1,
-        },
-        {"name": "blocked", "protocol": blocked, "key": KEY, "act_number": "KS2-12", "act_sum": 0},
-        {
-            "name": "wrong_key",
-            "protocol": clean,
-            "key": "чужой-ключ",
-            "act_number": "KS2-11",
-            "act_sum": gross,
-        },
-        {"name": "edited", "protocol": forged, "key": KEY, "act_number": "KS2-11", "act_sum": gross},
-        {
-            "name": "resealed_without_key",
-            "protocol": blocked_forged,
-            "key": KEY,
-            "act_number": "KS2-12",
-            "act_sum": 1,
-        },
-        {"name": "zone_with_colon", "protocol": colon, "key": KEY, "act_number": "KS2-11", "act_sum": gross},
-        {
-            "name": "zone_without_colon",
-            "protocol": no_colon,
-            "key": KEY,
-            "act_number": "KS2-11",
-            "act_sum": gross,
-        },
+        {"name": "verified_gross", "protocol": clean, "key": KEY, "act": due},
+        {"name": "verified_net", "protocol": clean, "key": KEY, "act": due | {"Сумма": net}},
+        {"name": "verified_no_act", "protocol": clean, "key": KEY},
+        {"name": "verified_other_act", "protocol": clean, "key": KEY, "act": due | {"Номер": "KS2-99"}},
+        {"name": "verified_other_sum", "protocol": clean, "key": KEY, "act": due | {"Сумма": net + 1}},
+        {"name": "blocked", "protocol": blocked, "key": KEY, "act": _to_pay(blocked)},
+        {"name": "wrong_key", "protocol": clean, "key": "чужой-ключ", "act": due},
+        {"name": "edited", "protocol": forged, "key": KEY, "act": due},
+        {"name": "resealed_without_key", "protocol": blocked_forged, "key": KEY, "act": _to_pay(blocked)},
+        {"name": "resealed_and_no_key_given", "protocol": blocked_forged, "act": _to_pay(blocked)},
+        {"name": "genuine_and_no_key_given", "protocol": clean, "act": due},
+        {"name": "zone_with_colon", "protocol": colon, "key": KEY, "act": due},
+        {"name": "zone_without_colon", "protocol": no_colon, "key": KEY, "act": due},
     ]
     got = _run(tmp_path, cases)
     assert got["verified_gross"][:2] == ("1", "1"), got["verified_gross"]
@@ -196,6 +183,9 @@ def test_the_1c_module_accepts_genuine_protocols_and_refuses_the_rest(tmp_path: 
         ("wrong_key", "подпись"),
         ("edited", "целостность"),
         ("resealed_without_key", "ПодписьHMACSHA256"),
+        # The checksum is counted anew by whoever changes the text: without the key nothing opens a payment.
+        ("resealed_and_no_key_given", "Ключ HMAC-SHA256 не передан"),
+        ("genuine_and_no_key_given", "Ключ HMAC-SHA256 не передан"),
     ):
         valid, pay, reason = got[name]
         assert (valid, pay) == ("0", "0"), (name, got[name])
@@ -205,18 +195,135 @@ def test_the_1c_module_accepts_genuine_protocols_and_refuses_the_rest(tmp_path: 
         assert key_fingerprint(key.encode("utf-8")) in got["wrong_key"][2]
 
 
+def test_a_protocol_pays_for_its_own_contract_and_only_until_the_next_act_is_accepted(tmp_path: Path) -> None:
+    """Every contract numbers its acts from one, so number and sum do not tell whose act № 3 it is. And two
+    acts checked against one journal, each by itself, both fit the volume that is left for one of them."""
+    of_another = ESTIMATE.replace('qty="100"', 'qty="500"').replace("OBJ-1C", "OBJ-2")
+    act = _act("3", "5000.00")
+    ours, theirs = _protocol(act), _protocol(act, estimate=of_another)
+    # Acts 7 and 8 bill 60 m3 each, and the estimate has 100: alone each is in order, together they are not.
+    act_7, act_8 = _act("7", "5000.00", qty="60"), _act("8", "5000.00", qty="60")
+    alone = [_protocol(act_7), _protocol(act_8)]
+    after_7 = _protocol(
+        act_8, prior_ks6a_cumulative={"ГЭСН 06-01-001-01": Decimal(60)}, known_prior_act_ids={"7"}
+    )
+    both_fit = _protocol("", acts=[_act("7", "5000.00"), _act("8", "5000.00")])
+    knows_7 = _protocol(
+        _act("8", "5000.00"),
+        prior_ks6a_cumulative={"ГЭСН 06-01-001-01": Decimal(60)},
+        known_prior_act_ids={"7"},
+    )
+    assert [p["ВнутреннийВердикт"] for p in (ours, theirs, *alone, both_fit, knows_7)] == ["VERIFIED"] * 6
+    assert after_7["ВнутреннийВердикт"] == "BLOCKED_OVERPAYMENT"
+
+    due, sha256 = _to_pay(ours), ours["КонтрольнаяСуммаСметыSHA256"]
+    pays: list[tuple[dict[str, Any], dict[str, Any]]] = [
+        (ours, due),
+        (ours, due | {"СметаSHA256": sha256.upper()}),  # as ПолучитьHexСтрокуИзДвоичныхДанных writes it
+        (theirs, _to_pay(theirs)),
+        (alone[0], _to_pay(alone[0])),
+        (alone[0], _to_pay(alone[0], ПринятыеАкты=["7"])),  # entered in 1C as accepted, about to be paid
+        (both_fit, _to_pay(both_fit, 1, ПринятыеАкты=["7", " 8 "])),
+        (knows_7, _to_pay(knows_7, ПринятыеАкты=["7"])),
+        (ours, due | {"АктSHA256": ours["ПроверенныеАкты"][0]["КонтрольнаяСуммаАктаSHA256"]}),
+    ]
+    other_file = "0" * 64
+    stops: list[tuple[dict[str, Any], Any, str]] = [
+        (theirs, due, "проверен по другой смете"),
+        (ours, _to_pay(theirs), "проверен по другой смете"),
+        (alone[1], _to_pay(alone[1], ПринятыеАкты=["7"]), "принят акт 7, а в проверке его не было"),
+        (knows_7, _to_pay(knows_7, ПринятыеАкты=["7", "7-И"]), "принят акт 7-И"),
+        (ours, due | {"АктSHA256": other_file}, "Проверен другой файл акта 3"),
+        (ours, due | {"АктSHA256": ""}, "Поле АктSHA256 должно быть контрольной суммой"),
+        (ours, due | {"СметаSHA256": ""}, "Поле СметаSHA256 должно быть контрольной суммой"),
+        (ours, due | {"СметаSHA256": None}, "Поле СметаSHA256 должно быть контрольной суммой"),
+        (ours, due | {"СметаSHA256": sha256[:-1]}, "Поле СметаSHA256 должно быть контрольной суммой"),
+        (ours, due | {"ПринятыеАкты": "3"}, "Поле ПринятыеАкты должно быть массивом"),
+        (ours, due | {"Сумма": "50000"}, "должна быть числом"),
+        *((ours, _to_pay(ours, **{field: ...}), f"нет поля {field}") for field in due),
+        (ours, True, "должен быть структурой"),  # the third argument of version 0.1 was a flag
+    ]
+    cases = [
+        {"name": f"c{number}", "protocol": protocol, "key": KEY, "act": act_to_pay}
+        for number, (protocol, act_to_pay, *_) in enumerate([*pays, *stops])
+    ]
+    got = _run(tmp_path, cases)
+    for number, (_, act_to_pay) in enumerate(pays):
+        assert got[f"c{number}"] == ("1", "1", ""), (act_to_pay, got[f"c{number}"])
+    for number, (_, act_to_pay, phrase) in enumerate(stops, start=len(pays)):
+        valid, pay, reason = got[f"c{number}"]
+        assert (valid, pay) == ("0", "0") and phrase in reason, (act_to_pay, got[f"c{number}"])
+
+
+def test_1c_compares_the_files_it_keeps_with_the_contract_and_the_act(tmp_path: Path) -> None:
+    """A table is read into text before the check, so the checksum of the text is not that of the file. The
+    protocol names both: 1C has the file alone."""
+    tables = {
+        "Смета.csv": (
+            "Объект:;Склад на улице Лесной;;;;;",
+            "№ п/п;Обоснование;Наименование работ;Ед. изм.;Количество;Цена за единицу, руб.;Стоимость, руб.",
+            "1;ГЭСН06-01-001-01;Бетонная подготовка;м3;100;5000,00;500000,00",
+            "Итого;;;;;;500000,00",
+        ),
+        "КС-2.csv": (
+            "Акт о приемке выполненных работ № 3 от 31.03.2026;;;;;;",
+            "№ п/п;Обоснование;Наименование работ;Ед. изм.;Количество;Цена за единицу, руб.;Стоимость, руб.",
+            "1;ГЭСН06-01-001-01;Бетонная подготовка;м3;10;5000,00;50000,00",
+            "Итого;;;;;;50000,00",
+        ),
+        "КС-6а.csv": ("Обоснование;Ед. изм.;Объём", "ГЭСН06-01-001-01;м3;40"),
+    }
+    for name, rows in tables.items():
+        (tmp_path / name).write_text("\n".join(rows), encoding="utf-8")
+    estimate, act, journal = (hashlib.sha256((tmp_path / name).read_bytes()).hexdigest() for name in tables)
+    (tmp_path / "key").write_text(KEY, encoding="utf-8")
+    package = ["--gge", "Смета.csv", "--ks2", "КС-2.csv", "--ks6a", "КС-6а.csv", "--signing-key-file", "key"]
+    paths = [str(tmp_path / word) if at % 2 else word for at, word in enumerate(package)]
+    written = tmp_path / "written.json"
+    provero(["audit", *paths, "--known-acts", "1", "2", "--format", "1c-json", "--out", str(written)])
+    protocol = json.loads(written.read_text(encoding="utf-8"))
+    [checked] = protocol["ПроверенныеАкты"]
+    named = [
+        protocol["КонтрольнаяСуммаФайлаСметыSHA256"],
+        checked["КонтрольнаяСуммаФайлаSHA256"],
+        protocol["КонтрольнаяСуммаФайлаЖурналаSHA256"],
+    ]
+    assert named == [estimate, act, journal]
+    assert estimate != protocol["КонтрольнаяСуммаСметыSHA256"]
+    assert act != checked["КонтрольнаяСуммаАктаSHA256"]
+
+    kept = _to_pay(protocol, СметаSHA256=estimate, АктSHA256=act)
+    got = _run(
+        tmp_path,
+        [
+            {"name": name, "file": str(written), "key": KEY, "act": kept | changed}
+            for name, changed in (
+                ("kept", {}),
+                ("another_estimate", {"СметаSHA256": journal}),
+                ("another_act", {"АктSHA256": journal}),
+            )
+        ],
+    )
+    assert got["kept"] == ("1", "1", ""), got
+    assert got["another_estimate"][:2] == got["another_act"][:2] == ("0", "0"), got
+    assert "другой смете" in got["another_estimate"][2] and "другой файл акта 3" in got["another_act"][2]
+
+
 def test_every_protocol_of_the_program_is_accepted_and_only_a_verified_one_pays(tmp_path: Path) -> None:
     rng = random.Random(20261223)
     cases, verdicts = [], []
     for number in range(200):
         package = random_package(rng)
         protocol = _protocol("", estimate=package.estimate, acts=package.acts, **package.settings())
-        act = rng.choice(protocol["ПроверенныеАкты"])
-        due = rng.choice([act["СуммаБезНДСРуб"], act["СуммаСНДСРуб"] or act["СуммаБезНДСРуб"]])
+        acts = protocol["ПроверенныеАкты"]
+        at = rng.randrange(len(acts))
+        net_or_gross = {"Сумма": float(acts[at]["СуммаБезНДСРуб"])} if rng.random() < 0.5 else {}
+        # By now 1C may have accepted the other acts of the package: the protocol knows of them.
+        accepted = [*protocol["ПараметрыПроверки"]["РанееПринятыеАкты"], *(act["НомерАкта"] for act in acts)]
         verdicts.append(protocol["ВнутреннийВердикт"])
         cases.append(
             {"name": f"p{number}", "protocol": protocol, "key": KEY}
-            | {"act_number": act["НомерАкта"], "act_sum": float(due)}
+            | {"act": _to_pay(protocol, at, ПринятыеАкты=accepted, **net_or_gross)}
         )
     got = _run(tmp_path, cases)
     assert {"VERIFIED", "BLOCKED_OVERPAYMENT", "ESCALATED_HITL"} <= set(verdicts)
@@ -229,7 +336,6 @@ def test_the_1c_module_reads_the_text_and_the_time_to_the_last_sign(tmp_path: Pa
     """The reader of 1C takes the last of two fields with one name and stops where the first object ends;
     a time with a tail would pass for UTC. The notary refuses all of it, and so does the module."""
     clean = _protocol(_act("KS2-11", "5000.00"))
-    due = float(clean["ПроверенныеАкты"][0]["СуммаБезНДСРуб"])
     text = json.dumps(clean, ensure_ascii=False)
     moment = datetime.now(UTC).replace(microsecond=0)
     now, moscow = moment.isoformat()[:-6], (moment + timedelta(hours=3)).isoformat()[:-6]
@@ -272,7 +378,7 @@ def test_the_1c_module_reads_the_text_and_the_time_to_the_last_sign(tmp_path: Pa
         ),
     ]
     cases = [
-        {"name": f"t{number}", "text": raw, "key": KEY, "act_number": "KS2-11", "act_sum": due}
+        {"name": f"t{number}", "text": raw, "key": KEY, "act": _to_pay(clean)}
         for number, raw in enumerate([*taken, *(raw for raw, _ in refused)])
     ]
     for number, case in enumerate(cases):
@@ -303,8 +409,7 @@ def test_the_1c_module_refuses_whatever_the_notary_refuses(tmp_path: Path) -> No
         _protocol(_act("KS2-21", "5000.00", date="2026-02-28")),
         _protocol(_act("KS2-22", "6500.00")),
     ):
-        act = protocol["ПроверенныеАкты"][0]
-        due = float(act["СуммаСНДСРуб"] or act["СуммаБезНДСРуб"])
+        due = _to_pay(protocol)
         for changed in (protocol, *altered(protocol, OTHER_VALUES)):
             sealed = _reseal(changed, KEY)
             answers.append(
@@ -315,9 +420,7 @@ def test_the_1c_module_refuses_whatever_the_notary_refuses(tmp_path: Path) -> No
                 )
             )
             name = f"case_{len(cases)}"
-            cases.append(
-                {"name": name, "protocol": sealed, "key": KEY, "act_number": act["НомерАкта"], "act_sum": due}
-            )
+            cases.append({"name": name, "protocol": sealed, "key": KEY, "act": due})
     got = _run(tmp_path, cases)
     assert sum(answer.ok for answer in answers) > 100 and sum(not answer.ok for answer in answers) > 500
     for number, answer in enumerate(answers):
@@ -331,7 +434,7 @@ def test_the_examples_shown_to_1c_developers_run_as_written(tmp_path: Path) -> N
     docs/LOT.md: a reader who copies it gets what the text promises."""
     page = (ROOT / "integrations" / "1c" / "README.md").read_text(encoding="utf-8")
     slide = (ROOT / "site" / "pitch-1c.html").read_text(encoding="utf-8")
-    pay, lot = re.findall(r"```bsl\n(.*?)```", page, re.DOTALL)
+    pay, seal, lot = re.findall(r"```bsl\n(.*?)```", page, re.DOTALL)
     (shown,) = re.findall(r'<pre class="code">(.*?)</pre>', slide, re.DOTALL)
     of_the_slide = html.unescape(re.sub(r"<[^>]+>", "", shown))
 
@@ -369,12 +472,17 @@ def test_the_examples_shown_to_1c_developers_run_as_written(tmp_path: Path) -> N
 ПутьКФайлу = Папка + "/p.json";
 КлючHMAC = ПолучитьДвоичныеДанныеИзСтроки("{KEY}", КодировкаТекста.UTF8, Ложь);
 ТекстСписка = ТекстФайла(Папка + "/l.json");
+ПутьКСмете = "{examples / "demo_estimate.gge"}";
+ПринятыеАкты = Новый Массив;
+{seal}
 {pay}
 Сообщить(Коротко(Ответ, АктКОплате) + " строк " + Ответ.Протокол["СтрокиРасхождений"].Количество());
 {lot}
 Сообщить(?(Итог.Верен, "измерить ", Итог.ПричинаОтказа) + СтрСоединить(Итог.ПозицииКОбмеру, ","));
 Текст = ТекстФайла(ПутьКФайлу);
 Ключ = КлючHMAC;
+Смета = СметаДоговора;
+Акты = ПринятыеАкты;
 {of_the_slide}
 Сообщить(Коротко(Ответ, Акт) + ?(Отказ, " отказ", ""));
 Сообщить(?(Обмер.Верен, "измерить ", Обмер.ПричинаОтказа) + СтрСоединить(Обмер.ПозицииКОбмеру, ","));

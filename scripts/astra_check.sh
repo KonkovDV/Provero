@@ -17,8 +17,9 @@ tar -C /src --exclude=.git --exclude=_site --exclude=var --exclude=node_modules 
 cd /tmp/provero
 
 # The core needs only the standard library: no pip, no packages, the system interpreter as it ships.
+key=demo-key-for-examples-only-not-a-secret
 code=0
-PYTHONPATH=/tmp/provero PROVERO_SIGNING_KEY=demo-key-for-examples-only-not-a-secret python3 -m provero.cli audit \
+PYTHONPATH=/tmp/provero PROVERO_SIGNING_KEY=$key python3 -m provero.cli audit \
     --gge examples/demo_estimate.gge \
     --ks2 examples/ks2_07_overpayment.xml \
     --ks6a examples/ks6a_prior.json \
@@ -27,7 +28,8 @@ if [ "$code" -ne 2 ]; then
     echo "The demo act should stop payment (exit code 2), got $code" >&2
     exit 1
 fi
-PYTHONPATH=/tmp/provero python3 -m provero.cli verify-protocol --protocol /tmp/protocol_1c.json >/dev/null
+PYTHONPATH=/tmp/provero PROVERO_SIGNING_KEY=$key python3 -m provero.cli verify-protocol \
+    --protocol /tmp/protocol_1c.json >/dev/null
 echo "Core on the system Python: the demo act stops payment, the protocol verifies."
 
 python3 -m venv /tmp/venv

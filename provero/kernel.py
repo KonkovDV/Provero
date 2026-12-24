@@ -18,7 +18,7 @@ import dataclasses
 import functools
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -171,11 +171,14 @@ class ProveroKernel:
         model_matches: ModelMatches | None = None,
         accepted_on: date | None = None,
         ks6a_before: date | None = None,
+        files: Sequence[Mapping[str, str]] = (),
     ) -> dict[str, Any]:
         """Run full Double-Entry construction verification with contract-enforced CaMeL guard.
 
         `ks6a_before` is the day up to which the journal was read (`provero.journal_table.Cut`). The volumes
-        come here without the later ones, and the day goes into the record of the check."""
+        come here without the later ones, and the day goes into the record of the check. So do `files`: for
+        each file the documents were read from its `kind` (estimate, act, journal), `name`, `sha256`, and the
+        `text_sha256` of what the core read out of it."""
         contract.validate()
         active_guard = self._guard_for_contract(contract)
 
@@ -244,6 +247,7 @@ class ProveroKernel:
         payload = {
             "audit": audit.to_dict(),
             "inputs": inputs,
+            "files": [dict(file) for file in files],
             "stop_reasons": stop_reasons,
             "security_guard_invoked": policy_decision is not None,
             "policy": None
@@ -275,6 +279,7 @@ class ProveroKernel:
             "security_guard_invoked": policy_decision is not None,
             "audit": audit.to_dict(),
             "inputs": inputs,
+            "files": payload["files"],
             "stop_reasons": stop_reasons,
             "assurance": {
                 "required": f"VAL-{int(contract.min_val)}",

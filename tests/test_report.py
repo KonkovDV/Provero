@@ -28,6 +28,7 @@ from provero.report_generator import (
     render_shadow_audit_html,
     render_shadow_audit_markdown,
 )
+from provero.strict_xml import text_sha256
 from provero.wdl import VerificationLevel, WDLContract
 
 RATE, OTHER = "ГЭСН06-01-001-01", "ГЭСН06-01-019-01"
@@ -337,6 +338,41 @@ def test_the_documents_of_the_check_are_named_by_their_checksums() -> None:
     assert f"| Акт `7` | 03.02.2026 | 1 000,00 ₽ | 1 220,00 ₽ | `{checked['sha256']}` |" in text
 
 
+def test_a_check_of_files_names_each_of_them_by_the_checksum_its_owner_can_count() -> None:
+    # The core reads a table into a text, and the checksum of that text is nothing a person could compare.
+    estimate, act, repeated = _estimate(rate="20"), _act(head=' date="2026-02-03"'), _act(qty="3")
+
+    def of(kind: str, name: str, digit: str, text: str = "") -> dict[str, str]:
+        return {"kind": kind, "name": name, "sha256": digit * 64, "text_sha256": text and text_sha256(text)}
+
+    files = [
+        of("estimate", "Смета.xlsx", "1", estimate),
+        of("act", "КС-2 | копия.xlsx", "3", repeated),
+        of("act", "КС-2 № 7.xlsx", "2", act),
+        of("journal", "КС-6а.xlsx", "4"),
+    ]
+    report = _report(estimate, act, repeated, journal={RATE: Decimal(1)}, files=files)
+    assert report["files"] == files and len(report["audit"]["checked_acts"]) == 1
+    text = _section(render_shadow_audit_markdown(report), "Проверенные документы")
+    assert re.findall(r"^\| (?!Документ|:---)(.+) \|$", text, re.MULTILINE) == [
+        f"Смета | `Смета.xlsx` |  |  |  | `{'1' * 64}`",
+        f"Журнал КС-6а | `КС-6а.xlsx` |  |  |  | `{'4' * 64}`",
+        f"Акт `7` | `КС-2 № 7.xlsx` | 03.02.2026 | 1 000,00 ₽ | 1 220,00 ₽ | `{'2' * 64}`",
+        # The second act № 7 is a finding, so its file was not checked line by line: it is still named.
+        f"Акт не проверен | КС-2 \\| копия.xlsx |  |  |  | `{'3' * 64}`",
+    ]
+    assert "certutil -hashfile" in text and "sha256sum" in text
+    # A repeated copy of one file has the same text: every file of the package is in the table once.
+    twice = [files[0], files[2], {**files[2], "name": "ещё раз.xlsx"}, files[3]]
+    again = _report(estimate, act, act, journal={RATE: Decimal(1)}, files=twice)
+    text = _section(render_shadow_audit_markdown(again), "Проверенные документы")
+    assert text.count("КС-2 № 7.xlsx") == text.count("ещё раз.xlsx") == 1
+    # When the estimate itself cannot be read, the table still says what the program was given.
+    broken = _report("<нет", act, journal={RATE: Decimal(1)}, files=[files[0], files[2]])
+    text = _section(render_shadow_audit_markdown(broken), "Проверенные документы")
+    assert "| Акт не проверен | `КС-2 № 7.xlsx` |" in text and "`Смета.xlsx`" in text
+
+
 def test_the_report_does_not_depend_on_the_decimal_settings_of_the_host() -> None:
     report = _report(_estimate(), _act(qty="1234567.891", total="123456789.10"))
     protocol = to_1c_protocol(report, signing_key=b"k" * 32)
@@ -393,6 +429,9 @@ def _hostile_report(text: str) -> dict[str, Any]:
         "pending": [dict(act_id=text, line_no=2, name=text, top=[dict(name=text, score=text)])],
     }
     report["policy"] = dict(allowed=False, reason_code=text, detail=text, requires_hitl=False)
+    report["files"] = [
+        dict(kind=kind, name=text, sha256="0" * 64, text_sha256="") for kind in ("estimate", "act", "journal")
+    ]
     return report
 
 

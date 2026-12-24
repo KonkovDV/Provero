@@ -141,6 +141,33 @@ def test_a_visitor_sees_the_reason_in_russian_when_a_file_does_not_fit(tmp_path:
     assert answer["tone"] == "stop" and "Что не прочитано" in answer["html"] and "₽" not in answer["html"]
 
 
+def test_a_journal_of_the_whole_object_is_read_up_to_the_day_the_visitor_names(tmp_path: Path) -> None:
+    # The journal already holds the work of the act. Without the day the volume would be counted twice, so
+    # the page answers what to fill in, and the field it speaks of is on the page.
+    journal = tmp_path / "КС-6а.csv"
+    journal.write_text(
+        "Обоснование;Ед. изм.;январь 2026;февраль 2026\nГЭСН06-01-001-01;м3;60;40\n", encoding="utf-8"
+    )
+    estimate, act = tmp_path / "смета.xml", tmp_path / "акт.xml"
+    estimate.write_text(
+        '<GgeEstimate objectId="О-1"><Item code="ГЭСН06-01-001-01" name="Бетон" unit="м3" qty="100" '
+        'unitPrice="100.00"/></GgeEstimate>',
+        encoding="utf-8",
+    )
+    act.write_text(
+        '<KS2Act actId="2" date="2026-02-28" periodFrom="2026-02-01"><Line code="ГЭСН06-01-001-01" '
+        'unit="м3" qty="40" unitPrice="100.00" total="4000.00"/></KS2Act>',
+        encoding="utf-8",
+    )
+    own = {"package": "own", "estimate": str(estimate), "acts": [str(act)], "journal": str(journal)}
+    refused = build_site.demo_answer({**own, "known_acts": "1"})
+    assert refused["tone"] == "error" and "2026" in refused["html"]
+    answer = build_site.demo_answer({**own, "known_acts": "1", "ks6a_before": "2026-02-01"})
+    assert answer["tone"] == "ok" and "--ks6a-before 2026-02-01" in answer["command"]
+    assert _protocol(answer)["ПараметрыПроверки"]["ЖурналКС6аДо"] == "2026-02-01"
+    assert re.search(r'<input id="ks6a_before" type="date" name="ks6a_before">', PAGE)
+
+
 def test_a_text_of_a_visitors_file_stays_text(tmp_path: Path) -> None:
     # Windows allows no angle brackets in a file name; a browser takes any name the visitor's system has.
     script = "<img src=x onerror=alert(1)>" if os.name != "nt" else "акт & ещё один"

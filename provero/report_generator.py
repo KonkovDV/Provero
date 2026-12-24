@@ -513,30 +513,55 @@ def _policy(report: dict[str, Any]) -> Section | None:
 
 
 def _documents(report: dict[str, Any]) -> Section | None:
-    """The files the verdict is about, by their checksums: it cannot be carried over to another act."""
-    audit = report["audit"]
-    if not audit.get("checked_acts"):
+    """The documents the verdict is about, by their checksums: it cannot be carried over to another act.
+
+    The checksum of a file is the one any computer gives for it. A check that was not given files names
+    the texts the core read."""
+    audit, files = report["audit"], report.get("files") or []
+    checked = audit.get("checked_acts") or []
+    if not (checked or files):
         return None
-    money = [Column(title, "right") for title in ("Без НДС", "С НДС")]
-    journal = (report.get("inputs") or {}).get("ks6a_sha256")
-    rows: list[tuple[Text, ...]] = [("Смета", "", "", "", Code(audit["estimate_sha256"]))]
-    if journal:
+    of_kind = {file["kind"]: file for file in files}
+    acts = [file for file in files if file["kind"] == "act"]
+
+    def row(title: Text, sha256: str, file: dict[str, str] | None, *about: str) -> tuple[Text, ...]:
+        day, net, gross = about or ("", "", "")
+        if not files:
+            return title, day, net, gross, Code(sha256)
+        name, seal = (Code(file["name"]), Code(file["sha256"])) if file else ("", "")
+        return title, name, day, net, gross, seal
+
+    rows = [row("Смета", audit["estimate_sha256"], of_kind.get("estimate"))]
+    if journal := (report.get("inputs") or {}).get("ks6a_sha256"):
         none_paid = _paid_before(report) == "no acts"
         title = "Журнал КС-6а: прошлых актов не было" if none_paid else "Журнал КС-6а"
         before = (report.get("inputs") or {}).get("ks6a_before")
-        rows.append((title, f"до {ru_day(before)}" if before else "", "", "", Code(journal)))
-    rows += [
-        (
-            ("Акт ", Code(a["act_id"])),
-            ru_day(a["act_date"]),
-            rub(a["claimed_rub"]),
-            rub(a["gross_rub"]) if a["gross_rub"] else "—",
-            Code(a["sha256"]),
-        )
-        for a in audit["checked_acts"]
-    ]
-    columns = (Column("Документ"), Column("Дата"), *money, Column("Контрольная сумма SHA-256"))
-    return Section("Проверенные документы", [Table("Проверенные документы", columns, rows)])
+        read_to = f"до {ru_day(before)}" if before else ""
+        rows.append(row(title, journal, of_kind.get("journal"), read_to, "", ""))
+    for act in checked:
+        file = next((file for file in acts if file["text_sha256"] == act["sha256"]), None)
+        if file is not None:
+            acts.remove(file)
+        gross = rub(act["gross_rub"]) if act["gross_rub"] else "—"
+        about = ru_day(act["act_date"]), rub(act["claimed_rub"]), gross
+        rows.append(row(("Акт ", Code(act["act_id"])), act["sha256"], file, *about))
+    rows += [row("Акт не проверен", "", file) for file in acts]
+
+    title = "Проверенные документы"
+    named = [Column("Документ"), *([Column("Файл")] if files else []), Column("Дата")]
+    sealed = Column("Контрольная сумма файла, SHA-256" if files else "Контрольная сумма SHA-256")
+    columns = (*named, Column("Без НДС", "right"), Column("С НДС", "right"), sealed)
+    if not files:
+        return Section(title, [Table(title, columns, rows)])
+    how: Text = (
+        "Контрольная сумма подтверждает, что проверили именно этот файл. Её посчитает любой компьютер: "
+        "в Windows ",
+        Code("certutil -hashfile файл SHA256"),
+        ", в Linux ",
+        Code("sha256sum файл"),
+        ".",
+    )
+    return Section(title, [Table(title, columns, rows), Paragraph(how)])
 
 
 def _proof(report: dict[str, Any], protocol: dict[str, Any] | None) -> Section:
