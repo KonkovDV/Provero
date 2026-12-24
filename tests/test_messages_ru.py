@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import ast
 import json
 import random
@@ -16,6 +17,7 @@ import pytest
 import provero.gge_parser as gge_parser
 import reliability_lab.runner as lab
 from provero.camel_guard import AutonomyLevel
+from provero.cli import arguments
 from provero.kernel import ProveroKernel
 from provero.messages_ru import NOTARY_RU, detail_ru, printable
 from provero.onec_bridge import to_1c_protocol
@@ -185,6 +187,18 @@ def test_every_refusal_of_the_program_has_russian_words() -> None:
                 unread.append(f"{path.name}, {function}: {message} -> {detail_ru(message)}")
     assert not unread, "\n".join(unread)
     assert raised > 100
+
+
+def test_every_command_explains_itself_in_russian() -> None:
+    # A percent sign of a help text is a format for argparse. Left as it is, it breaks `--help`, and on
+    # Python 3.14 the whole command line.
+    parser = arguments()
+    commands = next(a.choices for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    assert len(commands) == 7
+    for name, command in {"provero": parser, **commands}.items():
+        assert "Показать эту справку и выйти" in command.format_help(), name
+        unsaid = [a.dest for a in command._actions if not re.search("[а-яё]{3}", a.help or "")]
+        assert unsaid in ([], ["command"]), name
 
 
 # Values of the notary's braces that are neither «7» nor a text in quotes, which every «_written» gives.
