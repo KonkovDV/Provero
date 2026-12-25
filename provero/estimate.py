@@ -450,7 +450,7 @@ def _priced_apart(members: list[EstimateItem]) -> list[EstimateItem]:
             dataclasses.replace(
                 first,
                 approved_qty=sum((item.approved_qty for item in more), first.approved_qty),
-                unit_price=of_the_largest_volume(first, *more).unit_price,
+                unit_price=_merged_price((first, *more)),
                 more_positions=tuple(item.position for item in more),
                 unread=_names(name for item in (first, *more) for name in item.unread),
             )
@@ -461,6 +461,16 @@ def _priced_apart(members: list[EstimateItem]) -> list[EstimateItem]:
 def of_the_largest_volume(*items: EstimateItem) -> EstimateItem:
     """The position whose price rounding has moved the least, the first of two alike."""
     return max(items, key=lambda item: item.approved_qty)
+
+
+def _merged_price(items: Sequence[EstimateItem]) -> Decimal:
+    """A price within every merged position's rounding interval, nearest to the largest-volume one."""
+    chosen = of_the_largest_volume(*items).unit_price
+    low = max(item.unit_price - price_doubt(item) for item in items)
+    high = min(item.unit_price + price_doubt(item) for item in items)
+    if low <= chosen <= high:
+        return chosen
+    return to_kopeck(low if chosen < low else high)
 
 
 def works_by_price(members: Sequence[EstimateItem]) -> list[list[list[int]]]:
