@@ -317,6 +317,9 @@ def test_a_number_without_its_base_adds_to_the_rate_its_place_names() -> None:
     journal = {"ГЭСНр06-01-001-01#2": "25", "06-01-001-01": "6"}
     assert _found(_audit(gge, act, journal=journal)) == []
     assert _found(_audit(gge, act, journal=journal | {"06-01-001-01": "26"})) == [("8", "DOUBLE_BILLING")]
+    # When the estimate holds both a full rate code and the same bare number, each stays its own position.
+    both_codes = _estimate(_item(RATE, "10", "500.00", "1"), _item("06-01-001-01", "5", "500.00", "2"))
+    assert _found(_audit(both_codes, _act("9", _line(RATE, "10", "500.00")))) == []
 
 
 def test_the_journal_keeps_positions_of_one_rate_apart() -> None:
@@ -340,6 +343,12 @@ def test_a_journal_row_without_a_code_is_placed_by_its_position_number() -> None
     lost = _audit(gge, act, journal={"1::--#5": "7"})
     assert _found(lost) == [("KS6A", "KS6A_UNPLACED_VOLUME")]
     assert "строками без шифра" in detail_ru(lost.findings[0].detail)
+    # A numbered entry without a rate code does not subtract from a rate-code sum in the same section.
+    coded = _estimate(_section("1", _item(RATE, "10", "500.00", "3")))
+    act_coded = _act("8", _line(RATE, "4", "500.00", section="1", estimatePosition="3"))
+    assert _found(_audit(coded, act_coded, journal={"1::--#3": "6", f"1::{RATE}": "6"})) == [
+        ("8", "DOUBLE_BILLING")
+    ]
 
 
 def test_journal_codes_the_estimate_does_not_have_are_named_in_the_report() -> None:

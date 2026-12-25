@@ -28,7 +28,7 @@ from provero.kernel import ProveroKernel, journal_sha256
 from provero.messages_ru import detail_ru
 from provero.notary import verify_1c_protocol_independently
 from provero.onec_bridge import to_1c_protocol
-from provero.order import in_order_of_events
+from provero.order import first_to_begin, in_order_of_events, under_check
 from provero.wdl import WDLContract
 from reliability_lab.oracle import disagreements
 from reliability_lab.properties import line_money_violations, relation_violations
@@ -285,6 +285,17 @@ def test_an_act_waits_only_for_the_act_it_corrects() -> None:
     assert order(*[_act(number, line) for number in ("Б-2", "Б-010", "АБ-10", "Б-1")]) == [
         *("АБ-10", "Б-1", "Б-2", "Б-010")
     ]
+    # Acts that bill new work leave out corrections and acts accepted before, and the first to begin
+    # is the earliest dated act by its start day (not by act number alone).
+    billed = [
+        parse_ks2_act_full(_act("1", line, day="2025-10-31")),
+        parse_ks2_act_full(_act("2", line, day="2025-09-30")),
+        parse_ks2_act_full(_act("3", line)),
+        parse_ks2_act_full(_act("К3", _line("-1", "1.00"), day="2025-11-30", corrects="1")),
+    ]
+    assert [act.act_id for act in under_check(billed, accepted=("1",))] == ["2", "3"]
+    assert first_to_begin(billed) == billed[1]
+    assert first_to_begin([billed[2]]) is None
 
 
 def test_without_dates_the_order_of_files_decides_nothing_either() -> None:
@@ -573,6 +584,17 @@ def test_a_work_the_journal_leaves_in_doubt_is_borne_out_by_nothing() -> None:
     result = _audit(gge, act, journal=[JournalRow(RATE, Decimal(5), unit="т")])
     assert [f.finding_type for f in result.findings] == ["KS6A_UNPLACED_VOLUME"]
     assert (result.total_claimed_rub, result.supported_rub) == (Decimal("1010.00"), Decimal("10.00"))
+    # A position with zero billed volume in the acts does not refute that KS-6a already holds the acts,
+    # even when the journal itself exceeds the estimate on that untouched position.
+    both = _estimate().replace(
+        "</GgeEstimate>", '<Item code="ГЭСН07-01" unit="шт" qty="10" unitPrice="5"/></GgeEstimate>'
+    )
+    overlap = _audit(
+        both,
+        _act("1", _line("50", "100.00"), _line("0", "5.00", code="ГЭСН07-01", unit="шт")),
+        journal={RATE: Decimal(60), "ГЭСН07-01": Decimal(12)},
+    )
+    assert overlap.ks6a_may_hold_the_acts is True
 
 
 def test_what_was_not_checked_is_listed_from_the_package_down_to_its_acts() -> None:
