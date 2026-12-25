@@ -331,6 +331,27 @@ def test_a_replay_of_an_accepted_act_is_seen_in_the_copy() -> None:
     assert [f.finding_type for f in orig_low.findings] == ["STORNO_PRICE_MISMATCH"]
     assert [f.finding_type for f in copy_low.findings] == ["STORNO_PRICE_MISMATCH"]
 
+    # 4. Cross-unit storno (100 т estimate, т act slightly below estimate, кг storno) keeps mismatch under x0.2.
+    ton_est = (
+        '<GgeEstimate objectId="O" vatRate="22"><Section number="2">'
+        '<Item code="ФЕР11-01-002-04" name="Работа" unit="100 т" qty="25" unitPrice="5462.27" number="3" grade="А500С"/>'
+        "</Section></GgeEstimate>"
+    )
+    ton_acts = [
+        '<KS2Act actId="КС-2" date="2025-11-22"><Line lineNo="1" code="ФЕР11-01-002-04" section="2" '
+        'estimatePosition="3" unit="т" qty="1250" unitPrice="54.62" total="68275.00" grade="А500С"/></KS2Act>',
+        '<KS2Act actId="КС-2С" date="2026-01-01" actType="STORNO" refActId="КС-2"><Line lineNo="1" '
+        'code="ФЕР11-01-002-04" section="2" estimatePosition="3" unit="кг" qty="-25000" unitPrice="0.04" '
+        'total="-1000.00" grade="А500С"/></KS2Act>',
+    ]
+    orig_ton = audit_construction_package(ton_est, ton_acts)
+    est_t, acts_t, _ = ConstructionAnonymizer(
+        price_scale=Decimal("0.2"), price_spread=Decimal("50"), draw=random.Random(1)
+    ).anonymize_texts(ton_est, ton_acts)
+    copy_ton = audit_construction_package(est_t, acts_t)
+    assert [f.finding_type for f in orig_ton.findings] == ["STORNO_PRICE_MISMATCH"]
+    assert [f.finding_type for f in copy_ton.findings] == ["STORNO_PRICE_MISMATCH"]
+
 
 @pytest.mark.parametrize("factor", ["0", "-1", "1.0000001", "NaN", "Infinity"])
 def test_a_factor_that_no_amount_can_take_is_refused(factor: str) -> None:

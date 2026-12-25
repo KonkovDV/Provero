@@ -257,6 +257,17 @@ def test_positions_put_together_keep_the_names_of_all_their_figures() -> None:
     )
     (item,) = parse_estimate_full(f"<GgeEstimate>{items}</GgeEstimate>").items.values()
     assert (item.approved_qty, item.unread) == (Decimal(30), ("K", "winter"))
+    # Merged boundary positions (qty=1, 2 kopecks apart) keep a common price within both rounding intervals
+    # so billing either position in another unit does not trigger a false price overcharge.
+    boundary = (
+        '<GgeEstimate objectId="O">'
+        f'<Item code="{RATE}" unit="3 м2" qty="1" unitPrice="4721.10" number="5"/>'
+        f'<Item code="{RATE}" unit="3 м2" qty="1" unitPrice="4721.12" number="25"/>'
+        "</GgeEstimate>"
+    )
+    (merged,) = parse_estimate_full(boundary).items.values()
+    assert merged.unit_price == Decimal("4721.11")
+    assert _kinds(_audit(boundary, _act("157370.67", qty="0.03", unit="100 м2", number="25"))) == []
 
 
 # ---- The lab holds the reader to its word -----------------------------------------------------------------------

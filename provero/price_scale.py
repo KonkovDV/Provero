@@ -318,6 +318,11 @@ class PriceScale:
             approved_price = Price(item.unit_price, u_est)
             act_lines = ordinary_lines.get((ref_key, item_key), ())
             ref_price = dearest(p for p, _ in act_lines) if act_lines else approved_price
+            all_below = sorted(
+                {p.each for p, _ in act_lines if p.each < ref_price.each}
+                | {bl.price.each for bl in back_lines if bl.price.each < ref_price.each}
+            )
+            second_low = all_below[1] if len(all_below) >= 2 else None
             orig_at: dict[Decimal, Decimal] = {}
             total_vol = ZERO
             for p, v in act_lines:
@@ -338,9 +343,19 @@ class PriceScale:
                         / (ref_price.unit_size * b.price.unit_size),
                         LINE_ARITHMETIC_TOLERANCE_RUB / rem.copy_abs(),
                     )
+                    b_min_each = min(b.price.each, KOPECK / b.price.unit_size) if b.price.rub else ZERO
+                    ref_round_each = KOPECK / ref_price.unit_size
+                    approved_gap_each = max(approved_price.each - ref_price.each, ZERO)
+                    total_each = need_each + b_min_each + ref_round_each + approved_gap_each
+                    if second_low is not None:
+                        total_each = max(
+                            total_each,
+                            ref_price.each - second_low + ref_round_each + approved_gap_each,
+                        )
                     margin = 2 * KOPECK if b.price.rub else KOPECK
                     need_rub = min(
-                        (need_each * u_est).quantize(KOPECK, rounding=ROUND_FLOOR) + margin, item.unit_price
+                        (total_each * u_est).quantize(KOPECK, rounding=ROUND_FLOOR) + margin,
+                        item.unit_price,
                     )
                     nums = item.numbers or frozenset({""})
                     for num in nums:
