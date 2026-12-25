@@ -271,6 +271,66 @@ def test_a_replay_of_an_accepted_act_is_seen_in_the_copy() -> None:
     copy = audit_construction_package(estimate, copies, known_prior_act_ids=set(accepted))
     assert [f.finding_type for f in copy.findings] == ["DUPLICATE_ACT_ID"]
 
+    # 1. Cross-unit storno floor (from nightly Long run seed 5176302643513, package 21370) and no -0.00.
+    cross_est = (
+        '<GgeEstimate objectId="O"><Item code="ФЕР11-01-002-04" name="Работа" unit="100 м3" qty="0.25" '
+        'unitPrice="1146.84" number="1" grade="D500"/></GgeEstimate>'
+    )
+    cross_acts = [
+        '<KS2Act actId="КС-3"><Line lineNo="1" code="ФЕР11-01-002-04" unit="1000 м3 грунта" qty="0.0125" '
+        'unitPrice="11468.40" total="143.34" estimatePosition="1" grade="D500"/>'
+        '<Line lineNo="2" code="ФЕР11-01-002-04" unit="л" qty="2000" unitPrice="0.00" total="0.02" '
+        'estimatePosition="1" grade="D500"/></KS2Act>',
+        '<KS2Act actId="КС-2С" actType="STORNO" refActId="КС-3"><Line lineNo="1" code="ФЕР11-01-002-04" '
+        'unit="л" qty="-50000" unitPrice="0.00" total="-0.01" estimatePosition="1" grade="A600C"/></KS2Act>',
+    ]
+    orig_cross = audit_construction_package(cross_est, cross_acts)
+    est_c, acts_c, _ = ConstructionAnonymizer(price_scale=Decimal("0.5")).anonymize_texts(
+        cross_est, cross_acts
+    )
+    copy_cross = audit_construction_package(est_c, acts_c)
+    assert [f.finding_type for f in orig_cross.findings] == [f.finding_type for f in copy_cross.findings]
+    assert 'unitPrice="-0.00"' not in "".join(acts_c)
+
+    # 2. Partial left (beyond) volume tracking in storno price comparison.
+    part_est = (
+        '<GgeEstimate objectId="O" vatRate="20"><Item code="ГЭСН06-01-001-01" name="Бетон" number="1" '
+        'unit="м3" qty="100" unitPrice="100.10" grade="B25"/></GgeEstimate>'
+    )
+    part_acts = [
+        '<KS2Act actId="1" date="2026-01-10">'
+        '<Line lineNo="1" code="ГЭСН06-01-001-01" estimatePosition="1" unit="м3" qty="10" '
+        'unitPrice="100.00" total="1000.00" grade="B25"/>'
+        '<Line lineNo="2" code="ГЭСН06-01-001-01" estimatePosition="1" unit="м3" qty="10" '
+        'unitPrice="100.06" total="1000.60" grade="B25"/></KS2Act>',
+        '<KS2Act actId="2" date="2026-01-15" actType="STORNO" refActId="1">'
+        '<Line lineNo="1" code="ГЭСН06-01-001-01" estimatePosition="1" unit="м3" qty="-10.5" '
+        'unitPrice="100.00" total="-1050.00" grade="B15"/></KS2Act>',
+    ]
+    orig_part = audit_construction_package(part_est, part_acts)
+    est_p, acts_p, _ = ConstructionAnonymizer(price_scale=Decimal("0.5")).anonymize_texts(part_est, part_acts)
+    copy_part = audit_construction_package(est_p, acts_p)
+    assert [f.finding_type for f in orig_part.findings] == ["STORNO_PRICE_MISMATCH"]
+    assert [f.finding_type for f in copy_part.findings] == ["STORNO_PRICE_MISMATCH"]
+
+    # 3. Cheap act+storno far below estimate avoids clamping both prices to 0.01 under scale < 1.
+    low_est = (
+        '<GgeEstimate objectId="O" vatRate="20"><Item code="ГЭСН06-01-001-01" name="Бетон" number="1" '
+        'unit="м3" qty="100" unitPrice="10.00" grade="B25"/></GgeEstimate>'
+    )
+    low_acts = [
+        '<KS2Act actId="1" date="2026-01-10"><Line lineNo="1" code="ГЭСН06-01-001-01" estimatePosition="1" '
+        'unit="м3" qty="10" unitPrice="2.00" total="20.00" grade="B25"/></KS2Act>',
+        '<KS2Act actId="2" date="2026-01-15" actType="STORNO" refActId="1"><Line lineNo="1" '
+        'code="ГЭСН06-01-001-01" estimatePosition="1" unit="м3" qty="-5" unitPrice="2.03" '
+        'total="-10.15" grade="B15"/></KS2Act>',
+    ]
+    orig_low = audit_construction_package(low_est, low_acts)
+    est_l, acts_l, _ = ConstructionAnonymizer(price_scale=Decimal("0.5")).anonymize_texts(low_est, low_acts)
+    copy_low = audit_construction_package(est_l, acts_l)
+    assert [f.finding_type for f in orig_low.findings] == ["STORNO_PRICE_MISMATCH"]
+    assert [f.finding_type for f in copy_low.findings] == ["STORNO_PRICE_MISMATCH"]
+
 
 @pytest.mark.parametrize("factor", ["0", "-1", "1.0000001", "NaN", "Infinity"])
 def test_a_factor_that_no_amount_can_take_is_refused(factor: str) -> None:

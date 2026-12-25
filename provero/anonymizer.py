@@ -235,8 +235,9 @@ class ConstructionAnonymizer(Masker):
     ) -> tuple[str, list[str], list[str]]:
         """A package in memory, as the check reads it: the copy of the estimate, the copies of the acts in
         their order, and the codes of the acts accepted before the package."""
-        copy = self._estimate(estimate)
         parsed = list(map(parse_ks2_act_full, acts))
+        self.money.reserve_floors(parse_estimate_full(estimate), parsed, known_acts)
+        copy = self._estimate(estimate)
         # The check takes the acts of one day by their numbers, so the codes follow the numbers.
         for act_id in sorted((act.act_id for act in parsed), key=number_order):
             self.code_for(ACT, act_id)

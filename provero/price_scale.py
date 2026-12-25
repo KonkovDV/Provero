@@ -47,16 +47,26 @@ from provero.figures import (
     HALF_KOPECK,
     KOPECK,
     LINE_ARITHMETIC_TOLERANCE_RUB,
+    PRICE_ROUNDING_RUB,
     VAT_TOLERANCE_RUB,
     ZERO,
     ZERO_RUB,
     exact,
     to_kopeck,
 )
-from provero.keys import act_key, code_key
+from provero.keys import act_key, code_key, position_key
 from provero.linking import EstimateIndex
-from provero.rules import GENERAL_VAT_RATES, Price, dearest, vat_of, vat_rate_on
-from provero.unit_normalizer import common_base
+from provero.order import in_order_of_events
+from provero.rules import (
+    GENERAL_VAT_RATES,
+    Price,
+    correction_grade,
+    dearest,
+    grade_of,
+    vat_of,
+    vat_rate_on,
+)
+from provero.unit_normalizer import common_base, parse_unit
 
 # More decimals in the factor would make amounts longer than the check reads (figures.MAX_DIGITS).
 MAX_FACTOR_DECIMALS = 6
@@ -94,8 +104,51 @@ _Sum = tuple[Decimal, Decimal]
 _Lines = Sequence[tuple[Price, Decimal]]
 
 
+class _BackLine(NamedTuple):
+    """A correction line held to an act or to the estimate."""
+
+    price: Price
+    volume: Decimal  # negative, in base units
+    grade_ok: bool
+
+
 def _differ(one: Price, other: Price, volume: Decimal) -> bool:
     return one.dearer_than(other, volume) or other.dearer_than(one, volume)
+
+
+def _simulate_back(
+    lines: _Lines,
+    back: Sequence[_BackLine],
+    before_hi: Price,
+    copy: Mapping[Price, Price],
+    after_hi: Price,
+) -> bool:
+    """Whether every correction line keeps its price-comparison answer with `beyond(volume)` tracking."""
+    if not lines:
+        return all(
+            _differ(copy[b.price], after_hi, b.volume) == _differ(b.price, before_hi, b.volume) for b in back
+        )
+    orig_at: dict[Decimal, Decimal] = {}
+    total_vol = ZERO
+    for p, v in lines:
+        orig_at[p.each] = orig_at.get(p.each, ZERO) + v
+        total_vol += v
+    orig_ret = ZERO
+    orig_ret_at: dict[Decimal, Decimal] = {}
+    for b in back:
+        if b.price.each in orig_at:
+            left = max(orig_at[b.price.each] - orig_ret_at.get(b.price.each, ZERO), ZERO)
+            rem = min(b.volume + left, ZERO)
+        else:
+            rem = b.volume
+        was = _differ(b.price, before_hi, rem)
+        now = _differ(copy[b.price], after_hi, rem)
+        if was != now:
+            return False
+        if not was and b.grade_ok and orig_ret - b.volume <= total_vol:
+            orig_ret -= b.volume
+            orig_ret_at[b.price.each] = orig_ret_at.get(b.price.each, ZERO) - b.volume
+    return True
 
 
 class _Bill:
@@ -104,32 +157,60 @@ class _Bill:
     They all go through one growing function, `after`, so the comparisons of the check mostly end as they
     did; `_keeps` tries them, and of the functions in `__init__` the first that keeps them all is taken."""
 
-    def __init__(self, factor: Decimal, approved: _Pair, lines: _Lines = (), back: _Lines = ()) -> None:
+    def __init__(
+        self, factor: Decimal, approved: _Pair, lines: _Lines = (), back: Sequence[_BackLine] = ()
+    ) -> None:
         self._approved = approved
-        # What a gap from the approved price is multiplied by, below that price and above it: the factor,
+        anchors: list[_Pair] = [approved]
+        if lines:
+            top = dearest(p for p, _ in lines)
+            before_a, after_a = approved
+            scaled_top = (
+                max(
+                    (factor * top.rub).quantize(KOPECK, rounding=ROUND_HALF_UP),
+                    KOPECK if top.rub else ZERO,
+                )
+                + ZERO
+            )
+            cap_top = (
+                max(
+                    (after_a.rub * top.unit_size / before_a.unit_size).quantize(KOPECK, rounding=ROUND_FLOOR),
+                    KOPECK if top.rub else ZERO,
+                )
+                + ZERO
+            )
+            for rub in (scaled_top, min(top.rub, cap_top) if top.rub else ZERO, cap_top):
+                cand = (top, Price(_plain(rub), top.unit_size))
+                if cand not in anchors:
+                    anchors.append(cand)
+        # What a gap from the anchor price is multiplied by, below that price and above it: the factor,
         # or one where the factor would take a line to the other side of its tolerance. A price finer than
         # a kopeck is the last resort.
         gaps = ((factor, factor), (factor, _ONE), (_ONE, _ONE))
-        for self._to, (self._below, self._above) in itertools.product((KOPECK, _FINEST), gaps):
+        for self._to, self._anchor, (self._below, self._above) in itertools.product(
+            (KOPECK, _FINEST), anchors, gaps
+        ):
             if self._keeps(lines, back):
                 return
+        self._anchor = self._approved
         self._below = self._above = factor
 
     def after(self, price: Price) -> Price:
-        before, after = self._approved
+        before, after = self._anchor
         factor = self._above if price.above(before) > ZERO else self._below
-        # Times the factor, the approved price itself may miss its new value: a repeated rate has a price
+        # Times the factor, the anchor price itself may miss its new value: a repeated rate has a price
         # of its own, and so has every price when the gaps stay as they were.
         missing = (after.rub - factor * before.rub) / before.unit_size
         missing = missing.quantize(_FINEST, rounding=ROUND_FLOOR)
         rub = (factor * price.rub + missing * price.unit_size).quantize(self._to, rounding=ROUND_HALF_UP)
         # A work billed at nothing costs nothing in the copy too, and any other costs something.
-        return Price(_plain(max(rub, self._to if price.rub else ZERO)), price.unit_size)
+        floored = max(rub, self._to if price.rub else ZERO) + ZERO
+        return Price(_plain(floored), price.unit_size)
 
-    def _keeps(self, lines: _Lines, back: _Lines) -> bool:
+    def _keeps(self, lines: _Lines, back: Sequence[_BackLine]) -> bool:
         """Whether every line of the act and of its corrections would get the answer it got."""
         before, after = self._approved
-        copy = {price: self.after(price) for price, _ in (*lines, *back)}
+        copy = {price: self.after(price) for price in (*(p for p, _ in lines), *(b.price for b in back))}
         if any(copy[p].dearer_than(after, v) != p.dearer_than(before, v) for p, v in lines):
             return False
         if not back:
@@ -141,8 +222,12 @@ class _Bill:
             return False
         # Anything else it returns is held to the highest price of the act (R-14).
         if lines:
-            before, after = dearest(p for p, _ in lines), dearest(copy[p] for p, _ in lines)
-        return all(_differ(copy[p], after, v) == _differ(p, before, v) for p, v in back)
+            before_hi = dearest(p for p, _ in lines)
+            after_hi = dearest(copy[p] for p, _ in lines)
+            if copy[before_hi] != after_hi:
+                return False
+            return _simulate_back(lines, back, before_hi, copy, after_hi)
+        return _simulate_back((), back, before, copy, after)
 
 
 class _Held(NamedTuple):
@@ -177,11 +262,99 @@ class PriceScale:
         self._accepted: frozenset[str] = frozenset()
         self._acts: dict[str, _Held] = {}
         # The lines of the corrections, by the act they name and by position.
-        self._back: dict[str, dict[str, list[tuple[Price, Decimal]]]] = {}
+        self._back: dict[str, dict[str, list[_BackLine]]] = {}
+        # Minimum approved price per (section, code_key, position_key) needed to keep cross-unit storno gaps.
+        self._floors: dict[tuple[str, str, str], Decimal] = {}
 
     @property
     def changes(self) -> bool:
         return self._factor != 1 or self._spread != ZERO
+
+    @exact
+    def reserve_floors(
+        self, approved: ParsedEstimate, acts: Sequence[ParsedKS2Act], accepted: Iterable[str] = ()
+    ) -> None:
+        """Keep estimate prices high enough for cross-unit storno price mismatches to remain distinguishable."""
+        self._floors.clear()
+        if not self.changes:
+            return
+        accepted_keys = frozenset(map(act_key, accepted))
+        seen: set[str] = set()
+        admitted_ordinary: set[str] = set()
+        index = EstimateIndex(approved.items)
+        ordinary_lines: dict[tuple[str, str], list[tuple[Price, Decimal]]] = {}
+        storno_lines: dict[tuple[str, str], list[_BackLine]] = {}
+        ordered = in_order_of_events([(i, "", act) for i, act in enumerate(acts, start=1)])
+        for _, _, act in ordered:
+            assert isinstance(act, ParsedKS2Act)
+            key = act_key(act.act_id)
+            if key in accepted_keys or key in seen:
+                continue
+            seen.add(key)
+            if not act.is_storno:
+                admitted_ordinary.add(key)
+                for line in act.lines:
+                    item = index.find_line(line)
+                    sizes = common_base(line.unit, item.unit) if item is not None else None
+                    if item is not None and sizes is not None:
+                        ordinary_lines.setdefault((key, item.key), []).append(
+                            (Price(line.unit_price, sizes[0]), line.billed_qty * sizes[0])
+                        )
+            else:
+                ref_key = act_key(act.ref_act_id)
+                if ref_key not in admitted_ordinary and ref_key not in accepted_keys:
+                    continue
+                for line in act.lines:
+                    item = index.find_line(line)
+                    sizes = common_base(line.unit, item.unit) if item is not None else None
+                    if item is not None and sizes is not None:
+                        grade_ok = correction_grade(grade_of(line, item), item) is None
+                        storno_lines.setdefault((ref_key, item.key), []).append(
+                            _BackLine(Price(line.unit_price, sizes[0]), line.billed_qty * sizes[0], grade_ok)
+                        )
+        for (ref_key, item_key), back_lines in storno_lines.items():
+            item = approved.items[item_key]
+            u_est = parse_unit(item.unit).scale_to_base
+            approved_price = Price(item.unit_price, u_est)
+            act_lines = ordinary_lines.get((ref_key, item_key), ())
+            ref_price = dearest(p for p, _ in act_lines) if act_lines else approved_price
+            orig_at: dict[Decimal, Decimal] = {}
+            total_vol = ZERO
+            for p, v in act_lines:
+                orig_at[p.each] = orig_at.get(p.each, ZERO) + v
+                total_vol += v
+            orig_ret = ZERO
+            orig_ret_at: dict[Decimal, Decimal] = {}
+            for b in back_lines:
+                if b.price.each in orig_at:
+                    left = max(orig_at[b.price.each] - orig_ret_at.get(b.price.each, ZERO), ZERO)
+                    rem = min(b.volume + left, ZERO)
+                else:
+                    rem = b.volume
+                if rem != ZERO and ref_price.dearer_than(b.price, rem):
+                    need_each = max(
+                        PRICE_ROUNDING_RUB
+                        * (ref_price.unit_size + b.price.unit_size)
+                        / (ref_price.unit_size * b.price.unit_size),
+                        LINE_ARITHMETIC_TOLERANCE_RUB / rem.copy_abs(),
+                    )
+                    margin = 2 * KOPECK if b.price.rub else KOPECK
+                    need_rub = min(
+                        (need_each * u_est).quantize(KOPECK, rounding=ROUND_FLOOR) + margin, item.unit_price
+                    )
+                    nums = item.numbers or frozenset({""})
+                    for num in nums:
+                        fkey = (item.section, code_key(item.code), num)
+                        if need_rub > self._floors.get(fkey, ZERO):
+                            self._floors[fkey] = need_rub
+                if not _differ(b.price, ref_price, rem) and b.grade_ok and orig_ret - b.volume <= total_vol:
+                    orig_ret -= b.volume
+                    orig_ret_at[b.price.each] = orig_ret_at.get(b.price.each, ZERO) - b.volume
+
+    def _floor_of(self, item: EstimateItem) -> Decimal:
+        num = position_key(item.position)
+        sec, code = item.section, code_key(item.code)
+        return max(self._floors.get((sec, code, num), ZERO), self._floors.get((sec, code, ""), ZERO))
 
     def _factor_of(self, work: EstimateItem | KS2Line) -> Decimal:
         """The factor of a work, the same for its rate in every position, act and correction."""
@@ -208,7 +381,11 @@ class PriceScale:
         repeated = self._repeated_rates(positions)
         money: list[tuple[Decimal, Decimal]] = []
         for place, position in enumerate(positions):
-            price = repeated[place] if place in repeated else self._scaled_price(position.item)
+            price = (
+                repeated[place]
+                if place in repeated
+                else max(self._scaled_price(position.item), self._floor_of(position.item))
+            )
             money.append((price, to_kopeck(price * position.item.approved_qty)))
         if total is not None:
             gap = self._gap(total - worth_of(positions), total_doubt(positions))
@@ -239,7 +416,8 @@ class PriceScale:
         doubt = ZERO  # of the price before
         for group in of_work:
             item = of_the_largest_volume(*(position.item for position in group))
-            price = self._scaled_price(item)
+            group_floor = max((self._floor_of(p.item) for p in group), default=ZERO)
+            price = max(self._scaled_price(item), group_floor)
             if prices:
                 explained = prices[-1] + doubt + price_doubt(item)
                 price = max(price, explained.quantize(KOPECK, rounding=ROUND_FLOOR) + KOPECK)
@@ -261,11 +439,20 @@ class PriceScale:
         """Take the acts of the package and the numbers of those accepted before it. The check stops a
         second act of such a number, and holds a correction of the first one to the estimate."""
         self._accepted = frozenset(map(act_key, accepted))
-        for act in acts:
+        seen: set[str] = set()
+        ordered = in_order_of_events([(i, "", act) for i, act in enumerate(acts, start=1)])
+        for _, _, act in ordered:
+            assert isinstance(act, ParsedKS2Act)
+            key = act_key(act.act_id)
+            if key in self._accepted or key in seen:
+                continue
+            seen.add(key)
             for place in map(self._place, act.lines) if act.is_storno else ():
                 if place is not None:
                     of_act = self._back.setdefault(act_key(act.ref_act_id), {})
-                    of_act.setdefault(place.key, []).append((place.price, place.volume))
+                    of_act.setdefault(place.key, []).append(
+                        _BackLine(place.price, place.volume, place.grade_ok)
+                    )
 
     @exact
     def act(self, act: ParsedKS2Act) -> ScaledAct:
@@ -353,7 +540,8 @@ class PriceScale:
         own, theirs = sizes
         approved = Price(item.unit_price, theirs), Price(self._scaled[item.key], theirs)
         price, volume = Price(line.unit_price, own), line.billed_qty * own
-        return _Place(item.key, self._factor_of(item), approved, price, volume)
+        grade_ok = correction_grade(grade_of(line, item), item) is None
+        return _Place(item.key, self._factor_of(item), approved, price, volume, grade_ok)
 
     def _bills(self, number: str, places: Iterable[_Place]) -> dict[str, _Bill]:
         """The prices of an act, by position."""
@@ -372,7 +560,9 @@ class PriceScale:
         if place is None:
             price = self._scaled_price(line)
         else:
-            alone = [(place.price, place.volume)]  # a correction of what no act of the package bills
+            alone = [
+                _BackLine(place.price, place.volume, place.grade_ok)
+            ]  # a correction of what no act of the package bills
             bill = bills.get(place.key) or _Bill(place.factor, place.approved, back=alone)
             price = bill.after(place.price).rub
         gap = line.claimed_total - to_kopeck(line.billed_qty * line.unit_price)
@@ -389,6 +579,7 @@ class _Place(NamedTuple):
     approved: _Pair
     price: Price
     volume: Decimal
+    grade_ok: bool
 
 
 def _with_vat(base: _Sum, rates: Iterable[Decimal]) -> list[_Sum]:
