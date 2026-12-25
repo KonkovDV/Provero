@@ -58,7 +58,7 @@ jobs:
       # downloaded with retries only when the cache is empty; the checksum is checked either way.
       - name: Cache the OneScript 2.2.1 archive
         if: matrix.python-version == '3.12'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/oscript-dl
           key: oscript-2.2.1-314cbe7dea377d087630d3c9a0d4042b2dcc43082b6a4cb7f04ca674a0c1034f
@@ -82,7 +82,7 @@ jobs:
       # the checksum either way.
       - name: Cache the BSL Language Server 1.0.7 jar
         if: matrix.python-version == '3.12'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: var/bsl-language-server
           key: bsl-language-server-1.0.7-0ccb93c920b25ba0fff1e57f1cdc37771ab6ed510fbe854376980cdc13c1e688
@@ -218,7 +218,7 @@ jobs:
         run: echo "digest=$(sed -n 's/^ASTRA_IMAGE := .*@sha256://p' Makefile)" >> "$GITHUB_OUTPUT"
 
       - name: Cache the Astra Linux image
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/astra
           key: astra-ubi18-python-${{ steps.image.outputs.digest }}-${{ hashFiles('scripts/astra_python.sh') }}
