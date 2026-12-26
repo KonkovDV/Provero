@@ -507,6 +507,13 @@ def test_the_answer_does_not_depend_on_the_decimal_settings_of_the_host() -> Non
             assert parse_estimate_full(gge).items[RATE].unit_price == Decimal("3250.55")
         assert result.verdict == "VERIFIED"
         assert result.total_claimed_rub == Decimal("4013024654.84")
+    # Small decimals with many leading or trailing zeros obey the 10^-40 floor too (theorem 8).
+    smallest = _audit(_estimate(), _act("1", _line("0." + "0" * 39 + "1", "1.00", "0.00")))
+    assert smallest.verdict != "BLOCKED_MALFORMED"
+    for tiny in ("0." + "0" * 40 + "1", "0." + "0" * 100 + "1", "0." + "0" * 50):
+        refused = _audit(_estimate(), _act("1", _line(tiny, "1.00", "0.00")))
+        assert refused.verdict == "BLOCKED_MALFORMED"
+        assert "длиннее 40 цифр" in detail_ru(refused.findings[0].detail)
 
 
 @pytest.mark.parametrize(
