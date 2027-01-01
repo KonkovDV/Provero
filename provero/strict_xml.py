@@ -164,8 +164,11 @@ def attribute_fields(node: ET.Element, fields: dict[str, str]) -> tuple[dict[str
     """
     values: dict[str, str] = {}
     present: set[str] = set()
+    get = fields.get
     for key, value in node.attrib.items():
-        slot = fields.get(key.lower())
+        slot = get(key)
+        if slot is None:
+            slot = get(key.lower())
         if slot is None:
             continue
         present.add(slot)

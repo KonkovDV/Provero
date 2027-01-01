@@ -22,6 +22,7 @@ _R = TypeVar("_R")
 # No act, estimate or journal holds a figure of ten trillion. A bigger one, or an exponent that
 # would overflow the arithmetic, is an input error, not a crash.
 MAX_FIGURE = Decimal("1e13")
+_NEG_MAX_FIGURE = -MAX_FIGURE
 # 1C keeps a number in 38 digits at most, Excel in 17.
 MAX_DIGITS = 40
 # The longest product of the check is a price times two unit multipliers times a quantity, added up
@@ -77,7 +78,23 @@ def read_figure(
     if raw is None:
         raise ValueError(f"Missing decimal value for {field_name}")
     short = False
-    if isinstance(raw, Decimal):
+    if type(raw) is str:
+        cleaned = raw.strip()
+        if not cleaned:
+            raise ValueError(f"Missing decimal value for {field_name}")
+        if "," in cleaned:
+            cleaned = cleaned.replace(",", ".")
+        if " " in cleaned:
+            cleaned = cleaned.replace(" ", "")
+        if "\u00a0" in cleaned:
+            cleaned = cleaned.replace("\u00a0", "")
+        try:
+            val = Decimal(cleaned)
+        except InvalidOperation as exc:
+            raise ValueError(f"Invalid decimal value for {field_name}: {raw!r}") from exc
+        # Most figures are short plain text: their digits need no second look.
+        short = len(cleaned) <= MAX_DIGITS and "e" not in cleaned and "E" not in cleaned
+    elif isinstance(raw, Decimal):
         val = raw
     else:
         text = str(raw).strip()
@@ -92,7 +109,7 @@ def read_figure(
         short = len(cleaned) <= MAX_DIGITS and "e" not in cleaned and "E" not in cleaned
     if not val.is_finite():
         raise ValueError(f"Non-finite decimal value for {field_name}: {str(raw)!r}")
-    if val.copy_abs() >= MAX_FIGURE:
+    if val >= MAX_FIGURE or val <= _NEG_MAX_FIGURE:
         raise ValueError(f"Value out of range for {field_name}: {str(raw)!r}")
     if not allow_negative and val < ZERO:
         raise ValueError(f"Negative value disallowed for {field_name}: {val}")

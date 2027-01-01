@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -65,8 +66,11 @@ def grade_key(grade: str) -> str:
     )
 
 
-def grade_figures(text: str) -> list[Figure]:
-    """The figures of grades a text names, in its order: «Бетон В25 W8» gives B 25 and W 8."""
+@short_text_cache(maxsize=4096)
+def _grade_figures(text: str) -> tuple[Figure, ...]:
+    """Cached tuple of grade figures parsed from `text`."""
+    if not text:
+        return ()
     found = []
     for word in _GRADE_WORD.finditer(text):
         for figure in _ONE_FIGURE.findall(word.group(0)):
@@ -74,12 +78,18 @@ def grade_figures(text: str) -> list[Figure]:
             assert read is not None  # nosec B101: every figure is a letter, a number and what follows
             letter, number, make = (part.translate(LOOKALIKES) for part in read.groups())
             found.append(Figure(letter, Decimal(number.replace(",", ".")), frozenset(make), figure))
-    return found
+    return tuple(found)
 
 
-def _in_column(grade: str) -> list[Figure]:
+def grade_figures(text: str) -> list[Figure]:
+    """The figures of grades a text names, in its order: «Бетон В25 W8» gives B 25 and W 8."""
+    return list(_grade_figures(text))
+
+
+@short_text_cache(maxsize=4096)
+def _in_column(grade: str) -> tuple[Figure, ...]:
     """The figures of a grade that stands in a field of its own, where the case is of no matter."""
-    return grade_figures(unicodedata.normalize("NFKC", grade).upper())
+    return _grade_figures(unicodedata.normalize("NFKC", grade).upper()) if grade else ()
 
 
 def grade_in_name(name: str) -> str:
@@ -101,8 +111,10 @@ def stated_grade(line: KS2Line, approved: str) -> Stated | None:
     grade: a contractor cannot escape the check by blanking it. When the column gives the approved grade
     but the name gives only another one («Бетон В15» with B25 in the column), the name wins.
     """
+    if line.material_grade and line.material_grade == approved and not line.name:
+        return Stated(line.material_grade, SAME, whole=True)
     asked = _in_column(approved)
-    named = _compared(grade_figures(line.name), asked)
+    named = _compared(_grade_figures(line.name), asked) if line.name else None
     if not (line.material_grade or line.grade_stated):
         return named
     if grade_key(line.material_grade) == grade_key(approved):
@@ -116,7 +128,9 @@ def stated_grade(line: KS2Line, approved: str) -> Stated | None:
     return Stated(line.material_grade, relation, whole=True)
 
 
-def _compared(stated: list[Figure], asked: list[Figure], *, first_other: bool = False) -> Stated | None:
+def _compared(
+    stated: Sequence[Figure], asked: Sequence[Figure], *, first_other: bool = False
+) -> Stated | None:
     """The figures a text states against the approved ones it speaks of; None when it says nothing.
 
     A name may give a letter twice («В25, ранее В15»): the approved figure counts if it is there, and the
@@ -141,7 +155,7 @@ def _compared(stated: list[Figure], asked: list[Figure], *, first_other: bool = 
     return Stated(" ".join(figure.text for figure in chosen), relation, clear)
 
 
-def _properties(asked: list[Figure], stated: list[Figure]) -> list[Figure]:
+def _properties(asked: Sequence[Figure], stated: Sequence[Figure]) -> list[Figure]:
     """The approved figures to compare: one of each letter, and of the two names of a strength the one
     the text speaks of."""
     by_letter = {figure.letter: figure for figure in reversed(asked)}
@@ -151,7 +165,7 @@ def _properties(asked: list[Figure], stated: list[Figure]) -> list[Figure]:
     return [figure for figure in asked if by_letter.get(figure.letter) is figure]
 
 
-def _says_all(stated: list[Figure], asked: list[Figure]) -> bool:
+def _says_all(stated: Sequence[Figure], asked: Sequence[Figure]) -> bool:
     letters = {figure.letter for figure in stated}
     return all(figure.letter in letters for figure in _properties(asked, stated))
 
