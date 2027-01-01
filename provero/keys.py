@@ -24,6 +24,7 @@ _BASE_HYPHEN = re.compile(r"^([^\W\d_]+)-(?=\d)")
 _RATE_NUMBER = re.compile(r"[^\W\d_]*(\d+[-.]\d.*)")
 _DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)")
 _WORD_OR_NUMBER = re.compile(r"\d+(?:\.\d+)*|[^\W\d_]+")
+_DIGIT_SEARCH = re.compile(r"\d").search
 
 
 # The normalizers below are pure functions of a string, and an act repeats the same few codes, grades
@@ -32,6 +33,8 @@ _WORD_OR_NUMBER = re.compile(r"\d+(?:\.\d+)*|[^\W\d_]+")
 def _as_seen(text: str) -> str:
     """A code or a number as a reader sees it: spaces, the case, a dash for a hyphen, letters of two
     alphabets that look alike, full-width and composed forms (NFKC) make no difference."""
+    if text.isascii():
+        return "".join(text.split()).upper()
     shown = "".join(unicodedata.normalize("NFKC", _UNSEEN.sub("", text)).split())
     return _DASHES.sub("-", shown.upper().replace("Ё", "Е").translate(LOOKALIKES))
 
@@ -87,4 +90,6 @@ def has_no_rate_code(code: str) -> bool:
 def is_rate_code(code: str) -> bool:
     """Whether the text names a rate: every code of a rate base has a digit («ГЭСН06-01-001-01»).
     «дог. цена», «КП», «по расчёту» stand in the code column of many works at once."""
-    return any(ch.isdigit() for ch in code)
+    if _DIGIT_SEARCH(code) is not None:
+        return True
+    return not code.isascii() and any(ch.isdigit() for ch in code)

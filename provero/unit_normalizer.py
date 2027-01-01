@@ -47,10 +47,14 @@ def short_text_cache(maxsize: int) -> Callable[[Callable[[str], _T]], Callable[[
 
     def decorate(fn: Callable[[str], _T]) -> Callable[[str], _T]:
         cached = functools.lru_cache(maxsize=maxsize)(fn)
+        limit = CACHED_TEXT_LIMIT
+        _len = len
 
         @functools.wraps(fn)
         def call(text: str) -> _T:
-            return cached(text) if len(text or "") <= CACHED_TEXT_LIMIT else fn(text)
+            if text and _len(text) > limit:
+                return fn(text)
+            return cached(text)
 
         return call
 
@@ -62,12 +66,14 @@ def short_text_pair_cache(maxsize: int) -> Callable[[Callable[[str, str], _T]], 
 
     def decorate(fn: Callable[[str, str], _T]) -> Callable[[str, str], _T]:
         cached = functools.lru_cache(maxsize=maxsize)(fn)
+        limit = CACHED_TEXT_LIMIT
+        _len = len
 
         @functools.wraps(fn)
         def call(first: str, second: str) -> _T:
-            if len(first or "") <= CACHED_TEXT_LIMIT and len(second or "") <= CACHED_TEXT_LIMIT:
-                return cached(first, second)
-            return fn(first, second)
+            if (first and _len(first) > limit) or (second and _len(second) > limit):
+                return fn(first, second)
+            return cached(first, second)
 
         return call
 

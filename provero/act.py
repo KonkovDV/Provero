@@ -39,12 +39,18 @@ LINE_FIELDS = field_map(
     position=("estimatePosition", "position"),
     name=("name", "caption"),
 )
+_LINE_FIELDS_FAST: dict[str, str] = {
+    **LINE_FIELDS,
+    "lineNo": "line_no",
+    "unitPrice": "price",
+    "materialGrade": "grade",
+    "estimatePosition": "position",
+}
 # How an act says that it corrects an earlier one; any other type is an ordinary act.
 STORNO_ACT_TYPES = frozenset({"STORNO", "CORRECTIVE", "СТОРНО", "КОРРЕКТИРОВКА", "КОРРЕКТИРОВОЧНЫЙ"})
 # An act's number is repeated in every finding and in every row of the protocol: a number of a million
 # characters would turn a small file into a report of gigabytes. 1C keeps a number in far fewer.
 MAX_ACT_NUMBER = 200
-_LINE_NUMBER = re.compile(r"[0-9]{1,9}")
 _ACT_DATE_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _ACT_DATE_RU = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
 
@@ -82,7 +88,7 @@ def _act_number(raw: str) -> str:
 def _line_number(raw: str, act_id: str) -> int:
     """A line's own number, from 1: zero stands for the act as a whole in a finding, and 1C takes no
     protocol with a line number below it."""
-    if _LINE_NUMBER.fullmatch(raw) and (number := int(raw)) > 0:
+    if raw.isascii() and raw.isdigit() and len(raw) <= 9 and (number := int(raw)) > 0:
         return number
     raise ValueError(f"Invalid lineNo {raw[:40]!r} in KS-2 act {act_id}: a whole number from 1 is needed")
 
@@ -174,9 +180,13 @@ def parse_ks2_act_full(ks2_xml: str) -> ParsedKS2Act:
     lines: list[KS2Line] = []
     seen_line_nos: set[int] = set()
     # <Line>, <line> or <x:Line>: a line the check left out would be paid without it.
-    nodes = (node for node in root.iter() if node is not root and tag_key(node.tag) == "line")
+    nodes = (
+        node
+        for node in root.iter()
+        if node is not root and (node.tag == "Line" or node.tag == "line" or tag_key(node.tag) == "line")
+    )
     for idx, node in enumerate(nodes, start=1):
-        attrs, present = attribute_fields(node, LINE_FIELDS)
+        attrs, present = attribute_fields(node, _LINE_FIELDS_FAST)
         code = attrs.get("code", "")
         line_no = _line_number(attrs["line_no"], act_id) if "line_no" in attrs else idx
         if line_no in seen_line_nos:

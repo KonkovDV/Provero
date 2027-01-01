@@ -78,6 +78,22 @@ ITEM_FIELDS = field_map(
     cost=ESTIMATE_COST_FIELDS,
     number=("number", "num"),
 )
+_ITEM_FIELDS_FAST: dict[str, str] = {
+    **ITEM_FIELDS,
+    "unitPrice": "price",
+    "priceCurr": "price",
+    "pricePerUnit": "price",
+    "basePrice": "base_price",
+    "priceBase": "base_price",
+    "materialGrade": "grade",
+    "materialSpec": "grade",
+    "priceIndex": "index",
+    "sectionIndex": "index",
+    "baseToCurrentIndex": "index",
+    "Total": "cost",
+    "Current": "cost",
+    "Cost": "cost",
+}
 # The fields whose figures say nothing against the price taken.
 _ASIDE = frozenset({"code", "name", "unit", "grade", "number", "base_price"})
 # Names of labels: a figure under them is no part of a price either.
@@ -253,14 +269,36 @@ def _whole_unit_price(item: ET.Element, body: ET.Element, what: str, qty: Decima
 def _plain_item(node: ET.Element, section: str, index: _Index) -> StatedPosition:
     """A position of the plain XML. Its fields are its attributes and elements, or the elements of its
     <Cost>. Every figure goes into the volume and the price, agrees with them, or is named as unread."""
-    cost = child_element(node, "Cost")
-    read = [child for owner in (node, cost) if owner is not None for child in owner]
-    stated = [*node.attrib.items(), *((local_tag(child.tag), child.text or "") for child in read)]
+    cost = child_element(node, "Cost") if len(node) else None
+    read = [child for owner in (node, cost) if owner is not None for child in owner] if len(node) else []
+    stated = (
+        [*node.attrib.items(), *((local_tag(child.tag), child.text or "") for child in read)]
+        if read
+        else node.attrib.items()
+    )
     fields: dict[str, str] = {}
+    extras: list[tuple[str, str, str, bool]] = []
+    fields_get = _ITEM_FIELDS_FAST.get
+    aside = _ASIDE
+    labels = _LABELS
     for name, value in stated:
-        field = ITEM_FIELDS.get(name.lower())
-        if field is not None and value.strip():
-            fields.setdefault(field, value.strip())
+        stripped = value.strip()
+        if not stripped:
+            continue
+        field = fields_get(name)
+        if field is None:
+            lower = name.lower()
+            field = fields_get(lower)
+            if field is None:
+                if lower not in labels:
+                    extras.append((name, "", stripped, False))
+                continue
+        if field not in fields:
+            fields[field] = stripped
+            if field == "cost" or field == "index":
+                extras.append((name, field, stripped, True))
+        elif field not in aside:
+            extras.append((name, field, stripped, False))
     code, number = fields.get("code", ""), fields.get("number", "")
     if has_no_rate_code(code):  # «--» and an empty field are one: the name and the number stand for it
         if cost is not None and len(cost):  # by the Minstroy schema every position has a code
@@ -290,15 +328,24 @@ def _plain_item(node: ET.Element, section: str, index: _Index) -> StatedPosition
     cost_stated = figure_in(fields.get("cost", ""))
     own_cost = cost_stated is not None and comes_to(cost_stated, qty, price)
     unread = []
-    for name, value in stated:
-        field = ITEM_FIELDS.get(name.lower(), "")
-        figure = None if field in _ASIDE or name.lower() in _LABELS else figure_in(value)
-        if figure is None or figure == 0:
-            continue
-        # A total beside the price may be the price itself, or its product with the volume to a rouble.
-        product = field == "cost" and comes_to(figure, qty, price)
-        if not product and figure != taken.get("price" if field == "cost" else field, _ONE):
-            unread.append(name)
+    if extras:
+        for name, field, stripped, is_first in extras:
+            if is_first and field == "cost":
+                figure: Decimal | None = cost_stated
+                product = own_cost
+            elif is_first and field == "index":
+                figure = own_index
+                product = False
+            else:
+                figure = figure_in(stripped)
+                product = field == "cost" and figure is not None and comes_to(figure, qty, price)
+            if (
+                figure is not None
+                and figure != 0
+                and not product
+                and figure != taken.get("price" if field == "cost" else field, _ONE)
+            ):
+                unread.append(name)
     if read:
         deeper = _said((part for part in node.iter() if part is not node), read)
         unread += _strangers(deeper, _LABELS | {"code", "number", "num"})
@@ -591,7 +638,8 @@ def _read(root: ET.Element) -> tuple[list[StatedPosition], bool, tuple[str, ...]
 
     def walk(node: ET.Element, section: str, index: _Index) -> None:
         nonlocal official
-        tag = tag_key(node.tag)
+        raw_tag = node.tag
+        tag = "item" if raw_tag == "Item" else "section" if raw_tag == "Section" else tag_key(raw_tag)
         if tag in {"item", "position"}:
             by_schema = _official_item(node, section) if tag == "item" else None
             official = official or by_schema is not None

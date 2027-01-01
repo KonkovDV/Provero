@@ -181,3 +181,29 @@ def test_the_growth_exponent_is_the_slope_in_logarithms() -> None:
     sizes = [1, 2, 4, 8]
     assert scale.growth_exponent(sizes, [3.0 * s for s in sizes]) == pytest.approx(1.0)
     assert scale.growth_exponent(sizes, [0.5 * s * s for s in sizes]) == pytest.approx(2.0)
+    # Hot-path ASCII normalizers and grade exact-match shortcut agree with full Unicode paths.
+    import unicodedata
+
+    from provero.act import KS2Line
+    from provero.grades import SAME, stated_grade
+    from provero.keys import _DASHES, _UNSEEN, LOOKALIKES
+
+    for sample in (
+        "GESN 06-01-001-01",
+        "  ab-12\t34  ",
+        "".join(chr(c) for c in range(128)),
+        "ГЭСН–06-01-001-01",
+        "КП",
+    ):
+        shown = "".join(unicodedata.normalize("NFKC", _UNSEEN.sub("", sample)).split())
+        full = _DASHES.sub("-", shown.upper().replace("Ё", "Е").translate(LOOKALIKES))
+        assert position_key(sample) == full.rstrip(".")
+    for code in ("", "GESN-01", "КП", "дог. цена", "м²", "м³", "١٢"):
+        assert is_rate_code(code) == any(ch.isdigit() for ch in code)
+    line_clean = KS2Line("1", 1, "ГЭСН06-01-001-01", "м3", "B25", Decimal(1), Decimal(10), Decimal(10))
+    line_bad = KS2Line(
+        "1", 1, "ГЭСН06-01-001-01", "м3", "B25", Decimal(1), Decimal(10), Decimal(10), name="Бетон В15"
+    )
+    assert stated_grade(line_clean, "B25") == stated_grade(line_clean, "В25")
+    assert stated_grade(line_clean, "B25") is not None and stated_grade(line_clean, "B25").relation == SAME  # type: ignore[union-attr]
+    assert stated_grade(line_bad, "B25") is not None and stated_grade(line_bad, "B25").relation != SAME  # type: ignore[union-attr]
